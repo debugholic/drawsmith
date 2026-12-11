@@ -1,0 +1,53 @@
+# PR 제목이 Conventional Commits 형식인지, 본문 필수 섹션이 채워졌는지 검사한다.
+# 필수 섹션은 pull_request_template.md 와 맞춘다.
+name: PR Convention
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  title:
+    name: PR 제목 형식
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            refactor
+            perf
+            test
+            docs
+            style
+            chore
+            ci
+            spike
+          requireScope: false
+
+  body:
+    name: PR 본문 섹션
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.pull_request.body || '';
+            const required = ['Summary', 'Motivation', 'Changes', 'Impact'];
+            const missing = required.filter((name) => {
+              const re = new RegExp(`##\\s*${name}[^\\n]*\\n([\\s\\S]*?)(?=\\n##\\s|$)`);
+              const match = body.match(re);
+              const content = match
+                ? match[1].replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*-\s*$/gm, '').trim()
+                : '';
+              return !content;
+            });
+            if (missing.length > 0) {
+              core.setFailed(`다음 섹션을 작성해 주세요: ${missing.join(', ')}`);
+            }

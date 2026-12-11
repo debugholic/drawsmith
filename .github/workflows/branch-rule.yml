@@ -1,0 +1,27 @@
+# GitHub Flow: main 으로 들어오는 PR은 정해진 접두사의 작업 브랜치에서만 받는다.
+name: Branch Rule
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+env:
+  ALLOWED_PREFIXES: feature/ fix/ hotfix/ refactor/ perf/ test/ docs/ chore/ ci/ spike/
+
+jobs:
+  check:
+    name: 작업 브랜치 이름
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const head = context.payload.pull_request.head.ref;
+            const prefixes = process.env.ALLOWED_PREFIXES.split(/\s+/).filter(Boolean);
+            if (!prefixes.some((p) => head.startsWith(p) && head.length > p.length)) {
+              core.setFailed(`main 으로는 ${prefixes.join(', ')} 브랜치만 병합합니다: ${head}`);
+            }
