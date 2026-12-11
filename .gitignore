@@ -1,0 +1,6 @@
+__pycache__/
+.venv/
+out/
+*.pyc
+.DS_Store
+docs/request/

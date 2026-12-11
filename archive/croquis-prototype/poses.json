@@ -1,0 +1,221 @@
+[
+ {
+  "name": "콘트라포스토 (정면, 오른발 지지)",
+  "facing": 0,
+  "spine_lower": -4,
+  "spine_upper": 5,
+  "neck": 3,
+  "head": -4,
+  "hip_tilt": -9,
+  "shoulder_tilt": 4,
+  "arm_r": [
+   9,
+   5,
+   3
+  ],
+  "arm_l": [
+   -28,
+   56,
+   22
+  ],
+  "leg_r": [
+   -12,
+   -2,
+   72
+  ],
+  "leg_l": [
+   2,
+   -4,
+   -68
+  ],
+  "support": [
+   "r"
+  ],
+  "lead_leg": "r",
+  "contrapposto": true
+ },
+ {
+  "name": "걷기 (측면)",
+  "facing": 1,
+  "shoulder_width": 0.35,
+  "hip_width": 0.35,
+  "far": [
+   "l"
+  ],
+  "spine_lower": 3,
+  "spine_upper": 6,
+  "neck": 10,
+  "head": 2,
+  "arm_r": [
+   -24,
+   -8,
+   -4
+  ],
+  "arm_l": [
+   24,
+   48,
+   40
+  ],
+  "leg_r": [
+   26,
+   8,
+   102
+  ],
+  "leg_l": [
+   -20,
+   -42,
+   68
+  ],
+  "support": [
+   "r",
+   "l"
+  ],
+  "lead_leg": "r"
+ },
+ {
+  "name": "난간에 앉아 웅크림 (측면)",
+  "facing": 1,
+  "shoulder_width": 0.35,
+  "hip_width": 0.35,
+  "far": [
+   "l"
+  ],
+  "spine_lower": 12,
+  "spine_upper": 28,
+  "neck": 24,
+  "head": 8,
+  "arm_r": [
+   22,
+   78,
+   85
+  ],
+  "arm_l": [
+   18,
+   72,
+   80
+  ],
+  "leg_r": [
+   92,
+   4,
+   100
+  ],
+  "leg_l": [
+   86,
+   -2,
+   96
+  ],
+  "lead_leg": "r"
+ },
+ {
+  "name": "기지개 (정면, C자 곡선)",
+  "facing": 0.15,
+  "spine_lower": 4,
+  "spine_upper": 13,
+  "neck": 12,
+  "head": 16,
+  "hip_tilt": 7,
+  "shoulder_tilt": -3,
+  "arm_r": [
+   168,
+   176,
+   179
+  ],
+  "arm_l": [
+   158,
+   166,
+   172
+  ],
+  "leg_r": [
+   -3,
+   2,
+   70
+  ],
+  "leg_l": [
+   3,
+   -2,
+   -70
+  ],
+  "support": [
+   "l",
+   "r"
+  ],
+  "lead_leg": "l",
+  "contrapposto": true
+ },
+ {
+  "name": "런지 (측면, 대각선 동작선)",
+  "facing": 1,
+  "shoulder_width": 0.4,
+  "hip_width": 0.4,
+  "far": [
+   "l"
+  ],
+  "spine_lower": 18,
+  "spine_upper": 28,
+  "neck": 24,
+  "head": 8,
+  "arm_r": [
+   112,
+   100,
+   96
+  ],
+  "arm_l": [
+   -62,
+   -42,
+   -30
+  ],
+  "leg_r": [
+   74,
+   -6,
+   96
+  ],
+  "leg_l": [
+   -44,
+   -52,
+   62
+  ],
+  "support": [
+   "r",
+   "l"
+  ],
+  "lead_leg": "l"
+ },
+ {
+  "name": "웅크려 앉기 (측면, 왼쪽 향함)",
+  "facing": -1,
+  "shoulder_width": 0.4,
+  "hip_width": 0.4,
+  "far": [
+   "r"
+  ],
+  "spine_lower": -30,
+  "spine_upper": -38,
+  "neck": -26,
+  "head": -10,
+  "arm_r": [
+   -12,
+   -62,
+   -78
+  ],
+  "arm_l": [
+   -18,
+   -70,
+   -84
+  ],
+  "leg_r": [
+   -75,
+   45,
+   -92
+  ],
+  "leg_l": [
+   -71,
+   49,
+   -88
+  ],
+  "support": [
+   "r",
+   "l"
+  ],
+  "lead_leg": "l"
+ }
+]

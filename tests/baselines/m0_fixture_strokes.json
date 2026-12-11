@@ -1,0 +1,19 @@
+{
+  "case": "m0_fixture_strokes",
+  "engine_version": "c27580b-dirty",
+  "input_sha256": "69660cd49d2e91fecba6e72668c8052e0d39a3555ba40c6433bbff0d8d14e0f9",
+  "pixels_sha256": "093cefbfe798f198944a903e471a091a1cfd385de595b0c164ae27b4f70dbde6",
+  "ink_float64_sha256": "125ac45cab47c508dd109124474dc49f13f406f4daef09975f2e129b17bf8418",
+  "size": [
+    600,
+    800
+  ],
+  "environment": {
+    "python": "3.14.6",
+    "platform": "Darwin arm64",
+    "numpy": "2.4.6",
+    "pillow": "12.2.0",
+    "freetype2": "2.14.3"
+  },
+  "approved_on": "2026-12-11"
+}
