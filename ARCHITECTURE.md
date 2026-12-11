@@ -231,6 +231,9 @@ graph TD
 | provenance.py | `drawsmith/` | 선 출처 기록과 조회 자리 (D-11, 미구현) | — |
 | ids.py | `drawsmith/core/` | 선 ID 만들기·검사, 선 ID와 패스 번호로 시드와 난수 생성기 만들기 (blake2b → PCG64) | numpy |
 | quant.py | `drawsmith/core/` | 좌표를 1/1024 픽셀 단위로 양자화 | numpy |
+| vec.py | `drawsmith/core/` | 3D 벡터 도구 (단위 벡터, 내적·외적, 수직 성분, 각도). 길이 0·NaN은 오류 | numpy |
+| quat.py | `drawsmith/core/` | 쿼터니언 (w, x, y, z)과 해부학 축 회전 `from_anatomical(flex, abduct, twist)`. 로컬 +y가 뼈 방향, flex=x축, abduct=z축, twist=y축, 합성 R_flex·R_abduct·R_twist | numpy, core.vec |
+| spline.py | `drawsmith/core/` | 동세 곡선 `Spline3`. 구심 Catmull-Rom(제어점을 지나고 고리 없음), 호 길이 비율로 위치·접선 조회 | numpy, core.vec |
 | sp6_contrapposto_look.py | `spikes/` | 콘트라포스토 1장 생김새 확인 (SP-6) | numpy, Pillow |
 | sp7_2d_masses.py | `spikes/` | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 가림으로 그림 (SP-7). 기록용 | numpy, Pillow, sp6_contrapposto_look |
 | sp5_raster_bench.py | `spikes/` | 선 래스터라이저 loop/batch 속도 비교 (SP-5, D-05 근거) | numpy, Pillow, core.ids, core.quant |
