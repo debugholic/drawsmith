@@ -232,6 +232,7 @@ graph TD
 | ids.py | `drawsmith/core/` | 선 ID 만들기·검사, 선 ID와 패스 번호로 시드와 난수 생성기 만들기 (blake2b → PCG64) | numpy |
 | quant.py | `drawsmith/core/` | 좌표를 1/1024 픽셀 단위로 양자화 | numpy |
 | sp6_contrapposto_look.py | `spikes/` | 콘트라포스토 1장 생김새 확인 (SP-6) | numpy, Pillow |
+| sp7_2d_masses.py | `spikes/` | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 가림으로 그림 (SP-7). 기록용 | numpy, Pillow, sp6_contrapposto_look |
 | sp5_raster_bench.py | `spikes/` | 선 래스터라이저 loop/batch 속도 비교 (SP-5, D-05 근거) | numpy, Pillow, core.ids, core.quant |
 | raster.py | `drawsmith/render/` | 선 래스터라이저 (D-05). 거리 → 덮임 비율, 꼭짓점별 굵기·진하기 보간, 선 안은 최댓값·선끼리는 투과율 곱. `InkCanvas`, `rasterize`, `stroke_coverage` | numpy, core.quant |
 | raster_specimen.py | `spikes/` | 래스터라이저 선 견본 시트와 시제품 방식 비교 그림 (t05 확인용). 필압 줄은 선 ID 난수로 만든 임시 불규칙 필압 | numpy, Pillow, core.ids, render.raster |
@@ -250,7 +251,7 @@ graph TD
 | SP-4 | 동세 곡선 풀이 | 같은 관절 길이로 곡선이 바뀔 때 척추가 꺾이지 않고 따라오는지 | M1 |
 | SP-5 | 선 래스터라이저 속도 | 선 310개, 마디 2.4만 개를 1500×2000에 그림 (완료). batch 0.09초, loop 0.5초, 결과 동일. batch 채택. 기록: `docs/spikes/2026-12-10_sp5_raster.md` | 완료 |
 | SP-6 | 생김새 | 콘트라포스토 1장을 시제품과 비교 (완료). 선 방식은 채택, 몸 덩어리는 체형 모델에서 재확인. 기록: `docs/spikes/2026-12-10_sp6_contrapposto.md` | 완료 |
-| SP-7 | 2D 덩어리 생김새와 가림 | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 클리핑으로 그려 SP-6과 비교. 단축, 몸통 연결, T자 교차가 읽히는지 | M1 첫 작업 |
+| SP-7 | 2D 덩어리 생김새와 가림 | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 가림으로 그려 SP-6과 비교 (완료, 2026-12-11). 비율·역기울기·허리 연결·T자 접합이 읽히고 어깨 부풀림이 사라짐. 렌더 0.84초. B안 유지. 근육·뼈 표지는 체형 파일(t14)에서. 기록: `docs/spikes/2026-12-11_sp7_2d_masses.md` | 완료 |
 
 ## Change History
 | Date | Changed By | Summary |
@@ -259,3 +260,4 @@ graph TD
 | 2026-12-10 | 김영훈 | SP-6 결과 반영, 승인 |
 | 2026-12-11 | 설계 | B안 변경, 승인. D-01 덩어리를 투영 관절 위 2D 덩어리로, D-08 윤곽을 2D 도형 클리핑으로 변경, D-07 근거에 SP-3 추가, D-15 지우개 추가, 3D 모델링을 엔진 밖으로. SP-1·SP-2 취소, SP-3 완료, SP-7 추가 |
 | 2026-12-11 | 개발 | D-06 시드 접두값을 `drawsmith-seed`로 변경, M0 기준 이미지 갱신 |
+| 2026-12-11 | 아트 | SP-7 결과 반영. B안 유지, 어깨 기준값(관절 1.8H, 바깥 2.0~2.1H) 확정 |
