@@ -203,6 +203,57 @@ def _run_render(args) -> int:
     return 0
 
 
+def _run_geometry(args) -> int:
+    """도형·클리핑 계산. 성공하면 0, 입력 파일 오류면 1. 파일을 쓰지 않는다."""
+    from drawsmith.geometry import clip, shape2d
+    from drawsmith.geometry.shape2d import GeometryError
+
+    try:
+        if args.command == "shape":
+            data = _read_json(args.spec, GeometryError, "도형 파일")
+            found = shape2d.outlines(shape2d.parse_shape_file(data))
+            warnings = [w for o in found for w in o.warnings]
+            result = {"format": clip.POLYGONS_FORMAT, "polygons": [o.to_json() for o in found]}
+            summary = f"shape: 폴리곤 {len(found)}개 (" + ", ".join(f"{o.id} 점 {len(o.points)}개" for o in found) + ")"
+        else:
+            strokes = _read_json(args.lines, GeometryError, "선 파일")
+            if isinstance(strokes, dict):
+                strokes = [strokes]
+            if not (isinstance(strokes, list) and strokes):
+                raise GeometryError("선 객체 또는 선 목록(1개 이상)이어야 합니다.", "strokes")
+            for i, s in enumerate(strokes):
+                clip.check_stroke(s, f"strokes[{i}]")
+            inside = args.inside is not None
+            polys = []
+            for path in args.inside or args.outside:
+                polys += [pts for _, pts in clip.read_polygons(_read_json(path, GeometryError, "폴리곤 파일"),
+                                                               path)]
+            pieces, spans = [], []
+            for s in strokes:
+                for piece, span in clip.clip_stroke(s, polys, inside=inside):
+                    pieces.append(piece)
+                    spans.append({"id": piece["id"], "from": s["id"], "range": span})
+            warnings = []
+            result = {"mode": "inside" if inside else "outside", "strokes": pieces, "pieces": spans}
+            summary = (f"clip: 선 {len(strokes)}개 → 조각 {len(pieces)}개 "
+                       f"({'안' if inside else '밖'}, 폴리곤 {len(polys)}개)")
+    except GeometryError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "command": args.command, "error": exc.message, "where": exc.where},
+                             ensure_ascii=False))
+        else:
+            print(f"drawsmith {args.command}: {exc}", file=sys.stderr)
+        return FAILED
+    if args.json:
+        print(json.dumps({"ok": True, "command": args.command, **result, "warnings": warnings},
+                         ensure_ascii=False))
+    else:
+        for msg in warnings:
+            print(f"drawsmith {args.command}: 경고: {msg}", file=sys.stderr)
+        print(summary)
+    return 0
+
+
 def _new(args, document, edit):
     from pathlib import Path
     from drawsmith.drawing.document import DrawingError
@@ -225,11 +276,11 @@ def _new(args, document, edit):
     return edit.EditResult([lid for lid, _ in layers], None)
 
 
-def _read_json(path: str, error):
+def _read_json(path: str, error, kind: str = "선 파일"):
     try:
         text = sys.stdin.read() if path == "-" else open(path, encoding="utf-8").read()
     except FileNotFoundError:
-        raise error(f"선 파일이 없습니다: {path}") from None
+        raise error(f"{kind}이 없습니다: {path}") from None
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
@@ -242,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_drawing(args)
     if args.command == "render":
         return _run_render(args)
+    if args.command in ("shape", "clip"):
+        return _run_geometry(args)
     if args.command == "regress":
         from drawsmith import regress
         return regress.run(update_flag=args.update, approve_flag=args.approve)
