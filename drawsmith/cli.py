@@ -6,14 +6,50 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 NOT_IMPLEMENTED = 3
+FAILED = 1
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="drawsmith", description="Drawsmith: 헤드리스 인체 드로잉 엔진")
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")
+
+    s = sub.add_parser("new", help="빈 그림 파일 만들기")
+    s.add_argument("file", metavar="그림파일")
+    s.add_argument("--size", nargs=2, type=int, required=True, metavar=("W", "H"))
+    s.add_argument("--paper", action="store_true", help="종이 질감 켜기")
+    s.add_argument("--layer", action="append", default=[], metavar="ID",
+                   help="레이어 (여러 번, 아래부터 위 순서). 'ID:hidden'이면 숨김")
+    s.add_argument("--force", action="store_true", help="이미 있는 파일 덮어쓰기")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("stroke", help="선 넣기, 빼기")
+    ss = s.add_subparsers(dest="action", required=True, metavar="<add|remove>")
+    a = ss.add_parser("add", help="선 파일(선 객체 또는 목록)의 선을 넣기. '-'면 표준 입력")
+    a.add_argument("file", metavar="그림파일")
+    a.add_argument("strokes", metavar="선파일")
+    a.add_argument("--json", action="store_true")
+    a = ss.add_parser("remove", help="선 ID로 선 빼기")
+    a.add_argument("file", metavar="그림파일")
+    a.add_argument("ids", nargs="+", metavar="선ID")
+    a.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("landmark", help="기준점")
+    ss = s.add_subparsers(dest="action", required=True, metavar="<set>")
+    a = ss.add_parser("set", help="기준점 넣기, 옮기기")
+    a.add_argument("file", metavar="그림파일")
+    a.add_argument("name", metavar="이름")
+    a.add_argument("x", type=float, metavar="X")
+    a.add_argument("y", type=float, metavar="Y")
+    a.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("apply", help="명령 묶음 적용. 하나라도 실패하면 그림 파일은 그대로")
+    s.add_argument("file", metavar="그림파일")
+    s.add_argument("commands", metavar="명령파일")
+    s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("render", help="4단계 실행 후 그림과 규칙 리포트 출력")
     s.add_argument("pose")
@@ -50,8 +86,82 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+DRAWING_COMMANDS = ("new", "stroke", "landmark", "apply")
+
+
+def _run_drawing(args) -> int:
+    """그림 파일 명령. 성공하면 0, 그림 파일·명령 오류면 1 (그림 파일은 그대로)."""
+    from drawsmith.drawing import document, edit
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.io import batch
+
+    name = args.command + (f" {args.action}" if getattr(args, "action", None) else "")
+    try:
+        if args.command == "new":
+            result = _new(args, document, edit)
+        elif args.command == "apply":
+            result = batch.apply_file(args.file, args.commands)
+        else:
+            doc = document.load(args.file)
+            if args.command == "stroke" and args.action == "add":
+                result = edit.add_strokes(doc, _read_json(args.strokes, DrawingError), "strokes")
+            elif args.command == "stroke":
+                result = edit.remove_strokes(doc, args.ids, "ids")
+            else:
+                result = edit.set_landmark(doc, args.name, [args.x, args.y])
+            document.save(doc, args.file)
+    except DrawingError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "command": name, "error": exc.message, "where": exc.where},
+                             ensure_ascii=False))
+        else:
+            print(f"drawsmith {name}: {exc}", file=sys.stderr)
+        return FAILED
+    if args.json:
+        print(json.dumps({"ok": True, "command": name, **result.to_json()}, ensure_ascii=False))
+    else:
+        bbox = "없음" if result.bbox is None else ", ".join(f"{v:g}" for v in result.bbox)
+        print(f"{name}: {len(result.changed)}개 바뀜 ({', '.join(result.changed)}), 범위 {bbox}")
+    return 0
+
+
+def _new(args, document, edit):
+    from pathlib import Path
+    from drawsmith.drawing.document import DrawingError
+
+    if Path(args.file).exists() and not args.force:
+        raise DrawingError(f"파일이 이미 있습니다: {args.file} (덮어쓰려면 --force)")
+    layers = []
+    for spec in args.layer:
+        lid, _, flag = spec.partition(":")
+        if flag not in ("", "hidden"):
+            raise DrawingError(f"레이어는 'ID' 또는 'ID:hidden'이어야 합니다: {spec!r}", "--layer")
+        layers.append((lid, flag != "hidden"))
+    try:
+        doc = document.new_drawing(args.size[0], args.size[1], paper=args.paper, layers=layers)
+    except DrawingError as exc:
+        if exc.where.startswith("canvas."):
+            raise DrawingError(exc.message, "--size") from None
+        raise
+    document.save(doc, args.file)
+    return edit.EditResult([lid for lid, _ in layers], None)
+
+
+def _read_json(path: str, error):
+    try:
+        text = sys.stdin.read() if path == "-" else open(path, encoding="utf-8").read()
+    except FileNotFoundError:
+        raise error(f"선 파일이 없습니다: {path}") from None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise error(f"JSON이 아닙니다: {exc.msg} (줄 {exc.lineno}, 칸 {exc.colno})") from None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command in DRAWING_COMMANDS:
+        return _run_drawing(args)
     if args.command == "regress":
         from drawsmith import regress
         return regress.run(update_flag=args.update, approve_flag=args.approve)

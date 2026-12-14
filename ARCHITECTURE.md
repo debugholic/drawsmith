@@ -75,17 +75,19 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
   "layers": [ { "id": "gesture", "visible": false }, { "id": "structure", "visible": false },
               { "id": "contour", "visible": true }, { "id": "line", "visible": true } ],
   "landmarks": { "heel.left": [612.5, 1890.0] },
-  "strokes": [ { "id": "line/arm.left.upper/outer/0", "layer": "line",
+  "strokes": [ { "id": "line/arm.left.upper/outer/0", "layer": "line", "order": 0,
                  "points": [[...]], "width": [...], "alpha": [...],
                  "brush": { "taper": [0.1, 0.2], "jitter": 0.3, "passes": 2 },
                  "source": { "note": "...", "rule": "R-018" } } ],
-  "erasers": [ { "id": "erase/arm.left.upper/cut/0", "layers": ["line"], "points": [[...]],
+  "erasers": [ { "id": "erase/arm.left.upper/cut/0", "layers": ["line"], "order": 1, "points": [[...]],
                  "width": 6, "strength": 1.0, "source": { "note": "T자 교차" } } ],
   "labels": [ { "text": "걷기 · 측면", "at": [40, 60] } ]
 }
 ```
-- 그리는 순서는 `strokes`와 `erasers`를 합친 파일 순서다. 지우개 획은 자기보다 앞에 있는 같은 레이어 선에만 작용한다.
-- 선·지우개 획 ID는 그림 파일 안에서 하나여야 한다. 겹치면 명령이 오류를 낸다.
+- 그리는 순서는 `order` 오름차순이다. `order`는 도구가 넣을 때 매기는 0 이상 정수이고 `strokes`와 `erasers`를 통틀어 하나다. 두 목록이 따로 있어 파일 순서만으로는 둘 사이 순서가 정해지지 않기 때문이다 (t36에서 변경). 지우개 획은 자기보다 `order`가 작은 같은 레이어 선에만 작용한다.
+- 선·지우개 획 ID는 그림 파일 안에서 하나여야 한다. 겹치면 명령이 오류를 낸다. ID 형식은 권장만 한다 (D-11).
+- 선의 `width`, `alpha`는 숫자 하나 또는 점마다 값을 적은 목록이다. `alpha`를 빼면 1.0이다. `brush`, `source`는 부르는 쪽이 넣는 자유 객체다.
+- 모르는 키는 오류다. 저장은 키 순서를 고정해 같은 내용이면 같은 바이트이고, 임시 파일에 쓴 뒤 바꿔치기한다.
 - 숨긴 레이어는 렌더에서 빠지지만 측정과 검사에는 쓸 수 있다.
 
 ### D-05 선 래스터라이저와 브러시는 직접 만든다
@@ -163,7 +165,8 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 
 ### D-16 명령 묶음 (2026-12-14 추가)
 - `drawsmith apply <그림 파일> <명령 파일>`: 선 넣기·빼기, 지우개 획, 기준점, 레이어 설정을 담은 명령 목록을 순서대로 적용한다. 하나라도 실패하면 그림 파일을 바꾸지 않는다.
-- 명령마다 `--json`으로 결과(바뀐 ID, 바운딩 박스, 오류 위치)를 낸다.
+- 명령 파일 형식 `drawsmith.commands/1`: `{"format": "drawsmith.commands/1", "commands": [{"op": ...}, ...]}`. `op`는 `stroke.add`(`strokes`), `stroke.remove`(`ids`), `landmark.set`(`name`, `at`), `layer.add`(`id`, `visible`), `layer.set`(`id`, `visible`). 지우개 명령은 t34에서 더한다.
+- 명령마다 `--json`으로 결과(바뀐 ID, 바운딩 박스, 오류 위치)를 낸다. 오류 위치는 JSON 경로다 (예: `commands[2].ids[0]`). 그림 파일·명령 오류는 종료 코드 1이다.
 
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
@@ -204,12 +207,12 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 ## 명령 (CLI)
 | 명령 | 용도 |
 |---|---|
-| `drawsmith new <그림 파일> --size W H [--paper]` | 빈 그림 파일 만들기 |
+| `drawsmith new <그림 파일> --size W H [--paper] [--layer ID[:hidden]...] [--force]` | 빈 그림 파일 만들기 |
 | `drawsmith skeleton <골격 파일> <자세 파일> [--view] --json` | 관절 3D 위치, 화면 좌표, 깊이, 단축 비율, 픽셀 좌표 (D-03) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
-| `drawsmith stroke add \| remove <그림 파일> ...` | 선 넣기, 빼기 |
+| `drawsmith stroke add <그림 파일> <선 파일 \| -> \| remove <그림 파일> <선 ID...>` | 선 넣기, 빼기 |
 | `drawsmith erase <그림 파일> --stroke <ID> \| --prefix <접두어> \| --path <획 파일>` | 선 지우기, 지우개 획 (D-15) |
 | `drawsmith landmark set <그림 파일> <이름> X Y` | 기준점 |
 | `drawsmith apply <그림 파일> <명령 파일>` | 명령 묶음 적용 (D-16) |
@@ -260,9 +263,9 @@ graph TD
 | sdf_raymarch_bench.py | `spikes/` | SDF 광선 행진 속도 측정 (이전 D-01 A안 근거, B안 채택 후 기록용) | numpy, Pillow |
 | requirements.lock | `/` | 고정 렌더 환경 버전 (D-06) | — |
 | env.py | `drawsmith/` | 실행 환경이 requirements.lock과 같은지 검사 (`python3 -m drawsmith.env`) | numpy, Pillow (없어도 동작) |
-| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). v1.3.0 명령 8개의 인자만 정의, 실행은 미구현(종료 코드 3). v2.0.0 명령 표로 다시 정의 예정 (t35) | argparse |
+| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). `new`, `stroke add/remove`, `landmark set`, `apply`, `regress` 실행. 나머지는 미구현(종료 코드 3). v1.3.0 명령 정리는 t35 | argparse, drawing, io.batch, regress |
 | __main__.py | `drawsmith/` | `python3 -m drawsmith` 실행용 | cli |
-| `__init__.py` | `drawsmith/{core,model,geometry,ground,stages,render,rules,io}/` | 층별 패키지. 책임과 의존 가능 층을 docstring에 적음. v2.0.0 층 구조로 정리 예정 (t35) | — |
+| `__init__.py` | `drawsmith/{core,model,geometry,ground,stages,drawing,render,rules,io}/` | 층별 패키지. 책임과 의존 가능 층을 docstring에 적음. v2.0.0 층 구조로 정리 예정 (t35) | — |
 | provenance.py | `drawsmith/` | 선 출처 기록과 조회 자리 (D-11, 미구현). `drawing/`으로 옮길 예정 (t35) | — |
 | ids.py | `drawsmith/core/` | 선 ID 만들기·검사, 선 ID와 패스 번호로 시드와 난수 생성기 만들기 (blake2b → PCG64) | numpy |
 | quant.py | `drawsmith/core/` | 좌표를 1/1024 픽셀 단위로 양자화 | numpy |
@@ -281,6 +284,10 @@ graph TD
 | sp3_locality.py | `spikes/` | 국소성 스파이크 (SP-3). 팔꿈치 각도 변경 시 몸 전체 SDF·이분법 보정·부위별 광선 행진의 영역 밖 차이 비교. B안 근거, 기록용 | numpy, Pillow |
 | test_core_math.py | `tests/` | core 수학 검사 (t13). 회전이 로드리게스 공식과 같음, 해부학 축 방향, twist가 뼈 방향 유지, 곡선이 제어점 통과·호 길이 등간격·고리 없음, 잘못된 입력 오류 | unittest, numpy, core.vec, core.quat, core.spline |
 | test_camera.py | `tests/` | 카메라 투영 검사 (t17). 정면에서 인물 왼쪽이 화면 오른쪽, 향한 쪽이 가까움, 시점별 단축 비율, 축 직교·오른손 좌표, SP-6 카메라와 같음, 잘못된 입력 오류 | unittest, numpy, geometry.camera |
+| document.py | `drawsmith/drawing/` | 그림 파일 형식 `drawsmith.drawing/1` (D-04). 검사(오류에 JSON 경로), 읽기, 원자적 쓰기, 같은 내용 같은 바이트, 바운딩 박스, 다음 `order` | json |
+| edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
+| batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장 | drawing |
+| test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
 | test_determinism.py | `tests/` | 결정성 검사 (AC-1, t06). 2회 렌더 비트 동일, PYTHONHASHSEED 다른 별도 프로세스 동일, 선 ID 시드 고정값과 선별 난수 독립 | unittest, numpy, core.ids, render.raster |
 
 ## 위험과 먼저 할 검증 (Spikes)

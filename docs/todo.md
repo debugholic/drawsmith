@@ -43,7 +43,7 @@
 | t10 | SP-4 곡선 위 배치 스파이크. 곡선이 바뀔 때 곡선 위 관절이 꺾이지 않고 따라오는지 | 대기 | Must | 개발 (검토 설계) | t13 | AC "동세 곡선" | | | D-03 `curves` |
 | t15 | 골격·자세 입력 형식과 읽기·검증 (`drawsmith.pose/1`, 체형 파일의 `skeleton` 객체) | 대기 | Must | 개발 | t13 | AI용 인터페이스 | | | D-03. `skeleton/schema.py`, `io/files.py`. 틀린 파일은 위치를 짚는 오류. 테스트용 골격은 `tests/`의 고정 데이터 |
 | t16 | skeleton 계산. `curves` → `ik` → `rotations` → `overrides`, `drawsmith skeleton --json` (3D 위치, 화면 좌표, 깊이, 단축, 픽셀 좌표) | 대기 | Must | 개발 | t10, t15, t17 | AC "동세 곡선", AC "시점별 단축" | | | D-03. 가동 범위는 막지 않음 (스킬 규칙으로 검사) |
-| t36 | 그림 파일과 레이어. `drawsmith.drawing/1` 형식, `new`, `stroke add/remove`, `landmark set`, `apply`(명령 묶음, 실패 시 그대로), `--json` | 대기 | Must | 개발 | t05 | AI용 인터페이스 | | | D-04, D-16. `drawing/document.py`, `edit.py`, `io/batch.py`. ID 중복은 오류 |
+| t36 | 그림 파일과 레이어. `drawsmith.drawing/1` 형식, `new`, `stroke add/remove`, `landmark set`, `apply`(명령 묶음, 실패 시 그대로), `--json` | 완료 | Must | 개발 | t05 | AI용 인터페이스 | 2026-12-14 | 2026-12-14 | D-04, D-16. `drawing/document.py`, `edit.py`, `io/batch.py`. ID 중복은 오류. 그리는 순서를 `order` 필드로 바꿈 (D-04 변경, 선·지우개 획이 다른 목록이라 파일 순서로 안 정해짐). 명령 파일 `drawsmith.commands/1`. 그림 파일 오류는 종료 코드 1. `tests/test_drawing.py` 16개, 전체 67개 통과. 사본 적용·저장 전 검사를 일부러 빼면 실패하는 것 확인. t21 전에 `core/ids.py` 단계 검사를 풀어야 함 (`explore`, `erase/` ID) |
 | t21 | 브러시. 끝 가늘어짐, 불규칙 필압 떨림(선 ID 난수), 여러 번 긋기, 선 떨림 | 대기 | Must | 개발 | t36 | AC "필압 떨림" | | | 보류 항목 "불규칙 필압" 해결. `render/brush.py`. 선 그리기 자체는 스킬 몫 (t40) |
 | t34 | 지우개. 선 단위 지우기(`--stroke`, `--prefix`), 지우개 획(`render/eraser.py`), 지운 자국 옵션, `drawsmith erase` | 대기 | Must | 개발 | t21, t36 | AC "지우개 획" | | | D-15. 지우개 획 ID와 출처 기록 |
 | t22 | 선 출처. 부르는 쪽 `source` 저장, 레이어·순서·덮은 지우개 획, `drawsmith trace <그림 파일> <ID> \| --at X Y` | 대기 | Must | 개발 | t34 | AC "출처 조회" | | | D-11 |
