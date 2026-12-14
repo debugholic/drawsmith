@@ -30,6 +30,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 
 **결정: B** (2026-12-11). 2026-12-14부터 B의 몫을 나눈다.
 - 도구: 투영된 점, 깊이, 단축 비율을 계산하고, 중심선(두 점 또는 곡선)과 위치별 좌·우 굵기 표를 받아 윤곽 폴리곤을 만든다 (`drawsmith shape`).
+- 도형 파일 `drawsmith.shape/1` (`geometry/shape2d.py`, t32): 도형마다 `id`, `axis`(픽셀 좌표 점 2개 이상. 3개 이상이면 구심 Catmull-Rom), `widths`(`[t, a, b]` 또는 `[t, w]` 행, t는 축 길이 비율, a·b는 축 진행 방향 왼쪽·오른쪽 거리 px), `caps`(`round`, `flat`, 볼록 길이 px). 굵기 열에는 left/right 이름을 쓰지 않는다 (D-02, 데이터의 left/right는 인물 기준). 행 사이는 PCHIP으로 이어 넘치지 않는다. 축 표본 간격 2 px, 윤곽 점은 1/1024 px. 굵기가 축 곡률 반경보다 커서 윤곽이 접히면 경고를 낸다. 출력은 폴리곤 파일 `drawsmith.polygons/1`(`{id, points}` 목록)이다.
 - 스킬: 어느 부위에 어떤 굵기 표를 쓸지, 시점에 따라 어느 굵기를 보일지, 흉곽·허리·골반을 어떻게 이을지, 관절 접힘을 어떻게 그릴지 정한다. 허리처럼 둘을 잇는 도형도 스킬이 중심선 곡선과 굵기 표로 만든다.
 - 3D 모델링은 도구 밖이다. 모델링 도구가 생기면 골격·자세 입력 형식(D-03)으로 내보내고, 도구는 읽기만 한다.
 
@@ -119,6 +120,8 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 
 ### D-08 클리핑 (2026-12-14 변경)
 - 도구는 폴리곤 클리핑을 준다: 폴리라인을 하나 이상의 폴리곤 안·밖으로 잘라 조각을 돌려준다 (`drawsmith clip`). 폴리곤 합집합도 준다.
+- 클리핑 (`geometry/clip.py`, t32): 폴리곤 파일, `drawsmith shape --json` 출력, 도형 파일을 모두 받는다. 폴리곤을 여러 개 주면 합집합 기준으로 자른다. 선분을 폴리곤 변과의 교점에서 나누고 토막 중점을 짝홀 규칙으로 판정한다. 조각은 `stroke add`에 바로 넣을 수 있는 선이다: ID는 `<원래 ID>:<번호>`, 점마다 적은 `width`·`alpha`는 잘린 점에서 선형 보간, 나머지 키는 그대로. 조각마다 원래 선의 호 길이 구간(`range`)을 따로 준다. 끊긴 끝 처리는 이 값을 보고 스킬이 한다. 폴리곤 변 위를 그대로 따라가는 선은 안·밖이 정해지지 않는다.
+- 합집합 (`clip.union`, t32): 폴리곤 방향을 맞춘 뒤 변을 서로의 교점에서 나누고, 다른 폴리곤 안에 들지 않는 토막을 이어 경계 고리(바깥과 구멍)를 만든다. 겹치는 변은 같은 방향이면 하나만 남기고 반대 방향(맞닿은 경계)이면 둘 다 뺀다. 라이브러리 함수로만 두고 CLI 옵션은 없다. 측정(t24)이 쓴다.
 - 무엇이 앞이고 어떤 선을 끊을지(T자 교차, 끊기는 끝 가늘게)는 스킬이 깊이 값을 보고 정한다. 끊는 방법은 두 가지다: 클리핑한 조각만 선으로 넣기, 또는 지우개 획(`cut`)으로 지우기.
 
 ### D-09 지면과 무게: 스킬 몫 (2026-12-14 변경)
@@ -297,6 +300,9 @@ graph TD
 | test_regress.py | `tests/` | 기준 이미지 저장·비교·승인 흐름 검사와 실제 회귀 검사 (t07) | unittest, numpy, Pillow, regress |
 | sp3_locality.py | `spikes/` | 국소성 스파이크 (SP-3). 팔꿈치 각도 변경 시 몸 전체 SDF·이분법 보정·부위별 광선 행진의 영역 밖 차이 비교. B안 근거, 기록용 | numpy, Pillow |
 | test_core_math.py | `tests/` | core 수학 검사 (t13). 회전이 로드리게스 공식과 같음, 해부학 축 방향, twist가 뼈 방향 유지, 곡선이 제어점 통과·호 길이 등간격·고리 없음, 잘못된 입력 오류 | unittest, numpy, core.vec, core.quat, core.spline |
+| shape2d.py | `drawsmith/geometry/` | 도형 파일 `drawsmith.shape/1` 검사(오류에 JSON 경로)와 윤곽 폴리곤 (D-01, t32). 구심 Catmull-Rom 축, PCHIP 굵기 보간, 끝 뚜껑, 접힘 경고. `GeometryError`, `parse_shape_file`, `outline`, `widths_at` | numpy, core.spline, core.quant |
+| clip.py | `drawsmith/geometry/` | 폴리곤 파일 읽기, 짝홀 포함 검사, 폴리라인·선 클리핑(조각 ID, 점별 값 보간, 호 길이 구간), 폴리곤 합집합 (D-08, t32). `read_polygons`, `contains`, `clip_polyline`, `clip_stroke`, `union` | numpy, core.quant, geometry.shape2d |
+| test_shape_clip.py | `tests/` | 도형·클리핑·합집합 검사 (t32). 직선 윤곽 넓이, 축 진행 방향 좌우, 뚜껑, 굵기 보간 넘침 없음, 곡선 축, 접힘 경고, 결정성·양자화, 입력 오류 위치, 안·밖 조각, 여러 폴리곤, 조각의 키·보간·구간, 그림 파일에 넣기, 합집합 넓이·구멍·떨어진 폴리곤, CLI `shape`→`clip`과 오류 종료 코드 | unittest, numpy, cli, drawing, geometry |
 | test_camera.py | `tests/` | 카메라 투영 검사 (t17). 정면에서 인물 왼쪽이 화면 오른쪽, 향한 쪽이 가까움, 시점별 단축 비율, 축 직교·오른손 좌표, SP-6 카메라와 같음, 잘못된 입력 오류 | unittest, numpy, geometry.camera |
 | document.py | `drawsmith/drawing/` | 그림 파일 형식 `drawsmith.drawing/1` (D-04). 검사(오류에 JSON 경로), 읽기, 원자적 쓰기, 같은 내용 같은 바이트, 바운딩 박스, 다음 `order` | json |
 | edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
@@ -327,3 +333,4 @@ graph TD
 | 2026-12-11 | 아트 | SP-7 결과 반영. B안 유지, 어깨 기준값(관절 1.8H, 바깥 2.0~2.1H) 확정 |
 | 2026-12-14 | 설계 | 스펙 v2.0.0 반영: 도구와 아트 담당 스킬 경계. D-01 도형 모양은 스킬, D-03 골격·자세 입력 형식과 계산 명령, D-04 단계 캐시를 그림 파일·레이어로 대체, D-07 국소성을 선 기준으로, D-08 클리핑만 도구, D-09 지면·무게를 스킬로, D-10 측정 연산과 규칙 파일 평가기, D-11 출처는 부르는 쪽이 넣음, D-12 회귀 폴더 지정, D-14 관절 대응 입력, D-16 명령 묶음 추가. 층 구조를 core·skeleton·geometry·drawing·render·check·io로 바꿈 |
 | 2026-12-14 | 개발 | t23 렌더 반영. D-04에 렌더 순서·레이어 선택·브러시 키 검사, D-07에 종이·잉크·라벨 합성 값 추가 |
+| 2026-12-14 | 개발 | t32 반영. D-01에 도형 파일 형식, D-08에 클리핑·합집합 방식과 조각 형식 추가, File Role Index에 `shape2d.py`·`clip.py`·`test_shape_clip.py` |
