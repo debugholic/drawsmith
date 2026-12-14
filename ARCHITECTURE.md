@@ -89,6 +89,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 선의 `width`, `alpha`는 숫자 하나 또는 점마다 값을 적은 목록이다. `alpha`를 빼면 1.0이다. `source`는 부르는 쪽이 넣는 자유 객체다. `brush` 키는 D-05에 정한다. 그림 파일 층(drawing)은 render에 의존하지 않으므로 `brush`가 객체인지만 보고, 키 검사는 렌더할 때 `render/brush.py`가 한다.
 - 모르는 키는 오류다. 저장은 키 순서를 고정해 같은 내용이면 같은 바이트이고, 임시 파일에 쓴 뒤 바꿔치기한다.
 - 숨긴 레이어는 렌더에서 빠지지만 측정과 검사에는 쓸 수 있다.
+- 렌더 (`render/compose.py`, t23): 보일 레이어는 기본이 `visible`이고 `--layers`를 주면 그것만 보인다(순서는 그림 파일 순서). 레이어마다 선을 `order` 오름차순으로 긋고, 레이어끼리는 `layers` 순서대로 투과율을 곱한다. 브러시 키는 렌더 전에 숨긴 레이어까지 모두 검사하고, 틀리면 PNG를 쓰지 않고 키 경로(`strokes[i].brush.키`)와 함께 종료 코드 1로 끝난다. 지우개 획은 t34 전까지 적용하지 않고 경고만 낸다.
 
 ### D-05 선 래스터라이저와 브러시는 직접 만든다
 - numpy로 "폴리라인까지의 거리 → 덮임 비율" 방식의 안티에일리어싱 래스터라이저를 만든다 (`render/raster.py`, 완료). 꼭짓점마다 굵기와 진하기를 보간한다. 계산은 선의 바운딩 박스 안에서만 한다.
@@ -111,6 +112,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 
 ### D-07 국소성 (2026-12-14 변경)
 - 렌더 레이어는 **잉크**(선 레이어 전체), **라벨**, **종이**로 나뉜다. 국소성과 이미지 회귀는 잉크로 판정한다.
+  - 합성 (t23): 종이 위에 잉크(흑연색, 농도 × 0.98), 그 위에 라벨(번들 폰트 24 px, `at`은 글자 왼쪽 위)을 얹어 8비트 RGB PNG로 쓴다. 종이는 바탕색 (0.955, 0.93, 0.875)에 `texture`가 켜져 있으면 가우시안 결(σ 0.018)을 더한다. 결 난수는 `paper.seed`에서만 나오고 선 ID 시드와 접두값이 다르다 (`drawsmith-paper`). 값은 크로키 시제품 종이와 같다.
 - 선(또는 지우개 획)을 넣거나 빼면, 바뀐 선들의 바운딩 박스 합집합 + 최대 선 굵기 밖의 잉크 픽셀은 바뀌지 않는다. 선마다 계산이 독립(D-05, D-06)이라 구조로 보장된다.
 - 이웃 부위까지 다시 그릴지(예: 허리 도형이 바뀌어 흉곽 선도 다시 긋기)는 스킬이 정한다. 도구는 실제로 바뀐 선 기준으로만 판정한다.
 - 근거: SP-3 (부위별 계산은 영역 밖 차이 0).
@@ -270,7 +272,7 @@ graph TD
 | sdf_raymarch_bench.py | `spikes/` | SDF 광선 행진 속도 측정 (이전 D-01 A안 근거, B안 채택 후 기록용) | numpy, Pillow |
 | requirements.lock | `/` | 고정 렌더 환경 버전 (D-06) | — |
 | env.py | `drawsmith/` | 실행 환경이 requirements.lock과 같은지 검사 (`python3 -m drawsmith.env`) | numpy, Pillow (없어도 동작) |
-| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). 명령 표의 v2.0.0 명령 17개 인자를 정의. `new`, `stroke add/remove`, `landmark set`, `apply`, `regress` 실행, 나머지는 미구현(종료 코드 3) | argparse, drawing, io.batch, regress |
+| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). 명령 표의 v2.0.0 명령 17개 인자를 정의. `new`, `stroke add/remove`, `landmark set`, `apply`, `render`, `regress` 실행, 나머지는 미구현(종료 코드 3) | argparse, drawing, io.batch, render.compose, regress |
 | __main__.py | `drawsmith/` | `python3 -m drawsmith` 실행용 | cli |
 | `__init__.py` | `drawsmith/{core,skeleton,geometry,drawing,render,check,io}/` | 층별 패키지. 책임과 의존 가능 층을 docstring에 적음 | — |
 | provenance.py | `drawsmith/drawing/` | 선 출처 기록과 조회 자리 (D-11, 미구현, t22) | — |
@@ -287,6 +289,9 @@ graph TD
 | brush.py | `drawsmith/render/` | 브러시 (D-05). 선 하나를 패스 목록으로 풂: 끝 가늘어짐, 불규칙 필압 떨림, 여러 번 긋기, 흔들림. `check_brush`, `expand_stroke`, `pressure_profile` | numpy, core.ids |
 | brush_specimen.py | `spikes/` | 브러시 견본 시트 (t21 확인용). 설정별 줄, 선 ID만 다른 곡선 묶음, 필압 떨림 그래프. 기록: `docs/spikes/2026-12-14_t21_brush_specimen.png` | numpy, Pillow, render.brush, render.raster |
 | raster_specimen.py | `spikes/` | 래스터라이저 선 견본 시트와 시제품 방식 비교 그림 (t05 확인용). 필압 줄은 선 ID 난수로 만든 임시 불규칙 필압 | numpy, Pillow, core.ids, render.raster |
+| paper.py | `drawsmith/render/` | 종이 (D-07). 바탕색과 `paper.seed` 난수의 가우시안 결. `paper_rgb`, `paper_seed` | numpy |
+| compose.py | `drawsmith/render/` | 그림 파일 렌더 (D-04, D-07, t23). 보일 레이어, 브러시 키 검사, 레이어별 잉크와 투과율 합성, 라벨(번들 폰트), 종이 합성, 단계별 소요 시간, 지우개 획 경고. `render`, `render_ink`, `save` | numpy, Pillow, drawing.document, render.brush, render.paper, render.raster |
+| render_specimen.py | `spikes/` | 렌더 견본 (t23 확인용). 1500×2000 그림 파일(레이어 3개, 종이 질감, 라벨, 시험용 선 181개)을 `drawsmith render`로 3회 그려 픽셀 비교와 단계별 시간 출력. 기록: `docs/spikes/2026-12-14_t23_render_specimen.png` (절반 크기) | numpy, drawing |
 | fixture.py | `drawsmith/render/` | 고정 선 묶음 (M0 결정성·회귀 검사 대상). 무작위 값은 선 ID 난수에서만 나옴 | numpy, core.ids, render.raster |
 | regress.py | `drawsmith/` | 이미지 회귀 검사와 기준 갱신 (D-12). `drawsmith regress [--update] [--approve]` 본체 | numpy, Pillow, env, render.fixture |
 | test_regress.py | `tests/` | 기준 이미지 저장·비교·승인 흐름 검사와 실제 회귀 검사 (t07) | unittest, numpy, Pillow, regress |
@@ -298,6 +303,7 @@ graph TD
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장 | drawing |
 | test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
 | test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
+| test_render.py | `tests/` | 렌더 검사 (t23, AC "결정성"). 2회 렌더와 별도 프로세스 같은 픽셀, 숨긴 레이어, `--layers`, 브러시 키 오류 경로, 브러시 없으면 래스터라이저와 같음, 라벨·종이가 잉크를 안 바꿈, 잉크 국소성, CLI 리포트 | unittest, numpy, Pillow, cli, drawing, render.compose, render.paper, render.raster |
 | test_determinism.py | `tests/` | 결정성 검사 (AC-1, t06). 2회 렌더 비트 동일, PYTHONHASHSEED 다른 별도 프로세스 동일, 선 ID 시드 고정값과 선별 난수 독립 | unittest, numpy, core.ids, render.raster |
 
 ## 위험과 먼저 할 검증 (Spikes)
@@ -320,3 +326,4 @@ graph TD
 | 2026-12-11 | 개발 | D-06 시드 접두값을 `drawsmith-seed`로 변경, M0 기준 이미지 갱신 |
 | 2026-12-11 | 아트 | SP-7 결과 반영. B안 유지, 어깨 기준값(관절 1.8H, 바깥 2.0~2.1H) 확정 |
 | 2026-12-14 | 설계 | 스펙 v2.0.0 반영: 도구와 아트 담당 스킬 경계. D-01 도형 모양은 스킬, D-03 골격·자세 입력 형식과 계산 명령, D-04 단계 캐시를 그림 파일·레이어로 대체, D-07 국소성을 선 기준으로, D-08 클리핑만 도구, D-09 지면·무게를 스킬로, D-10 측정 연산과 규칙 파일 평가기, D-11 출처는 부르는 쪽이 넣음, D-12 회귀 폴더 지정, D-14 관절 대응 입력, D-16 명령 묶음 추가. 층 구조를 core·skeleton·geometry·drawing·render·check·io로 바꿈 |
+| 2026-12-14 | 개발 | t23 렌더 반영. D-04에 렌더 순서·레이어 선택·브러시 키 검사, D-07에 종이·잉크·라벨 합성 값 추가 |

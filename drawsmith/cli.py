@@ -162,6 +162,47 @@ def _run_drawing(args) -> int:
     return 0
 
 
+def _run_render(args) -> int:
+    """그림 파일 렌더. 성공하면 0, 그림 파일·브러시·레이어 오류면 1 (PNG는 쓰지 않음)."""
+    import time
+
+    from drawsmith.drawing import document
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.render import compose
+
+    start = time.perf_counter()
+    try:
+        t = time.perf_counter()
+        doc = document.load(args.file)
+        load_s = time.perf_counter() - t
+        result = compose.render(doc, args.layers)
+    except DrawingError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "command": "render", "error": exc.message, "where": exc.where},
+                             ensure_ascii=False))
+        else:
+            print(f"drawsmith render: {exc}", file=sys.stderr)
+        return FAILED
+    t = time.perf_counter()
+    compose.save(result.image, args.out)
+    save_s = time.perf_counter() - t
+    timings = {"load": load_s, **result.timings, "save": save_s, "total": time.perf_counter() - start}
+    h, w = result.ink.shape
+    if args.json:
+        print(json.dumps({"ok": True, "command": "render", "out": args.out, "size": [w, h],
+                          "layers": result.layers, "strokes": result.strokes, "passes": result.passes,
+                          "labels": len(doc["labels"]), "pixels_sha256": compose.image_digest(result.image),
+                          "seconds": {k: round(v, 4) for k, v in timings.items()},
+                          "warnings": result.warnings}, ensure_ascii=False))
+    else:
+        for msg in result.warnings:
+            print(f"drawsmith render: 경고: {msg}", file=sys.stderr)
+        parts = ", ".join(f"{k} {v:.3f}" for k, v in timings.items() if k != "total")
+        print(f"render: {args.out} {w}×{h}, 레이어 {', '.join(result.layers) or '없음'}, "
+              f"선 {result.strokes}개 (패스 {result.passes}), {timings['total']:.3f}초 ({parts})")
+    return 0
+
+
 def _new(args, document, edit):
     from pathlib import Path
     from drawsmith.drawing.document import DrawingError
@@ -199,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command in DRAWING_COMMANDS:
         return _run_drawing(args)
+    if args.command == "render":
+        return _run_render(args)
     if args.command == "regress":
         from drawsmith import regress
         return regress.run(update_flag=args.update, approve_flag=args.approve)
