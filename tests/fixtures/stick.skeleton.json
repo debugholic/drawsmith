@@ -1,0 +1,18 @@
+{
+  "format": "drawsmith.skeleton/1",
+  "joints": [
+    {"name": "root", "position": [0, 4, 0]},
+    {"name": "spine", "parent": "root", "length": 1, "direction": [0, 1, 0]},
+    {"name": "top", "parent": "spine", "length": 1, "direction": [0, 1, 0]},
+    {"name": "arm.left.a", "parent": "spine", "length": 1, "direction": [1, 0, 0], "bone": [0, -1, 0]},
+    {"name": "arm.left.b", "parent": "arm.left.a", "length": 1, "direction": [0, -1, 0], "flex_axis": [1, 0, 0]},
+    {"name": "arm.left.c", "parent": "arm.left.b", "length": 1, "direction": [0, -1, 0]},
+    {"name": "leg.left.a", "parent": "root", "length": 0.5, "direction": [1, 0, 0], "bone": [0, -1, 0]},
+    {"name": "leg.left.b", "parent": "leg.left.a", "length": 2, "direction": [0, -1, 0], "flex_axis": [-1, 0, 0]},
+    {"name": "leg.left.c", "parent": "leg.left.b", "length": 1.5, "direction": [0, -1, 0]}
+  ],
+  "chains": {
+    "arm.left": ["arm.left.a", "arm.left.b", "arm.left.c"],
+    "leg.left": ["leg.left.a", "leg.left.b", "leg.left.c"]
+  }
+}
