@@ -7,6 +7,8 @@
 - 순번: 0 이상의 정수
 
 난수 시드는 선 ID와 패스 번호에서만 만든다. 다른 선이 바뀌어도 이 선의 떨림은 바뀌지 않는다.
+위 형식은 권장이다 (D-11). 시드는 그림 파일 ID 규칙(공백 없는 문자열, 최대 200자)만 맞으면 만든다.
+그래서 `explore/...`, `erase/...` 같은 ID도 시드를 갖는다.
 파이썬 내장 `hash()`는 실행마다 값이 달라지므로 쓰지 않고 blake2b를 쓴다.
 시드 접두값은 `drawsmith-seed`다. 바꾸면 모든 선의 난수와 기준 이미지가 바뀐다.
 """
@@ -21,6 +23,9 @@ import numpy as np
 STAGES = ("gesture", "structure", "contour", "line")
 
 _NAME = r"[a-z][a-z0-9_]*"
+SEED_ID_RE = re.compile(r"\S+")
+MAX_SEED_ID_LENGTH = 200
+
 _ID_RE = re.compile(rf"(?P<stage>{_NAME})/(?P<part>{_NAME}(?:\.{_NAME})*)/(?P<kind>{_NAME})/(?P<index>0|[1-9][0-9]*)")
 
 
@@ -50,8 +55,13 @@ def parse_stroke_id(text: str) -> StrokeId:
 
 
 def stroke_seed(stroke_id: str, pass_index: int = 0) -> int:
-    """선 ID와 패스 번호로 만든 64비트 시드. 실행, 프로세스, 다른 선과 무관하게 같다."""
-    parse_stroke_id(stroke_id)
+    """선 ID와 패스 번호로 만든 64비트 시드. 실행, 프로세스, 다른 선과 무관하게 같다.
+
+    ID는 공백 없는 문자열(최대 200자)이면 된다. 권장 형식이 아니어도 된다.
+    """
+    if (not isinstance(stroke_id, str) or not SEED_ID_RE.fullmatch(stroke_id)
+            or len(stroke_id) > MAX_SEED_ID_LENGTH):
+        raise ValueError(f"선 ID는 공백 없는 문자열(최대 {MAX_SEED_ID_LENGTH}자)이어야 합니다: {stroke_id!r}")
     if pass_index < 0:
         raise ValueError(f"패스 번호는 0 이상이어야 합니다: {pass_index}")
     digest = hashlib.blake2b(f"{stroke_id}\x1f{pass_index}".encode("utf-8"),

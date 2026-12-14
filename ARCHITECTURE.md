@@ -77,7 +77,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
   "landmarks": { "heel.left": [612.5, 1890.0] },
   "strokes": [ { "id": "line/arm.left.upper/outer/0", "layer": "line", "order": 0,
                  "points": [[...]], "width": [...], "alpha": [...],
-                 "brush": { "taper": [0.1, 0.2], "jitter": 0.3, "passes": 2 },
+                 "brush": { "taper": [0.1, 0.2], "jitter": 0.3, "passes": 2, "wobble": 1.0 },
                  "source": { "note": "...", "rule": "R-018" } } ],
   "erasers": [ { "id": "erase/arm.left.upper/cut/0", "layers": ["line"], "order": 1, "points": [[...]],
                  "width": 6, "strength": 1.0, "source": { "note": "T자 교차" } } ],
@@ -86,13 +86,20 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 ```
 - 그리는 순서는 `order` 오름차순이다. `order`는 도구가 넣을 때 매기는 0 이상 정수이고 `strokes`와 `erasers`를 통틀어 하나다. 두 목록이 따로 있어 파일 순서만으로는 둘 사이 순서가 정해지지 않기 때문이다 (t36에서 변경). 지우개 획은 자기보다 `order`가 작은 같은 레이어 선에만 작용한다.
 - 선·지우개 획 ID는 그림 파일 안에서 하나여야 한다. 겹치면 명령이 오류를 낸다. ID 형식은 권장만 한다 (D-11).
-- 선의 `width`, `alpha`는 숫자 하나 또는 점마다 값을 적은 목록이다. `alpha`를 빼면 1.0이다. `brush`, `source`는 부르는 쪽이 넣는 자유 객체다.
+- 선의 `width`, `alpha`는 숫자 하나 또는 점마다 값을 적은 목록이다. `alpha`를 빼면 1.0이다. `source`는 부르는 쪽이 넣는 자유 객체다. `brush` 키는 D-05에 정한다. 그림 파일 층(drawing)은 render에 의존하지 않으므로 `brush`가 객체인지만 보고, 키 검사는 렌더할 때 `render/brush.py`가 한다.
 - 모르는 키는 오류다. 저장은 키 순서를 고정해 같은 내용이면 같은 바이트이고, 임시 파일에 쓴 뒤 바꿔치기한다.
 - 숨긴 레이어는 렌더에서 빠지지만 측정과 검사에는 쓸 수 있다.
 
 ### D-05 선 래스터라이저와 브러시는 직접 만든다
 - numpy로 "폴리라인까지의 거리 → 덮임 비율" 방식의 안티에일리어싱 래스터라이저를 만든다 (`render/raster.py`, 완료). 꼭짓점마다 굵기와 진하기를 보간한다. 계산은 선의 바운딩 박스 안에서만 한다.
-- 브러시는 래스터라이저 위에 얹는다: 끝 가늘어짐, 필압 떨림(불규칙, 선 ID 난수), 여러 번 긋기, 선 떨림.
+- 브러시는 래스터라이저 위에 얹는다 (`render/brush.py`, 완료). 선 하나를 패스 목록 `(points, widths, alphas)`로 풀고, 패스마다 래스터라이저로 긋는다. 키는 모두 선택이고 빼면 효과가 없다.
+  - `taper`: [시작, 끝]. 선 길이에 대한 비율(각각 0~1, 합 1 이하). 그 구간에서 굵기가 0까지 가늘어진다.
+  - `jitter`: 필압 떨림 세기(0~1). 굵기와 진하기를 흔든다.
+  - `passes`: 여러 번 긋기(1~8). 패스마다 떨림과 흔들림이 다르다. 겹쳐 그은 진하기가 원래 `alpha`가 되도록 패스 진하기를 `1 − (1 − alpha)^(1/passes)`로 나눈다.
+  - `wobble`: 선 흔들림 크기(px, 0~20). 선과 수직으로 느리게 비켜 간다.
+- 필압 떨림 = 느린 강약 + 짧은 떨림 + 힘이 들어가는 곳. 느린 강약과 짧은 떨림은 간격이 제각각인 조절점(로그정규·균등 분포)을 코사인 보간하고, 힘이 들어가는 곳은 위치·폭·세기·개수를 뽑는다. 모든 간격은 px 단위라 꼭짓점 수와 무관하다. 브러시를 쓰면 마디를 2 px 이하로 나누되 원래 꼭짓점은 남긴다.
+- 난수는 선 ID와 패스 번호의 시드(D-06)에서만 나온다. 같은 선 ID면 같은 값이다.
+- 강세와 맺음의 위치, 앞뒤에 따른 굵기는 그리는 쪽(아트 담당 스킬)이 `width`, `alpha`로 정한다. 브러시는 인체, 자세, 규칙을 모른다.
 - Pillow는 PNG 입출력과 라벨 글자에만 쓴다.
 
 ### D-06 결정성
@@ -267,7 +274,7 @@ graph TD
 | __main__.py | `drawsmith/` | `python3 -m drawsmith` 실행용 | cli |
 | `__init__.py` | `drawsmith/{core,skeleton,geometry,drawing,render,check,io}/` | 층별 패키지. 책임과 의존 가능 층을 docstring에 적음 | — |
 | provenance.py | `drawsmith/drawing/` | 선 출처 기록과 조회 자리 (D-11, 미구현, t22) | — |
-| ids.py | `drawsmith/core/` | 선 ID 만들기·검사, 선 ID와 패스 번호로 시드와 난수 생성기 만들기 (blake2b → PCG64) | numpy |
+| ids.py | `drawsmith/core/` | 선 ID 만들기·검사(권장 형식), 선 ID와 패스 번호로 시드와 난수 생성기 만들기 (blake2b → PCG64). 시드는 공백 없는 문자열(최대 200자)이면 만든다 (t21에서 단계 검사를 뺌) | numpy |
 | quant.py | `drawsmith/core/` | 좌표를 1/1024 픽셀 단위로 양자화 | numpy |
 | vec.py | `drawsmith/core/` | 3D 벡터 도구 (단위 벡터, 내적·외적, 수직 성분, 각도). 길이 0·NaN은 오류 | numpy |
 | quat.py | `drawsmith/core/` | 쿼터니언 (w, x, y, z)과 해부학 축 회전 `from_anatomical(flex, abduct, twist)`. 로컬 +y가 뼈 방향, flex=x축, abduct=z축, twist=y축, 합성 R_flex·R_abduct·R_twist | numpy, core.vec |
@@ -277,6 +284,8 @@ graph TD
 | sp7_2d_masses.py | `spikes/` | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 가림으로 그림 (SP-7). 기록용 | numpy, Pillow, sp6_contrapposto_look |
 | sp5_raster_bench.py | `spikes/` | 선 래스터라이저 loop/batch 속도 비교 (SP-5, D-05 근거) | numpy, Pillow, core.ids, core.quant |
 | raster.py | `drawsmith/render/` | 선 래스터라이저 (D-05). 거리 → 덮임 비율, 꼭짓점별 굵기·진하기 보간, 선 안은 최댓값·선끼리는 투과율 곱. `InkCanvas`, `rasterize`, `stroke_coverage` | numpy, core.quant |
+| brush.py | `drawsmith/render/` | 브러시 (D-05). 선 하나를 패스 목록으로 풂: 끝 가늘어짐, 불규칙 필압 떨림, 여러 번 긋기, 흔들림. `check_brush`, `expand_stroke`, `pressure_profile` | numpy, core.ids |
+| brush_specimen.py | `spikes/` | 브러시 견본 시트 (t21 확인용). 설정별 줄, 선 ID만 다른 곡선 묶음, 필압 떨림 그래프. 기록: `docs/spikes/2026-12-14_t21_brush_specimen.png` | numpy, Pillow, render.brush, render.raster |
 | raster_specimen.py | `spikes/` | 래스터라이저 선 견본 시트와 시제품 방식 비교 그림 (t05 확인용). 필압 줄은 선 ID 난수로 만든 임시 불규칙 필압 | numpy, Pillow, core.ids, render.raster |
 | fixture.py | `drawsmith/render/` | 고정 선 묶음 (M0 결정성·회귀 검사 대상). 무작위 값은 선 ID 난수에서만 나옴 | numpy, core.ids, render.raster |
 | regress.py | `drawsmith/` | 이미지 회귀 검사와 기준 갱신 (D-12). `drawsmith regress [--update] [--approve]` 본체 | numpy, Pillow, env, render.fixture |
@@ -288,6 +297,7 @@ graph TD
 | edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장 | drawing |
 | test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
+| test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
 | test_determinism.py | `tests/` | 결정성 검사 (AC-1, t06). 2회 렌더 비트 동일, PYTHONHASHSEED 다른 별도 프로세스 동일, 선 ID 시드 고정값과 선별 난수 독립 | unittest, numpy, core.ids, render.raster |
 
 ## 위험과 먼저 할 검증 (Spikes)
