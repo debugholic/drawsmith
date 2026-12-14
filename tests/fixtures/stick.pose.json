@@ -1,0 +1,9 @@
+{
+  "format": "drawsmith.pose/1",
+  "curves": [{"id": "line", "points": [[0, 4, 0], [0.2, 5, 0], [0, 6, 0]], "joints": ["root", "spine", "top"]}],
+  "ik": {"leg.left": {"target": [0.6, 0.5, 0.5], "pole": [0, 0, 1]}},
+  "rotations": {"arm.left.a": {"flex": 20, "abduct": 10}},
+  "overrides": {"arm.left.b": {"flex": 40}},
+  "camera": {"view": "front", "pitch": -5},
+  "reference": {"source": "test", "license": "CC0", "frame": 0}
+}
