@@ -202,7 +202,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | archive | `archive/croquis-prototype/` | 시제품과 시트 01·05·08·09 | 수정하지 않음 |
 | spikes | `spikes/` | 설계 검증용 실험 코드 | `sp3_locality.py`, `sp7_2d_masses.py` |
 
-- 현재 코드와 다른 점 (t35에서 정리): `model/`, `stages/`, `rules/`, `ground/` 빈 패키지를 지우고 `skeleton/`, `drawing/`, `check/`를 만든다. `provenance.py`는 `drawing/`으로 옮긴다. `cli.py` 명령과 도움말, `geometry/__init__.py` docstring(SDF 문구), README 소개를 아래 명령 표에 맞춘다.
+- 코드 구조는 위 표와 같다 (t35에서 정리, 2026-12-14). 아직 빈 패키지(`skeleton/`, `check/`)와 미구현 파일은 해당 작업에서 채운다.
 
 ## 명령 (CLI)
 | 명령 | 용도 |
@@ -263,10 +263,10 @@ graph TD
 | sdf_raymarch_bench.py | `spikes/` | SDF 광선 행진 속도 측정 (이전 D-01 A안 근거, B안 채택 후 기록용) | numpy, Pillow |
 | requirements.lock | `/` | 고정 렌더 환경 버전 (D-06) | — |
 | env.py | `drawsmith/` | 실행 환경이 requirements.lock과 같은지 검사 (`python3 -m drawsmith.env`) | numpy, Pillow (없어도 동작) |
-| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). `new`, `stroke add/remove`, `landmark set`, `apply`, `regress` 실행. 나머지는 미구현(종료 코드 3). v1.3.0 명령 정리는 t35 | argparse, drawing, io.batch, regress |
+| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). 명령 표의 v2.0.0 명령 17개 인자를 정의. `new`, `stroke add/remove`, `landmark set`, `apply`, `regress` 실행, 나머지는 미구현(종료 코드 3) | argparse, drawing, io.batch, regress |
 | __main__.py | `drawsmith/` | `python3 -m drawsmith` 실행용 | cli |
-| `__init__.py` | `drawsmith/{core,model,geometry,ground,stages,drawing,render,rules,io}/` | 층별 패키지. 책임과 의존 가능 층을 docstring에 적음. v2.0.0 층 구조로 정리 예정 (t35) | — |
-| provenance.py | `drawsmith/` | 선 출처 기록과 조회 자리 (D-11, 미구현). `drawing/`으로 옮길 예정 (t35) | — |
+| `__init__.py` | `drawsmith/{core,skeleton,geometry,drawing,render,check,io}/` | 층별 패키지. 책임과 의존 가능 층을 docstring에 적음 | — |
+| provenance.py | `drawsmith/drawing/` | 선 출처 기록과 조회 자리 (D-11, 미구현, t22) | — |
 | ids.py | `drawsmith/core/` | 선 ID 만들기·검사, 선 ID와 패스 번호로 시드와 난수 생성기 만들기 (blake2b → PCG64) | numpy |
 | quant.py | `drawsmith/core/` | 좌표를 1/1024 픽셀 단위로 양자화 | numpy |
 | vec.py | `drawsmith/core/` | 3D 벡터 도구 (단위 벡터, 내적·외적, 수직 성분, 각도). 길이 0·NaN은 오류 | numpy |

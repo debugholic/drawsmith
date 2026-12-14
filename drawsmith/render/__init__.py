@@ -1,4 +1,4 @@
-"""render: 선 래스터라이저, 종이, 레이어 합성, 시트 배치와 라벨
+"""render: 래스터라이저, 브러시, 지우개 적용, 종이, 레이어 합성, 라벨, 시트 배치
 
-의존 가능: core, stages 출력 데이터 (ARCHITECTURE.md Layer Structure)
+의존 가능: core, drawing (ARCHITECTURE.md Layer Structure)
 """

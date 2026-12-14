@@ -14,7 +14,7 @@ FAILED = 1
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="drawsmith", description="Drawsmith: 헤드리스 인체 드로잉 엔진")
+    p = argparse.ArgumentParser(prog="drawsmith", description="Drawsmith: AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도구")
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")
 
     s = sub.add_parser("new", help="빈 그림 파일 만들기")
@@ -51,23 +51,58 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("commands", metavar="명령파일")
     s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("render", help="4단계 실행 후 그림과 규칙 리포트 출력")
-    s.add_argument("pose")
-    s.add_argument("--body")
-    s.add_argument("--view")
-    s.add_argument("-o", "--out")
+    s = sub.add_parser("render", help="그림 파일 렌더, 소요 시간 리포트")
+    s.add_argument("file", metavar="그림파일")
+    s.add_argument("--layers", nargs="+", metavar="ID", help="보일 레이어 (기본: 그림 파일의 visible)")
+    s.add_argument("-o", "--out", required=True, metavar="PNG")
+    s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("edit", help="부위 지정 수정, 새 자세 파일 저장")
-    s.add_argument("pose")
-    s.add_argument("--set", action="append", metavar="경로=값", required=True)
+    s = sub.add_parser("skeleton", help="관절 3D 위치, 화면 좌표, 깊이, 단축 비율, 픽셀 좌표")
+    s.add_argument("body", metavar="골격파일")
+    s.add_argument("pose", metavar="자세파일")
+    s.add_argument("--view", metavar="시점")
+    s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("check", help="규칙 검사만 실행")
-    s.add_argument("pose")
+    s = sub.add_parser("project", help="임의 3D 점 투영")
+    s.add_argument("points", metavar="점파일")
+    s.add_argument("--view", required=True, metavar="시점")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("shape", help="중심선 + 굵기 표 → 윤곽 폴리곤")
+    s.add_argument("spec", metavar="도형파일")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("clip", help="폴리곤 클리핑")
+    s.add_argument("lines", metavar="선파일")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--inside", nargs="+", metavar="폴리곤파일")
+    g.add_argument("--outside", nargs="+", metavar="폴리곤파일")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("erase", help="선 지우기, 지우개 획")
+    s.add_argument("file", metavar="그림파일")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--stroke", metavar="선ID")
+    g.add_argument("--prefix", metavar="접두어")
+    g.add_argument("--path", metavar="획파일")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("measure", help="측정")
+    s.add_argument("file", metavar="그림파일")
+    s.add_argument("expr", metavar="측정식")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("check", help="규칙 파일 평가")
+    s.add_argument("file", metavar="그림파일")
+    s.add_argument("rules", metavar="규칙파일·폴더")
+    s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("trace", help="선 출처 조회")
+    s.add_argument("file", metavar="그림파일")
     g = s.add_mutually_exclusive_group(required=True)
     g.add_argument("stroke_id", nargs="?", metavar="선ID")
     g.add_argument("--at", nargs=2, type=float, metavar=("X", "Y"))
+    s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("diff", help="차이 이미지, 바운딩 박스, 픽셀 수")
     s.add_argument("a")
@@ -80,9 +115,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("import-bvh", help="레퍼런스 자세 가져오기")
     s.add_argument("file")
     s.add_argument("--frame", type=int, required=True)
+    s.add_argument("--map", required=True, metavar="대응파일")
 
-    s = sub.add_parser("rules", help="규칙 목록 문서 생성")
-    s.add_argument("--md", action="store_true")
+    s = sub.add_parser("sheet", help="시트 배치")
+    s.add_argument("files", nargs="+", metavar="그림파일")
+    s.add_argument("-o", "--out", required=True, metavar="PNG")
     return p
 
 
