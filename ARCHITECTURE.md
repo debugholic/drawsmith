@@ -45,7 +45,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 골격 입력: 관절 계층(부모, 이름), 뼈 길이, 기준 방향. 스킬의 체형 파일은 `skeleton` 객체에 이것을 두고, 도구는 그 객체만 읽는다. 단면 굵기 표 같은 나머지 키는 도구가 읽지 않는다.
 - 관절 회전은 해부학 축 이름(`flex`, `abduct`, `twist`, 단위 도)으로 적고, 내부에서는 쿼터니언으로 바꾼다 (`core/quat.py`).
 - 계산 방법 (어느 관절에 무엇을 쓸지는 자세 입력이 정한다):
-  1. `curves`: 3D 곡선 위에 관절 묶음을 호 길이 비율로 배치. 곡선 위 관절은 곡선을 따라 꺾이지 않는다.
+  1. `curves`: 3D 곡선 위에 관절 묶음을 배치. 첫 관절은 곡선 시작에 두고, 다음 관절은 앞 관절에서 직선 거리가 뼈 길이인 곡선 위 첫 점에 둔다 (SP-4, 뼈 길이 유지). 곡선이 짧으면 남은 관절은 끝 접선으로 곧게 잇고, 곡선이 길면 끝이 남는다. 둘 다 경고한다.
   2. `ik`: 목표점을 향한 두 마디 해석적 IK. 굽힘 방향 힌트를 받는다.
   3. `rotations`: 관절 회전 값(순운동학).
   4. `overrides`: 마지막에 덮어쓰는 관절 값.
@@ -292,6 +292,7 @@ graph TD
 | quat.py | `drawsmith/core/` | 쿼터니언 (w, x, y, z)과 해부학 축 회전 `from_anatomical(flex, abduct, twist)`. 로컬 +y가 뼈 방향, flex=x축, abduct=z축, twist=y축, 합성 R_flex·R_abduct·R_twist | numpy, core.vec |
 | spline.py | `drawsmith/core/` | 동세 곡선 `Spline3`. 구심 Catmull-Rom(제어점을 지나고 고리 없음), 호 길이 비율로 위치·접선 조회 | numpy, core.vec |
 | camera.py | `drawsmith/geometry/` | 직교 카메라 투영 `Camera(yaw, pitch, target)` (D-02). 시점 이름 7개 → 기본 각도, 화면 좌표(u 오른쪽, v 위)와 깊이, 단축 비율, 픽셀 좌표(y 아래). 화면 좌우는 이 파일 안에서만 계산 | numpy, core.vec |
+| sp4_curve_placement.py | `spikes/` | 곡선 위 배치 비교 (SP-4, t10). 호 길이 비율과 뼈 길이 방식의 뼈 길이 오차, 곡선과 거리, 꺾임, 연속성. 기록용 | numpy, Pillow, core.spline |
 | sp6_contrapposto_look.py | `spikes/` | 콘트라포스토 1장 생김새 확인 (SP-6) | numpy, Pillow |
 | sp7_2d_masses.py | `spikes/` | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 가림으로 그림 (SP-7). 기록용 | numpy, Pillow, sp6_contrapposto_look |
 | sp5_raster_bench.py | `spikes/` | 선 래스터라이저 loop/batch 속도 비교 (SP-5, D-05 근거) | numpy, Pillow, core.ids, core.quant |
@@ -329,7 +330,7 @@ graph TD
 | SP-1 | 광선 행진 속도 | B안 채택으로 필요 없음 (2026-12-11). 대신 2D 덩어리 + 선 렌더 시간은 M1 render에서 기록 | 취소 |
 | SP-2 | 윤곽 벡터화 품질 | B안 채택으로 필요 없음 (2026-12-11). 윤곽이 2D 도형에서 바로 나옴 | 취소 |
 | SP-3 | 국소성 | 팔꿈치 각도만 바꾸고 지정 영역 밖 차이 확인 (완료, 2026-12-11). 부위별 계산은 0, 몸 전체 합성은 깊이 값 3만 픽셀 넘게 바뀜. B안의 부위별 2D 덩어리 결정 근거. 기록: `docs/spikes/2026-12-11_sp3_locality.md` | 완료 |
-| SP-4 | 곡선 위 배치 | 같은 뼈 길이로 곡선이 바뀔 때 곡선 위 관절이 꺾이지 않고 따라오는지 (도구의 `curves` 계산, D-03) | M1 |
+| SP-4 | 곡선 위 배치 | 같은 뼈 길이로 곡선이 바뀔 때 곡선 위 관절이 꺾이지 않고 따라오는지 (완료, 2026-12-14). 호 길이 비율 배치는 뼈가 최대 34% 늘어나고, 뼈 길이 배치는 뼈 길이 오차 0%, 관절이 곡선 위, 굽힘을 바꿔도 튀지 않음. 뼈 길이 배치 채택 (D-03). 기록: `docs/spikes/2026-12-14_sp4_curve_placement.md` | 완료 |
 | SP-5 | 선 래스터라이저 속도 | 선 310개, 마디 2.4만 개를 1500×2000에 그림 (완료). batch 0.09초, loop 0.5초, 결과 동일. batch 채택. 기록: `docs/spikes/2026-12-10_sp5_raster.md` | 완료 |
 | SP-6 | 생김새 | 콘트라포스토 1장을 시제품과 비교 (완료). 선 방식은 채택, 몸 덩어리는 체형 모델에서 재확인. 기록: `docs/spikes/2026-12-10_sp6_contrapposto.md` | 완료 |
 | SP-7 | 2D 덩어리 생김새와 가림 | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 가림으로 그려 SP-6과 비교 (완료, 2026-12-11). 비율·역기울기·허리 연결·T자 접합이 읽히고 어깨 부풀림이 사라짐. 렌더 0.84초. B안 유지. 근육·뼈 표지는 체형 파일(t14)에서. 기록: `docs/spikes/2026-12-11_sp7_2d_masses.md` | 완료 |
@@ -346,3 +347,4 @@ graph TD
 | 2026-12-14 | 개발 | t23 렌더 반영. D-04에 렌더 순서·레이어 선택·브러시 키 검사, D-07에 종이·잉크·라벨 합성 값 추가 |
 | 2026-12-14 | 개발 | t32 반영. D-01에 도형 파일 형식, D-08에 클리핑·합집합 방식과 조각 형식 추가, File Role Index에 `shape2d.py`·`clip.py`·`test_shape_clip.py` |
 | 2026-12-14 | 개발 | t15 반영. D-03에 골격 객체 형식 `drawsmith.skeleton/1`과 자세 입력 검사 규칙, File Role Index에 `schema.py`·`files.py`·고정 데이터·`test_skeleton_schema.py` |
+| 2026-12-14 | 개발 | t10 (SP-4) 반영. D-03 `curves`를 뼈 길이 배치로 확정, SP-4 완료 |
