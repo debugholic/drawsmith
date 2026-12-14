@@ -1,17 +1,18 @@
 # Drawsmith
 
-A headless, deterministic figure-drawing engine meant to be driven by AI agents through commands and data files. No generative models: the same pose file always produces the same pixels in the pinned render environment.
+A headless, deterministic drawing tool meant to be driven by AI agents through commands and data files. It provides the tools (projection, skeleton math, 2D shapes and clipping, brush strokes, eraser, layers, measurement, rule-file evaluation); what to draw and in what order is up to the caller. No generative models: the same drawing file always produces the same pixels in the pinned render environment.
 
-> Status: early development. M0 (deterministic line rasterizer, image regression) is done. M1 (gesture, 2D masses, contours, lines, eraser) is in progress. Most commands are not implemented yet and exit with code 3.
+> Status: early development. M0 (deterministic line rasterizer, image regression) is done. M1 is in progress: the drawing file commands (`new`, `stroke`, `landmark`, `apply`) work. Other commands are not implemented yet and exit with code 3.
 
 ## 소개
 
-Drawsmith는 AI가 명령과 데이터 파일로 조작하는 헤드리스 인체 드로잉 엔진입니다. 생성형 AI를 쓰지 않고, 같은 입력이면 고정 렌더 환경에서 픽셀 단위로 같은 그림을 냅니다.
+Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도구입니다. 화가가 쓰는 그림 앱처럼 도구 기능만 갖고, 무엇을 어떤 순서로 그릴지는 쓰는 쪽이 정합니다. 생성형 AI를 쓰지 않고, 같은 그림 파일이면 고정 렌더 환경에서 픽셀 단위로 같은 그림을 냅니다.
 
-- 자세는 3D 관절과 시점으로 정의하고, 덩어리·윤곽·선은 투영된 관절을 기준으로 2D에서 그립니다.
-- 동세 → 구조 → 윤곽 → 선 4단계를 각각 데이터로 남깁니다.
-- 모든 선에는 ID가 있고, 어떤 자세 값과 규칙에서 나왔는지 조회할 수 있게 합니다.
-- 강평을 규칙으로 바꾸고, 이미지 회귀 검사로 지킵니다.
+- 골격 계산과 카메라 투영으로 관절의 화면 좌표, 깊이, 단축 비율을 구합니다.
+- 2D 윤곽 도형, 폴리곤 클리핑, 브러시 선, 지우개, 레이어, 종이를 제공합니다.
+- 그림은 선, 지우개 획, 기준점, 레이어로 된 그림 파일(JSON) 하나로 남습니다.
+- 모든 선에는 ID가 있고, 넣을 때 붙인 출처를 조회할 수 있게 합니다.
+- 측정과 규칙 파일 평가, 이미지 회귀 검사를 제공합니다. 체형, 자세, 규칙 값은 도구에 넣지 않습니다.
 
 ## 실행
 
