@@ -11,6 +11,10 @@ import sys
 
 NOT_IMPLEMENTED = 3
 FAILED = 1
+SKELETON_SCALE = 240.0
+"""`skeleton` 기본 1H당 픽셀. 7.5H 인물이 1800 px로 1500×2000 그림에 들어간다."""
+SKELETON_ORIGIN = (750.0, 1000.0)
+"""`skeleton` 기본 목표점 픽셀 위치 (1500×2000 그림의 가운데)."""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -60,7 +64,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("skeleton", help="관절 3D 위치, 화면 좌표, 깊이, 단축 비율, 픽셀 좌표")
     s.add_argument("body", metavar="골격파일")
     s.add_argument("pose", metavar="자세파일")
-    s.add_argument("--view", metavar="시점")
+    s.add_argument("--view", metavar="시점", help="자세 파일 camera.view 대신 쓸 시점 (pitch·target은 파일 값 유지)")
+    s.add_argument("--scale", type=float, default=SKELETON_SCALE, metavar="PX",
+                   help=f"1단위(H)당 픽셀 (기본 {SKELETON_SCALE:g})")
+    s.add_argument("--origin", nargs=2, type=float, default=SKELETON_ORIGIN, metavar=("X", "Y"),
+                   help="카메라 목표점의 픽셀 위치 (기본 %g %g)" % SKELETON_ORIGIN)
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("project", help="임의 3D 점 투영")
@@ -124,6 +132,71 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 DRAWING_COMMANDS = ("new", "stroke", "landmark", "apply")
+DIGITS = 6
+"""계산 명령 JSON의 3D·화면 좌표, 깊이, 단축 비율 소수 자릿수 (D-06)."""
+
+
+def _run_skeleton(args) -> int:
+    """골격 계산과 투영. 성공하면 0, 골격·자세 파일·카메라 오류면 1. 파일을 쓰지 않는다."""
+    import numpy as np
+
+    from drawsmith.core.quant import quantize
+    from drawsmith.geometry.camera import Camera
+    from drawsmith.io.files import load_pose, load_skeleton
+    from drawsmith.skeleton.schema import SkeletonError
+    from drawsmith.skeleton.solve import solve
+
+    try:
+        sk = load_skeleton(args.body)
+        pose = load_pose(args.pose, sk)
+        spec = dict(pose.camera or {})
+        if args.view is not None:
+            spec["view"] = args.view
+        try:
+            camera = Camera.from_spec(spec)
+        except ValueError as exc:
+            raise SkeletonError(str(exc), "--view" if args.view is not None else "camera") from None
+        try:
+            px, _ = camera.to_pixels(np.zeros(3), args.scale, args.origin)
+        except ValueError as exc:
+            raise SkeletonError(str(exc), "--scale") from None
+        solved = solve(sk, pose)
+    except SkeletonError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "command": "skeleton", "error": exc.message, "where": exc.where},
+                             ensure_ascii=False))
+        else:
+            print(f"drawsmith skeleton: {exc}", file=sys.stderr)
+        return FAILED
+
+    r = lambda a: np.round(np.asarray(a, dtype=float), DIGITS).tolist()
+    P = solved.positions
+    uv, depth = camera.project(P)
+    pixels, _ = camera.to_pixels(P, args.scale, args.origin)
+    pixels = quantize(pixels)
+    joints = [{"name": n, "position": r(P[i]), "screen": r(uv[i]), "depth": r(depth[i]),
+               "pixel": pixels[i].tolist()} for i, n in enumerate(sk.names)]
+    bones = []
+    for i, p in enumerate(sk.parents):
+        if p >= 0:
+            bones.append({"from": sk.names[p], "to": sk.names[i],
+                          "length": r(np.linalg.norm(P[i] - P[p])),
+                          "foreshortening": r(camera.foreshortening(P[p], P[i]))})
+    ik = {name: {"target": r(v["target"]), "distance": r(v["distance"])} for name, v in solved.ik.items()}
+    view = {"view": spec.get("view", "front"), "yaw": camera.yaw, "pitch": camera.pitch,
+            "target": list(camera.target), "scale": args.scale, "origin": list(args.origin)}
+    warnings = list(solved.warnings)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "skeleton", "camera": view, "joints": joints, "bones": bones,
+                          "ik": ik, "warnings": warnings}, ensure_ascii=False))
+    else:
+        for msg in warnings:
+            print(f"drawsmith skeleton: 경고: {msg}", file=sys.stderr)
+        print(f"skeleton: 관절 {len(joints)}개, 뼈 {len(bones)}개, 시점 {view['view']} "
+              f"(yaw {camera.yaw:g}, pitch {camera.pitch:g}), IK {len(ik)}개, 경고 {len(warnings)}개")
+        for j in joints:
+            print(f"  {j['name']}: 픽셀 {j['pixel'][0]:g}, {j['pixel'][1]:g}  깊이 {j['depth']:g}")
+    return 0
 
 
 def _run_drawing(args) -> int:
@@ -293,6 +366,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_drawing(args)
     if args.command == "render":
         return _run_render(args)
+    if args.command == "skeleton":
+        return _run_skeleton(args)
     if args.command in ("shape", "clip"):
         return _run_geometry(args)
     if args.command == "regress":

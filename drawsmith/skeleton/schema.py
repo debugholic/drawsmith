@@ -29,7 +29,8 @@
 
 - `curves[].joints`: 이웃한 두 관절이 부모·자식 사이인 관절 사슬. 한 관절은 곡선 하나에만 놓인다.
 - `ik`: 골격의 `chains` 이름 → 목표점과 굽힘 방향 힌트(`pole`, 가운데 관절이 나갈 방향).
-  사슬의 가운데·끝 관절은 곡선에 놓이거나 다른 사슬과 겹칠 수 없다.
+  사슬의 가운데·끝 관절은 곡선에 놓이거나 다른 사슬과 겹칠 수 없다. 사슬 뿌리는 곡선에 놓여도 되지만,
+  곡선에서 자식 쪽 이웃을 가지면 안 된다 (그 관절의 방향을 곡선과 IK가 함께 정하게 되므로).
 - `rotations`, `overrides`: 관절 이름 → `flex`/`abduct`/`twist`(도) 중 하나 이상.
 - `camera`: 키 모양만 검사한다. 시점 이름은 카메라(geometry 층)가 검사한다.
 - `reference`: 레퍼런스 출처. 쓰면 `source`와 `license`가 있어야 한다.
@@ -244,6 +245,8 @@ def parse_pose(obj, skeleton: Skeleton, where: str = "") -> Pose:
 
     curves: list[Curve] = []
     on_curve: dict[int, str] = {}
+    curve_children: dict[int, str] = {}
+    """곡선에서 자식 쪽 이웃을 가진 관절 → 곡선 ID. 그 관절의 방향은 곡선이 정한다."""
     if "curves" in obj:
         cw = join(where, "curves")
         if not isinstance(obj["curves"], list):
@@ -276,6 +279,7 @@ def parse_pose(obj, skeleton: Skeleton, where: str = "") -> Pose:
                     if skeleton.parents[jid] != prev and skeleton.parents[prev] != jid:
                         raise SkeletonError(f"앞 관절 {c['joints'][k - 1]!r}과 부모·자식 사이여야 합니다: {n!r}",
                                             f"{nw}[{k}]")
+                    curve_children[prev if skeleton.parents[jid] == prev else jid] = c["id"]
                 on_curve[jid] = c["id"]
                 ids.append(jid)
             curves.append(Curve(c["id"], points, tuple(ids)))
@@ -294,6 +298,10 @@ def parse_pose(obj, skeleton: Skeleton, where: str = "") -> Pose:
             require_object(spec, w, IK_KEYS, required=IK_KEYS)
             target = point3(spec["target"], join(w, "target"))
             pole = direction3(spec["pole"], join(w, "pole"))
+            root = skeleton.chains[cname][0]
+            if root in curve_children:
+                raise SkeletonError(f"사슬 뿌리 {skeleton.names[root]!r}의 방향을 곡선 {curve_children[root]!r}도 "
+                                    "정합니다. 곡선에서 사슬 뿌리는 곡선의 끝 관절이어야 합니다.", w)
             for jid in skeleton.chains[cname][1:]:
                 name = skeleton.names[jid]
                 if jid in on_curve:

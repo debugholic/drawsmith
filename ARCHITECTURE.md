@@ -49,7 +49,21 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
   2. `ik`: 목표점을 향한 두 마디 해석적 IK. 굽힘 방향 힌트를 받는다.
   3. `rotations`: 관절 회전 값(순운동학).
   4. `overrides`: 마지막에 덮어쓰는 관절 값.
-- 결과 (`drawsmith skeleton --json`): 관절별 3D 위치, 시점별 화면 좌표와 깊이, 뼈별 단축 비율, 픽셀 좌표.
+- 계산 규칙 (t16, `skeleton/solve.py`, `ik.py`):
+  - 관절을 부모부터 한 번씩 훑는다. 관절마다 월드 회전을 정하고, 위치는 부모 위치 + 부모 회전 × 기준 자세 오프셋이다. 그래서 뼈 길이는 늘 그대로이고, 부모가 돌면 그 아래가 같이 돈다.
+  - 곡선은 모양(뼈 방향)을 정한다. 곡선의 이웃 두 관절 가운데 부모 쪽이 자식 쪽 뼈를 배치 방향으로 맞추는 가장 작은 회전으로 돈다. 위치까지 곡선 그대로인 것은 뿌리 관절이 곡선에 있을 때뿐이다. 아니면 곡선의 맨 위 관절이 부모에서 이어진 자리에 오고, 나머지가 그 모양을 따른다. 이때 떨어진 거리를 경고한다.
+  - 곡선이 맨 위 관절에서 두 자식으로 갈라지면 앞쪽 자식 뼈를 정확히 맞추고, 뒤쪽은 앞쪽 뼈를 축으로 도는 회전으로 가장 가깝게 맞춘다. 벗어난 거리를 경고한다.
+  - `ik`: 사슬 뿌리 위치가 정해지는 차례에 두 마디 해석적 IK로 가운데·끝 자리를 구하고, 뿌리와 가운데 관절이 그쪽을 향하게 돈다. `pole`은 뿌리 → 목표 축에 수직인 성분만 쓴다. 닿지 않으면 사슬 길이의 0.9995배까지 목표 쪽으로 펴고, 너무 가까우면 |l1 − l2|의 1.0005배까지 접고 경고한다. pole이 축과 나란하면 지금 자세의 위 뼈 방향으로 굽힘 방향을 정하고 경고한다.
+  - 사슬 뿌리는 곡선에 놓여도 되지만 곡선에서 자식 쪽 이웃을 가지면 안 된다 (방향을 곡선과 IK가 함께 정하게 되므로 입력 오류).
+  - `rotations`: 곡선·IK가 방향을 정한 관절에는 `twist`만 쓴다 (정해진 뼈를 축으로 돈다). `flex`·`abduct`는 쓰지 않고 경고한다. 나머지 관절은 부모 대비 로컬 회전 R = R_flex · R_abduct · R_twist (관절 로컬 축 기준)다.
+  - `overrides`: 앞에서 정한 그 관절의 로컬 각도를 구해 준 축만 바꾸고 다시 만든다. abduct ±90°에서는 flex와 twist를 나눌 수 없어 twist를 0으로 두고 같은 회전을 만든다. 곡선·IK 결과를 깨도 막지 않고, IK 끝이 목표에서 1e-6 넘게 떨어지면 경고한다.
+- 결과 (`drawsmith skeleton <골격> <자세> [--view] [--scale PX] [--origin X Y] --json`):
+  - `camera`: 시점 이름, yaw, pitch, 목표점, scale, origin. `--view`는 자세 파일 `camera.view`만 바꾸고 pitch·target은 파일 값을 쓴다.
+  - `joints`: 관절별 `position`(3D), `screen`(u 오른쪽, v 위), `depth`(클수록 멂), `pixel`(x 오른쪽, y 아래, 1/1024 px).
+  - `bones`: 부모 → 자식별 `length`, `foreshortening`(투영 길이 / 실제 길이).
+  - `ik`: 사슬별 목표점과 끝 관절까지 거리. `warnings`: 곡선·IK·회전 경고.
+  - 픽셀 변환 기본값은 1H당 240 px, 목표점 픽셀 (750, 1000)이다. 1500×2000 그림에 7.5H 인물이 1800 px로 들어간다.
+  - 3D·화면 좌표, 깊이, 길이, 단축 비율은 소수 6자리로 반올림한다. 오류는 `{ok: false, error, where}`, 종료 코드 1이다.
 - 가동 범위는 도구가 막지 않는다. 범위 검사는 스킬 규칙 파일이 측정으로 한다.
 - 골격 객체 `drawsmith.skeleton/1` (t15, `skeleton/schema.py`):
   - `joints`: 관절 목록. 부모가 자식보다 앞에 온다. 처음 관절이 뿌리이고 `position`(기준 자세 3D 위치)을 갖는다. 나머지는 `parent`, `length`(양수), `direction`(기준 자세에서 부모 → 관절 방향)을 갖는다. 기준 자세는 모든 회전이 0인 자세다.
@@ -227,7 +241,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | 명령 | 용도 |
 |---|---|
 | `drawsmith new <그림 파일> --size W H [--paper] [--layer ID[:hidden]...] [--force]` | 빈 그림 파일 만들기 |
-| `drawsmith skeleton <골격 파일> <자세 파일> [--view] --json` | 관절 3D 위치, 화면 좌표, 깊이, 단축 비율, 픽셀 좌표 (D-03) |
+| `drawsmith skeleton <골격 파일> <자세 파일> [--view] [--scale PX] [--origin X Y] --json` | 관절 3D 위치, 화면 좌표, 깊이, 단축 비율, 픽셀 좌표 (D-03) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
@@ -319,8 +333,11 @@ graph TD
 | test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
 | test_render.py | `tests/` | 렌더 검사 (t23, AC "결정성"). 2회 렌더와 별도 프로세스 같은 픽셀, 숨긴 레이어, `--layers`, 브러시 키 오류 경로, 브러시 없으면 래스터라이저와 같음, 라벨·종이가 잉크를 안 바꿈, 잉크 국소성, CLI 리포트 | unittest, numpy, Pillow, cli, drawing, render.compose, render.paper, render.raster |
 | schema.py | `drawsmith/skeleton/` | 골격 객체 `drawsmith.skeleton/1`과 자세 파일 `drawsmith.pose/1` 검사 (D-03, t15). 오류에 JSON 경로. 관절 번호·기준 자세 오프셋·관절 로컬 축·IK 사슬로 바꾼 `Skeleton`, 관절 번호로 바꾼 `Pose`. `SkeletonError`, `parse_body`, `parse_skeleton`, `parse_pose` | numpy |
+| solve.py | `drawsmith/skeleton/` | 골격 계산 (D-03 계산 규칙, t16). 부모부터 한 번 훑으며 곡선 위 배치(뼈 길이 유지, SP-4) → IK → 로컬 회전 → overrides. 결과 `Solved`(3D 위치, 월드 회전, IK 거리, 경고). `solve`, `place_on_curve`, `local_angles` | numpy, core.quat, core.spline, skeleton.ik, skeleton.schema |
+| ik.py | `drawsmith/skeleton/` | 두 마디 해석적 IK (t16). 뿌리·목표·뼈 길이·pole → 가운데·끝 자리. 닿지 않음, 너무 가까움, pole 나란함을 알림 | numpy |
 | files.py | `drawsmith/io/` | 골격 파일(체형 파일 또는 골격 객체)과 자세 파일 읽기 (t15). `load_skeleton`, `load_pose` | json, skeleton.schema |
 | stick.skeleton.json, stick.pose.json | `tests/fixtures/` | 형식 검사용 막대 골격과 자세 (t15). 체형 값이 아님 | — |
+| test_skeleton_solve.py | `tests/` | 골격 계산 검사 (t16, AC "동세 곡선", AC "시점별 단축"). 빈 자세는 기준 자세, 뼈 길이 유지, 곡선 바꾸면 관절이 새 곡선 위, 곡선 짧음·김 경고, 두 갈래 곡선, 곡선 관절은 twist만, IK 목표·pole 쪽·닿지 않음, overrides 축 하나만, 로컬 각도 왕복, CLI JSON·시점별 단축·scale/origin·오류 위치, 별도 프로세스 같은 출력 | unittest, numpy, cli, core.spline, skeleton |
 | test_skeleton_schema.py | `tests/` | 골격·자세 입력 검사 (t15). 고정 데이터 읽기, 기준 자세 위치, 관절 로컬 축 직교·기본값, 체형 파일의 나머지 키 무시, 골격·자세 오류 위치, 가동 범위 안 막음, 파일 읽기 오류 | unittest, numpy, io.files, skeleton.schema |
 | test_determinism.py | `tests/` | 결정성 검사 (AC-1, t06). 2회 렌더 비트 동일, PYTHONHASHSEED 다른 별도 프로세스 동일, 선 ID 시드 고정값과 선별 난수 독립 | unittest, numpy, core.ids, render.raster |
 
@@ -348,3 +365,4 @@ graph TD
 | 2026-12-14 | 개발 | t32 반영. D-01에 도형 파일 형식, D-08에 클리핑·합집합 방식과 조각 형식 추가, File Role Index에 `shape2d.py`·`clip.py`·`test_shape_clip.py` |
 | 2026-12-14 | 개발 | t15 반영. D-03에 골격 객체 형식 `drawsmith.skeleton/1`과 자세 입력 검사 규칙, File Role Index에 `schema.py`·`files.py`·고정 데이터·`test_skeleton_schema.py` |
 | 2026-12-14 | 개발 | t10 (SP-4) 반영. D-03 `curves`를 뼈 길이 배치로 확정, SP-4 완료 |
+| 2026-12-14 | 개발 | t16 반영. D-03에 계산 규칙과 `skeleton` 명령 결과 형식(`--scale`, `--origin` 추가), 사슬 뿌리와 곡선 겹침 금지, File Role Index에 `solve.py`·`ik.py`·`test_skeleton_solve.py` |
