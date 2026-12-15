@@ -223,6 +223,14 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 명령 파일 형식 `drawsmith.commands/1`: `{"format": "drawsmith.commands/1", "commands": [{"op": ...}, ...]}`. `op`는 `stroke.add`(`strokes`), `stroke.remove`(`ids`), `landmark.set`(`name`, `at`), `layer.add`(`id`, `visible`), `layer.set`(`id`, `visible`), `erase.ids`(`ids`), `erase.prefix`(`prefix`), `erase.add`(`erasers`) (지우개는 t34).
 - 명령마다 `--json`으로 결과(바뀐 ID, 바운딩 박스, 오류 위치)를 낸다. 오류 위치는 JSON 경로다 (예: `commands[2].ids[0]`). 그림 파일·명령 오류는 종료 코드 1이다.
 
+### D-17 인물 계산 명령 (2026-12-15 추가)
+아트 담당이 그림마다 계산 스크립트를 새로 쓰지 않게, 반복되는 계산을 명령과 데이터 파일로 옮긴다. 무엇을 어디에 세우고 어떤 시도를 고를지는 파일을 쓰는 쪽이 정하고, 명령은 계산과 측정만 한다.
+- `skeleton --fit W H [--pad] -o <파일>`: 인물을 종이 가운데 두는 origin을 계산하고 결과를 파일로 쓴다. 인물이 종이보다 크면 종이를 늘린다 (`camera.size`).
+- `mass <체형 파일> <자세 파일> <덩어리 파일>`: 덩어리 파일 `drawsmith.masses/1`(틀, 변수, 관 덩어리의 축·앞 방향·단면표·볼록, 타원체, 그룹)을 계산해 화면 바깥선을 `drawsmith.polygons/1`로 쓴다. 식은 선언형 JSON(관절 이름, 틀 축, 변수, `add`·`sub`·`mul`·`mid`·`unit`·`neg`·`reject`·`cross`, 체형 파일 값 `landmark`·`rest`·`section`)이고 코드를 실행하지 않는다. 바깥선은 덩어리 단면 고리를 투영한 볼록 껍질들을 마스크로 합쳐 등고선을 딴다. 선택 `balance`(분절 위치·질량, 지지점)로 무게중심 픽셀과 지지 범위 안인지 낸다. 관절 이름과 질량 값은 모두 파일에서 온다 (AC-10).
+- `curve <선 계획 파일>`: 선 계획 `drawsmith.curves/1`에서 선을 만든다. 모양은 `chain`(찍은 점 잇기), `bridge`(닫힌 선 모서리를 잇는 선, 부풀림 비율), `line`(닫힌 선 또는 두 점 사이 조각), `splice`(닫힌 선 구간을 고른 선으로 바꿈). 뒤처리 `fair`·`smooth`, 굵기·진하기는 값 또는 빛 방향(`light`), 가림은 `clip`. 항목마다 굽음 측정(꺾임, 몰림, 선반, 오목, 굽음 뒤집힘, 이음 꺾임, 편 거리)을 리포트로 낸다. `-o`는 선 파일, `--add`는 그림 파일에 넣기(같은 ID는 바꿈), `--polygons`는 닫힌 결과를 폴리곤 파일로.
+- `sheet --try <선 파일>`: 그림 위에 시도 선마다 한 칸씩 빨갛게 겹친 시트. `--around`는 칸마다 그 선 둘레만 자른다.
+- 명령 묶음 `curves.add`(`spec`: 선 계획 파일 경로 또는 객체), 측정식 `bend`·`reversals`·`join`을 더한다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -231,8 +239,9 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | geometry | 카메라 투영, 2D 도형, 폴리곤 클리핑·합집합, 기하 연산(거리, 각도, 볼록 껍질, 포함) | core |
 | drawing | 그림 파일 형식, 선·지우개 획·기준점·레이어 편집, 출처 | core |
 | render | 래스터라이저, 브러시, 지우개 적용, 종이, 레이어 합성, 라벨, 시트 배치 | core, drawing |
-| check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing |
-| io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing |
+| check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing, figure |
+| figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17) | core, geometry |
+| io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
 
@@ -248,6 +257,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
+| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17) | `mass.py`, `outline.py`, `curve.py`, `curves.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음 | `files.py`, `bvh.py`, `batch.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
@@ -263,7 +273,9 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | 명령 | 용도 |
 |---|---|
 | `drawsmith new <그림 파일> --size W H [--paper] [--layer ID[:hidden]...] [--force]` | 빈 그림 파일 만들기 |
-| `drawsmith skeleton <골격 파일> <자세 파일> [--view] [--scale PX] [--origin X Y] --json` | 관절 3D 위치, 화면 좌표, 깊이, 단축 비율, 픽셀 좌표 (D-03) |
+| `drawsmith skeleton <골격 파일> <자세 파일> [--view] [--scale PX] [--origin X Y \| --fit W H] [-o 파일] --json` | 관절 3D 위치, 화면 좌표, 깊이, 단축 비율, 픽셀 좌표 (D-03, D-17) |
+| `drawsmith mass <체형 파일> <자세 파일> <덩어리 파일> [--view] [--scale] [--origin \| --fit W H] [--side] -o <폴리곤 파일> --json` | 덩어리 바깥선, 무게중심 (D-17) |
+| `drawsmith curve <선 계획 파일> [-o 선 파일] [--add 그림 파일] [--polygons 파일] [--only 접두어] --json` | 선 계획 → 선과 굽음 측정 (D-17) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
@@ -278,7 +290,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | `drawsmith diff <a.png> <b.png>` | 차이 이미지, 바운딩 박스, 픽셀 수 |
 | `drawsmith regress [그림 폴더] [--baselines 기준 폴더] [--candidates 후보 폴더] [--update] [--approve]` | 이미지 회귀와 기준 갱신 (D-12) |
 | `drawsmith import-bvh <파일> --frame N --map <대응 파일>` | 레퍼런스 자세 가져오기 (D-14) |
-| `drawsmith sheet <그림 파일...> -o <png>` | 시트 배치 (Nice) |
+| `drawsmith sheet <그림 파일·PNG...> -o <png> [--try 선 파일] [--crop] [--around PX] [--cols] [--width]` | 시트 배치, 시도 선 비교 (D-17) |
 
 - 없앤 명령: `edit`(스킬이 `erase --prefix`와 `stroke add`로 함), `rules --md`(규칙 목록은 스킬 몫).
 
@@ -352,13 +364,18 @@ graph TD
 | test_shape_clip.py | `tests/` | 도형·클리핑·합집합 검사 (t32). 직선 윤곽 넓이, 축 진행 방향 좌우, 뚜껑, 굵기 보간 넘침 없음, 곡선 축, 접힘 경고, 결정성·양자화, 입력 오류 위치, 안·밖 조각, 여러 폴리곤, 조각의 키·보간·구간, 그림 파일에 넣기, 합집합 넓이·구멍·떨어진 폴리곤, CLI `shape`→`clip`과 오류 종료 코드 | unittest, numpy, cli, drawing, geometry |
 | test_camera.py | `tests/` | 카메라 투영 검사 (t17). 정면에서 인물 왼쪽이 화면 오른쪽, 향한 쪽이 가까움, 시점별 단축 비율, 축 직교·오른손 좌표, SP-6 카메라와 같음, 잘못된 입력 오류 | unittest, numpy, geometry.camera |
 | measure2d.py | `drawsmith/geometry/` | 2D 측정 연산 (D-10, t24). 거리, 점과 직선 사이 부호 있는 거리, 방향각·사이각, 호 길이 위치, 가중 중심, 볼록 껍질, 넓이, 포함, 겹친 넓이(합집합으로 계산), 바운딩 박스 | numpy, geometry.clip |
-| expr.py | `drawsmith/check/` | 측정식 평가 (D-10, t24). `measure` 본체이자 규칙 `measure` 평가기. 연산 13개, 점·점 묶음·다각형 참조, 오류에 식 안 JSON 경로, 근거 기준점·선 ID | numpy, geometry.measure2d |
+| expr.py | `drawsmith/check/` | 측정식 평가 (D-10, t24). `measure` 본체이자 규칙 `measure` 평가기. 연산 16개, 점·점 묶음·다각형 참조, 오류에 식 안 JSON 경로, 근거 기준점·선 ID | numpy, geometry.measure2d |
 | rules.py | `drawsmith/check/` | 규칙 파일 `drawsmith.rule/1` 읽기·검사(오류에 파일:JSON 경로)와 판정 (D-10, t24). `load_rules`, `check`, `evaluate_rule` | check.expr, check.report, geometry.camera |
 | report.py | `drawsmith/check/` | 판정 라벨(시트용 한 줄)과 판정별 개수 (D-10, t24) | — |
 | test_check.py | `tests/` | 측정·규칙 검사 (t24). 연산과 참조, 숨긴 레이어, 결정성, 오류 위치, 통과·위반·해당 없음·오류, 시점 덮어쓰기, 교차 검증 경고, 폴더 읽기·ID 중복, 그림 파일 `view` 키, CLI 결과와 종료 코드 | unittest, cli, check, drawing |
 | document.py | `drawsmith/drawing/` | 그림 파일 형식 `drawsmith.drawing/1` (D-04). 검사(오류에 JSON 경로), 읽기, 원자적 쓰기, 같은 내용 같은 바이트, 바운딩 박스(닿는 범위 포함), 다음 `order` | json, core.reach |
 | edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 지우개 획 넣기(`add_erasers`), ID·접두어로 선·지우개 획 빼기(`erase_items`), 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
-| batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add` | drawing |
+| batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add`, 선 계획 `curves.add` (D-17) | drawing, figure.curves |
+| mass.py | `drawsmith/figure/` | 덩어리 파일 `drawsmith.masses/1` (D-17). 식 평가기, 관 덩어리(축 베지어, 단면표, 볼록), 타원체, 그룹 바깥선, `fit`, `balance` | numpy, figure.outline, geometry.measure2d |
+| outline.py | `drawsmith/figure/` | 다각형 여러 개를 마스크로 합쳐 가장 큰 등고선 (marching squares) | numpy, Pillow |
+| curve.py | `drawsmith/figure/` | 곡선 도우미: 다시 표본, 평활, 에르미트 잇기, 펴기(`fair`), 빛 방향 굵기, 굽음 측정(`bend`, `reversals`, `join_deg`), 닫힌 선 자르기·바꾸기·모서리 다리(`bridge`) | numpy, geometry.measure2d |
+| curves.py | `drawsmith/figure/` | 선 계획 `drawsmith.curves/1` 평가와 리포트 (D-17) | figure.curve, geometry.clip |
+| test_figure.py | `tests/` | 인물 계산 명령 검사. 합집합 바깥선, 굽음 측정, 모서리 다리, `skeleton --fit`, `mass`·`balance`, `curve` 모양·리포트·`--add` 바꿈·`--polygons`, `sheet --try`, `curves.add`, 측정식 `bend`·`reversals`·`join`, 오류 | unittest, cli, figure, check.expr, io.batch |
 | test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
 | test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
 | test_render.py | `tests/` | 렌더 검사 (t23, AC "결정성"). 2회 렌더와 별도 프로세스 같은 픽셀, 숨긴 레이어, `--layers`, 브러시 키 오류 경로, 브러시 없으면 래스터라이저와 같음, 라벨·종이가 잉크를 안 바꿈, 잉크 국소성, CLI 리포트 | unittest, numpy, Pillow, cli, drawing, render.compose, render.paper, render.raster |
@@ -406,3 +423,4 @@ graph TD
 | 2026-12-15 | 개발 | t22 보완. D-11에 `--at` 빠르게 거르기(닿는 범위 박스). `render/brush.py`에 `reach`, `JITTER_WIDTH_GAIN_MAX` |
 | 2026-12-15 | 개발 | t37 반영. D-12를 "도구는 그림 파일과 기준 이미지 비교만, 폴더 구조·이름 규칙은 부르는 쪽"으로 바꿈. `--baselines`, `--candidates`, 짝 없는 기준 알림. 명령 표, File Role Index |
 | 2026-12-15 | 개발 | t26 반영. D-07 편집 `bbox`에 브러시 닿는 범위 포함 (흔들림 큰 선에서 `bbox` 밖 픽셀이 바뀌던 문제). 닿는 범위 계산을 `render/brush.py`에서 `core/reach.py`로 옮김 (그림 파일 층이 render에 의존하지 않도록). 층 표, File Role Index에 `reach.py`·`test_m1_acceptance.py`. AC-10에 맞춰 카메라 목표점 기본값 (0, 3.75, 0) → 원점, `skeleton` 픽셀 변환 기본값 240 px·(750, 1000) → 1 px·(0, 0) |
+| 2026-12-15 | 개발 | D-17 인물 계산 명령 추가 (`mass`, `curve`, `skeleton --fit`, `sheet --try`, `curves.add`, 측정식 `bend`·`reversals`·`join`). 층 표·Module Map·명령 표·File Role Index에 `figure` |
