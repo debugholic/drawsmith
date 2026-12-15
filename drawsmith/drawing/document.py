@@ -29,7 +29,9 @@ LANDMARK_RE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*")
 ID_RE = re.compile(r"\S+")
 MAX_ID_LENGTH = 200
 
-TOP_KEYS = ("format", "canvas", "layers", "landmarks", "strokes", "erasers", "labels")
+TOP_KEYS = ("format", "canvas", "view", "layers", "landmarks", "strokes", "erasers", "labels")
+REQUIRED_TOP_KEYS = ("format", "canvas", "layers", "landmarks", "strokes", "erasers", "labels")
+"""`view`(그린 시점 이름)만 선택 키다. 실제 시점 이름인지는 check가 본다 (D-04)."""
 CANVAS_KEYS = ("width", "height", "paper")
 PAPER_KEYS = ("texture", "seed")
 LAYER_KEYS = ("id", "visible")
@@ -50,12 +52,13 @@ class DrawingError(ValueError):
 # ---------- 만들기 ----------
 
 def new_drawing(width: int, height: int, *, paper: bool = False,
-                layers: list[tuple[str, bool]] = ()) -> dict:
-    """빈 그림. layers는 (레이어 ID, 보임) 목록이다."""
+                layers: list[tuple[str, bool]] = (), view: str | None = None) -> dict:
+    """빈 그림. layers는 (레이어 ID, 보임) 목록이다. view는 선택 시점 이름."""
     doc = {
         "format": FORMAT,
         "canvas": {"width": width, "height": height,
                    "paper": {"texture": True, "seed": "paper"} if paper else {"texture": False}},
+        **({"view": view} if view is not None else {}),
         "layers": [{"id": lid, "visible": bool(vis)} for lid, vis in layers],
         "landmarks": {},
         "strokes": [],
@@ -70,10 +73,12 @@ def new_drawing(width: int, height: int, *, paper: bool = False,
 
 def validate(doc) -> None:
     """그림 전체를 검사한다. 틀리면 DrawingError (where = JSON 경로)."""
-    _require_object(doc, "", TOP_KEYS, required=TOP_KEYS)
+    _require_object(doc, "", TOP_KEYS, required=REQUIRED_TOP_KEYS)
     if doc["format"] != FORMAT:
         raise DrawingError(f"형식이 {FORMAT!r}가 아닙니다: {doc['format']!r}", "format")
     _validate_canvas(doc["canvas"])
+    if "view" in doc and not (isinstance(doc["view"], str) and NAME_RE.fullmatch(doc["view"])):
+        raise DrawingError(f"시점 이름(영문 소문자, 숫자, _)이어야 합니다: {doc['view']!r}", "view")
     layer_ids = _validate_layers(doc["layers"])
     _validate_landmarks(doc["landmarks"])
 
