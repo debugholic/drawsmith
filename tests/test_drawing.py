@@ -201,7 +201,7 @@ class BatchTest(unittest.TestCase):
             self.assertEqual(cm.exception.where, where)
         with self.assertRaises(DrawingError) as cm:
             batch.apply_commands(doc, [{"op": "erase.stroke"}])
-        self.assertIn("t34", cm.exception.message)
+        self.assertIn("erase.add", cm.exception.message)
         self.assertEqual(doc, sample_doc())
 
 

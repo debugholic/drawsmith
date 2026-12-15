@@ -8,7 +8,8 @@
 합성: 종이 위에 잉크, 그 위에 라벨을 얹는다. 결과는 8비트 RGB다.
 
 보일 레이어는 기본이 그림 파일의 `visible`이고, `layers` 인자를 주면 그것만 보인다 (순서는 그림 파일 순서).
-지우개 획은 아직 적용하지 않는다 (t34). 보이는 레이어에 지우개 획이 있으면 경고를 낸다.
+지우개 획(`render/eraser.py`)은 레이어 안에서 선과 함께 `order` 순서대로 처리해, 자기보다 먼저 그은 선만 지운다.
+지운 자국(`mark`)은 보이는 레이어를 대상으로 하는 지우개 획만 종이에 남긴다.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from drawsmith.drawing.document import DrawingError
+from drawsmith.render import eraser
 from drawsmith.render.brush import BrushError, check_brush, expand_stroke
 from drawsmith.render.paper import paper_rgb
 from drawsmith.render.raster import InkCanvas
@@ -51,6 +53,8 @@ class Rendered:
     layers: list[str]
     strokes: int
     passes: int
+    erasers: int = 0
+    """적용한 지우개 획 수 (보이는 레이어 하나당 한 번)."""
     timings: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
@@ -84,13 +88,10 @@ def render(doc: dict, layers: list[str] | None = None) -> Rendered:
     shown = visible_layers(doc, layers)
     w, h = doc["canvas"]["width"], doc["canvas"]["height"]
     warnings = []
-    pending = [e["id"] for e in doc["erasers"] if any(lid in shown for lid in e["layers"])]
-    if pending:
-        warnings.append(f"지우개 획 {len(pending)}개는 아직 적용하지 않습니다 (지우개 기능 전): {', '.join(pending)}")
     timings["check"] = time.perf_counter() - t
 
     t = time.perf_counter()
-    ink, n_strokes, n_passes = _ink(doc, shown, w, h)
+    ink, n_strokes, n_passes, n_erasers = _ink(doc, shown, w, h)
     timings["ink"] = time.perf_counter() - t
 
     t = time.perf_counter()
@@ -99,12 +100,14 @@ def render(doc: dict, layers: list[str] | None = None) -> Rendered:
 
     t = time.perf_counter()
     paper = paper_rgb(w, h, doc["canvas"]["paper"])
+    shown_erasers = [e for e in doc["erasers"] if any(lid in shown for lid in e["layers"])]
+    paper = eraser.apply_marks(paper, eraser.mark_coverage(shown_erasers, w, h))
     timings["paper"] = time.perf_counter() - t
 
     t = time.perf_counter()
     image = composite(paper, ink, label)
     timings["compose"] = time.perf_counter() - t
-    return Rendered(ink, label, image, shown, n_strokes, n_passes, timings, warnings)
+    return Rendered(ink, label, image, shown, n_strokes, n_passes, n_erasers, timings, warnings)
 
 
 def render_ink(doc: dict, layers: list[str] | None = None) -> np.ndarray:
@@ -118,18 +121,26 @@ def _ink(doc, shown, w, h):
     by_layer = {lid: [] for lid in shown}
     for s in doc["strokes"]:
         if s["layer"] in by_layer:
-            by_layer[s["layer"]].append(s)
+            by_layer[s["layer"]].append((s["order"], False, s))
+    for e in doc["erasers"]:
+        for lid in e["layers"]:
+            if lid in by_layer:
+                by_layer[lid].append((e["order"], True, e))
     transmittance = np.ones((h, w), dtype=np.float64)
-    n_strokes = n_passes = 0
+    n_strokes = n_passes = n_erasers = 0
     for lid in shown:
         canvas = InkCanvas(w, h)
-        for s in sorted(by_layer[lid], key=lambda s: s["order"]):
-            for points, widths, alphas in _passes(s):
+        for _, is_eraser, item in sorted(by_layer[lid], key=lambda x: x[0]):
+            if is_eraser:
+                eraser.erase(canvas, item)
+                n_erasers += 1
+                continue
+            for points, widths, alphas in _passes(item):
                 canvas.draw(points, widths, alphas)
                 n_passes += 1
             n_strokes += 1
         transmittance *= canvas.transmittance
-    return 1.0 - transmittance, n_strokes, n_passes
+    return 1.0 - transmittance, n_strokes, n_passes, n_erasers
 
 
 def _passes(s):
