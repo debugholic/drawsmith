@@ -149,13 +149,13 @@ class RenderTest(unittest.TestCase):
                     for c, p in zip(compose.INK_RGB, paper.PAPER_RGB)]
         self.assertTrue(np.all(np.abs(px.astype(int) - expected) <= 1))
 
-    def test_eraser_warning(self):
+    def test_eraser_counted_only_on_shown_layers(self):
         doc = sample_doc()
         doc["erasers"].append({"id": "erase/x/cut/0", "layers": ["line"], "order": 10,
                                "points": [[10, 10], [20, 20]], "width": 4})
         document.validate(doc)
-        self.assertEqual(len(compose.render(doc).warnings), 1)
-        self.assertEqual(compose.render(doc, ["gesture"]).warnings, [])
+        self.assertEqual((compose.render(doc).erasers, compose.render(doc).warnings), (1, []))
+        self.assertEqual(compose.render(doc, ["gesture"]).erasers, 0)
 
 
 class RenderCliTest(unittest.TestCase):

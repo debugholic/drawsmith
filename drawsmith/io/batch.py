@@ -8,7 +8,10 @@
     { "op": "stroke.add", "strokes": [ { "id": "...", "layer": "gesture", "points": [...], "width": 3 } ] },
     { "op": "stroke.remove", "ids": ["..."] },
     { "op": "landmark.set", "name": "heel.left", "at": [612.5, 1890.0] },
-    { "op": "layer.set", "id": "gesture", "visible": false }
+    { "op": "layer.set", "id": "gesture", "visible": false },
+    { "op": "erase.prefix", "prefix": "line/arm.left" },
+    { "op": "erase.ids", "ids": ["..."] },
+    { "op": "erase.add", "erasers": [ { "id": "erase/arm.left/cut/0", "layers": ["line"], "points": [...], "width": 6 } ] }
   ]
 }
 
@@ -32,8 +35,10 @@ _OPS = {
     "landmark.set": (("name", "at"), ()),
     "layer.add": (("id",), ("visible",)),
     "layer.set": (("id", "visible"), ()),
+    "erase.ids": (("ids",), ()),
+    "erase.prefix": (("prefix",), ()),
+    "erase.add": (("erasers",), ()),
 }
-_LATER = {"erase": "t34"}
 
 
 def load_commands(path) -> list[dict]:
@@ -83,9 +88,6 @@ def _apply_one(doc, cmd, where: str) -> edit.EditResult:
         raise DrawingError("명령 객체여야 합니다.", where)
     op = cmd.get("op")
     if op not in _OPS:
-        family = op.split(".")[0] if isinstance(op, str) else None
-        if family in _LATER:
-            raise DrawingError(f"아직 구현되지 않은 명령입니다: {op!r} ({_LATER[family]})", f"{where}.op")
         raise DrawingError(f"모르는 명령입니다: {op!r} (가능: {', '.join(_OPS)})", f"{where}.op")
     required, optional = _OPS[op]
     for key in cmd:
@@ -103,4 +105,10 @@ def _apply_one(doc, cmd, where: str) -> edit.EditResult:
         return edit.set_landmark(doc, cmd["name"], cmd["at"], where)
     if op == "layer.add":
         return edit.add_layer(doc, cmd["id"], cmd.get("visible", True), where)
+    if op == "erase.ids":
+        return edit.erase_items(doc, ids=cmd["ids"], where=where)
+    if op == "erase.prefix":
+        return edit.erase_items(doc, prefix=cmd["prefix"], where=where)
+    if op == "erase.add":
+        return edit.add_erasers(doc, cmd["erasers"], f"{where}.erasers")
     return edit.set_layer_visible(doc, cmd["id"], cmd["visible"], where)

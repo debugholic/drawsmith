@@ -34,7 +34,7 @@ CANVAS_KEYS = ("width", "height", "paper")
 PAPER_KEYS = ("texture", "seed")
 LAYER_KEYS = ("id", "visible")
 STROKE_KEYS = ("id", "layer", "order", "points", "width", "alpha", "brush", "source")
-ERASER_KEYS = ("id", "layers", "order", "points", "width", "strength", "source")
+ERASER_KEYS = ("id", "layers", "order", "points", "width", "strength", "mark", "source")
 LABEL_KEYS = ("text", "at")
 
 
@@ -179,10 +179,17 @@ def _validate_landmarks(lms) -> None:
 
 
 def _validate_eraser(e, layer_ids, where: str) -> None:
-    """지우개 획 형식 검사 (D-15). 지우개 명령은 t34에서 만든다."""
-    _require_object(e, where, ERASER_KEYS, required=("id", "layers", "order", "points", "width"))
+    validate_eraser(e, layer_ids, where, with_order=True)
+
+
+def validate_eraser(e, layer_ids, where: str, *, with_order: bool) -> None:
+    """지우개 획 하나를 검사한다 (D-15). with_order=False면 `order`가 없어야 한다 (도구가 매김)."""
+    required = ("id", "layers", "points", "width") + (("order",) if with_order else ())
+    allowed = ERASER_KEYS if with_order else tuple(k for k in ERASER_KEYS if k != "order")
+    _require_object(e, where, allowed, required=required)
     check_id(e["id"], f"{where}.id")
-    _check_order(e["order"], f"{where}.order")
+    if with_order:
+        _check_order(e["order"], f"{where}.order")
     if not (isinstance(e["layers"], list) and e["layers"]):
         raise DrawingError("레이어 ID 목록(1개 이상)이어야 합니다.", f"{where}.layers")
     for j, lid in enumerate(e["layers"]):
@@ -193,6 +200,10 @@ def _validate_eraser(e, layer_ids, where: str) -> None:
         raise DrawingError(f"0 이상의 숫자여야 합니다: {e['width']!r}", f"{where}.width")
     if "strength" in e and not (_is_finite_number(e["strength"]) and 0 <= e["strength"] <= 1):
         raise DrawingError(f"0~1 사이여야 합니다: {e['strength']!r}", f"{where}.strength")
+    if len(set(e["layers"])) != len(e["layers"]):
+        raise DrawingError("같은 레이어가 두 번 있습니다.", f"{where}.layers")
+    if "mark" in e and not isinstance(e["mark"], bool):
+        raise DrawingError("true 또는 false여야 합니다.", f"{where}.mark")
     if "source" in e and not isinstance(e["source"], dict):
         raise DrawingError("객체여야 합니다.", f"{where}.source")
 

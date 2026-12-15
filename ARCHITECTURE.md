@@ -1,5 +1,5 @@
 # Architecture Index
-> Last updated: 2026-12-14 | Spec version: v2.0.1 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인)
+> Last updated: 2026-12-15 | Spec version: v2.0.1 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인)
 
 ## Overview
 Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도구다. 사람 화가의 프로크리에이트처럼 도구 기능만 갖고, 무엇을 어떤 순서로 그릴지는 쓰는 쪽(아트 담당 스킬)이 정한다. 도구가 하는 일은 골격 계산(순운동학, 곡선 위 배치, 두 마디 IK)과 카메라 투영, 2D 윤곽 도형과 폴리곤 클리핑, 브러시 선과 지우개, 레이어와 종이, 측정과 규칙 파일 평가, 출처 조회, 이미지 회귀다. 그림은 "선 + 지우개 획 + 기준점 + 레이어"로 된 그림 파일로 남고, 도구는 이 파일을 고정 렌더 환경에서 언제든 같은 픽셀로 다시 그린다. 체형, 자세, 인체 규칙, 그리는 순서는 도구에 넣지 않는다. 3D 표면 모델(메시, SDF)은 만들지 않는다. 기술 스택은 Python 3.14, numpy, Pillow이고, Pillow는 이미지 입출력과 글자 렌더링에만 쓴다.
@@ -102,7 +102,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
                  "brush": { "taper": [0.1, 0.2], "jitter": 0.3, "passes": 2, "wobble": 1.0 },
                  "source": { "note": "...", "rule": "R-018" } } ],
   "erasers": [ { "id": "erase/arm.left.upper/cut/0", "layers": ["line"], "order": 1, "points": [[...]],
-                 "width": 6, "strength": 1.0, "source": { "note": "T자 교차" } } ],
+                 "width": 6, "strength": 1.0, "mark": false, "source": { "note": "T자 교차" } } ],
   "labels": [ { "text": "걷기 · 측면", "at": [40, 60] } ]
 }
 ```
@@ -111,7 +111,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 선의 `width`, `alpha`는 숫자 하나 또는 점마다 값을 적은 목록이다. `alpha`를 빼면 1.0이다. `source`는 부르는 쪽이 넣는 자유 객체다. `brush` 키는 D-05에 정한다. 그림 파일 층(drawing)은 render에 의존하지 않으므로 `brush`가 객체인지만 보고, 키 검사는 렌더할 때 `render/brush.py`가 한다.
 - 모르는 키는 오류다. 저장은 키 순서를 고정해 같은 내용이면 같은 바이트이고, 임시 파일에 쓴 뒤 바꿔치기한다.
 - 숨긴 레이어는 렌더에서 빠지지만 측정과 검사에는 쓸 수 있다.
-- 렌더 (`render/compose.py`, t23): 보일 레이어는 기본이 `visible`이고 `--layers`를 주면 그것만 보인다(순서는 그림 파일 순서). 레이어마다 선을 `order` 오름차순으로 긋고, 레이어끼리는 `layers` 순서대로 투과율을 곱한다. 브러시 키는 렌더 전에 숨긴 레이어까지 모두 검사하고, 틀리면 PNG를 쓰지 않고 키 경로(`strokes[i].brush.키`)와 함께 종료 코드 1로 끝난다. 지우개 획은 t34 전까지 적용하지 않고 경고만 낸다.
+- 렌더 (`render/compose.py`, t23): 보일 레이어는 기본이 `visible`이고 `--layers`를 주면 그것만 보인다(순서는 그림 파일 순서). 레이어마다 선을 `order` 오름차순으로 긋고, 레이어끼리는 `layers` 순서대로 투과율을 곱한다. 브러시 키는 렌더 전에 숨긴 레이어까지 모두 검사하고, 틀리면 PNG를 쓰지 않고 키 경로(`strokes[i].brush.키`)와 함께 종료 코드 1로 끝난다. 지우개 획은 레이어 안에서 선과 함께 `order` 순서로 처리한다 (D-15, t34).
 
 ### D-05 선 래스터라이저와 브러시는 직접 만든다
 - numpy로 "폴리라인까지의 거리 → 덮임 비율" 방식의 안티에일리어싱 래스터라이저를 만든다 (`render/raster.py`, 완료). 꼭짓점마다 굵기와 진하기를 보간한다. 계산은 선의 바운딩 박스 안에서만 한다.
@@ -191,14 +191,17 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 
 ### D-15 지우개
 - **선 단위 지우기**: 선 ID나 ID 접두어로 그림 파일에서 선을 뺀다 (`drawsmith erase <그림 파일> --stroke <ID> | --prefix <접두어>`). 부위 수정은 스킬이 그 부위 선을 빼고 다시 긋는 방식이다. 다른 선은 그대로라 픽셀도 그대로다 (D-07).
-- **지우개 획**: 폴리라인, 굵기, 세기(0~1), 대상 레이어를 갖는다. 래스터라이저(D-05)로 덮임을 계산하고, 대상 레이어 잉크에 `잉크 × (1 − 덮임 × 세기)`로 적용한다 (`drawsmith erase <그림 파일> --path <획 파일>`).
+- **지우개 획**: 폴리라인, 굵기, 세기(0~1, 빼면 1), 대상 레이어를 갖는다. 래스터라이저(D-05)로 덮임을 계산하고(진하기 1), 대상 레이어 잉크에 `잉크 × (1 − 덮임 × 세기)`로 적용한다 (`drawsmith erase <그림 파일> --path <획 파일>`, `render/eraser.py`).
+  - 레이어마다 선과 지우개 획을 `order` 오름차순으로 처리한다. 그래서 지우개 획은 먼저 그은 선만 지우고, 지운 뒤 그은 선은 그대로다.
+  - 덮임이 0인 픽셀은 값이 정확히 그대로다. 지우개 획을 넣거나 빼도 그 획의 바운딩 박스 밖은 바뀌지 않는다 (D-07).
+  - 선 단위 지우기(`--stroke`, `--prefix`)는 선과 지우개 획을 함께 본다. ID 공간이 하나라서 지우개 획도 같은 방법으로 뺀다. `--stroke`는 ID 여러 개를 받는다. 맞는 것이 없으면 오류이고 그림 파일은 그대로다 (t34).
   - ID 예: `erase/{부위}/{종류}/{순번}`, 종류 예 `trim`(넘친 끝), `cut`(겹침 끊기), `lift`(탐색 선 걷기).
-- **지운 자국**: 옵션. 켜면 지운 자리의 종이 질감을 조금 밝게 남긴다. 기본은 끔.
+- **지운 자국**: 옵션. 지우개 획의 `mark: true`로 켜고 기본은 끔. 켜면 지운 자리의 종이를 흰색 쪽으로 `0.3 × 덮임 × 세기`만큼 밝힌다(`MARK_LIFT`, 임시 값). 종이에만 얹고 잉크 값은 바꾸지 않으므로 국소성·이미지 회귀 판정에는 영향이 없다. 대상 레이어가 하나도 안 보이면 자국도 안 남는다 (t34).
 - 결정성: 지우개 획에 난수가 필요하면 획 ID에서 만든다 (D-06).
 
 ### D-16 명령 묶음 (2026-12-14 추가)
 - `drawsmith apply <그림 파일> <명령 파일>`: 선 넣기·빼기, 지우개 획, 기준점, 레이어 설정을 담은 명령 목록을 순서대로 적용한다. 하나라도 실패하면 그림 파일을 바꾸지 않는다.
-- 명령 파일 형식 `drawsmith.commands/1`: `{"format": "drawsmith.commands/1", "commands": [{"op": ...}, ...]}`. `op`는 `stroke.add`(`strokes`), `stroke.remove`(`ids`), `landmark.set`(`name`, `at`), `layer.add`(`id`, `visible`), `layer.set`(`id`, `visible`). 지우개 명령은 t34에서 더한다.
+- 명령 파일 형식 `drawsmith.commands/1`: `{"format": "drawsmith.commands/1", "commands": [{"op": ...}, ...]}`. `op`는 `stroke.add`(`strokes`), `stroke.remove`(`ids`), `landmark.set`(`name`, `at`), `layer.add`(`id`, `visible`), `layer.set`(`id`, `visible`), `erase.ids`(`ids`), `erase.prefix`(`prefix`), `erase.add`(`erasers`) (지우개는 t34).
 - 명령마다 `--json`으로 결과(바뀐 ID, 바운딩 박스, 오류 위치)를 낸다. 오류 위치는 JSON 경로다 (예: `commands[2].ids[0]`). 그림 파일·명령 오류는 종료 코드 1이다.
 
 ## Layer Structure
@@ -246,7 +249,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
 | `drawsmith stroke add <그림 파일> <선 파일 \| -> \| remove <그림 파일> <선 ID...>` | 선 넣기, 빼기 |
-| `drawsmith erase <그림 파일> --stroke <ID> \| --prefix <접두어> \| --path <획 파일>` | 선 지우기, 지우개 획 (D-15) |
+| `drawsmith erase <그림 파일> --stroke <ID...> \| --prefix <접두어> \| --path <획 파일 \| -> --json` | 선·지우개 획 빼기, 지우개 획 넣기 (D-15) |
 | `drawsmith landmark set <그림 파일> <이름> X Y` | 기준점 |
 | `drawsmith apply <그림 파일> <명령 파일>` | 명령 묶음 적용 (D-16) |
 | `drawsmith render <그림 파일> [--layers] -o <png>` | 렌더, 소요 시간 리포트 |
@@ -315,7 +318,8 @@ graph TD
 | brush_specimen.py | `spikes/` | 브러시 견본 시트 (t21 확인용). 설정별 줄, 선 ID만 다른 곡선 묶음, 필압 떨림 그래프. 기록: `docs/spikes/2026-12-14_t21_brush_specimen.png` | numpy, Pillow, render.brush, render.raster |
 | raster_specimen.py | `spikes/` | 래스터라이저 선 견본 시트와 시제품 방식 비교 그림 (t05 확인용). 필압 줄은 선 ID 난수로 만든 임시 불규칙 필압 | numpy, Pillow, core.ids, render.raster |
 | paper.py | `drawsmith/render/` | 종이 (D-07). 바탕색과 `paper.seed` 난수의 가우시안 결. `paper_rgb`, `paper_seed` | numpy |
-| compose.py | `drawsmith/render/` | 그림 파일 렌더 (D-04, D-07, t23). 보일 레이어, 브러시 키 검사, 레이어별 잉크와 투과율 합성, 라벨(번들 폰트), 종이 합성, 단계별 소요 시간, 지우개 획 경고. `render`, `render_ink`, `save` | numpy, Pillow, drawing.document, render.brush, render.paper, render.raster |
+| compose.py | `drawsmith/render/` | 그림 파일 렌더 (D-04, D-07, t23). 보일 레이어, 브러시 키 검사, 레이어별 잉크와 투과율 합성, 라벨(번들 폰트), 종이 합성(지운 자국 포함), 단계별 소요 시간, 레이어 안 선·지우개 획 `order` 순서 처리. `render`, `render_ink`, `save` | numpy, Pillow, drawing.document, render.brush, render.paper, render.raster |
+| eraser.py | `drawsmith/render/` | 지우개 획 적용 (D-15, t34). 덮임 × 세기, `잉크 × (1 − 덮임 × 세기)`, 지운 자국(`MARK_LIFT`). `coverage`, `erase`, `mark_coverage`, `apply_marks` | numpy, render.raster |
 | render_specimen.py | `spikes/` | 렌더 견본 (t23 확인용). 1500×2000 그림 파일(레이어 3개, 종이 질감, 라벨, 시험용 선 181개)을 `drawsmith render`로 3회 그려 픽셀 비교와 단계별 시간 출력. 기록: `docs/spikes/2026-12-14_t23_render_specimen.png` (절반 크기) | numpy, drawing |
 | fixture.py | `drawsmith/render/` | 고정 선 묶음 (M0 결정성·회귀 검사 대상). 무작위 값은 선 ID 난수에서만 나옴 | numpy, core.ids, render.raster |
 | regress.py | `drawsmith/` | 이미지 회귀 검사와 기준 갱신 (D-12). `drawsmith regress [--update] [--approve]` 본체 | numpy, Pillow, env, render.fixture |
@@ -327,11 +331,12 @@ graph TD
 | test_shape_clip.py | `tests/` | 도형·클리핑·합집합 검사 (t32). 직선 윤곽 넓이, 축 진행 방향 좌우, 뚜껑, 굵기 보간 넘침 없음, 곡선 축, 접힘 경고, 결정성·양자화, 입력 오류 위치, 안·밖 조각, 여러 폴리곤, 조각의 키·보간·구간, 그림 파일에 넣기, 합집합 넓이·구멍·떨어진 폴리곤, CLI `shape`→`clip`과 오류 종료 코드 | unittest, numpy, cli, drawing, geometry |
 | test_camera.py | `tests/` | 카메라 투영 검사 (t17). 정면에서 인물 왼쪽이 화면 오른쪽, 향한 쪽이 가까움, 시점별 단축 비율, 축 직교·오른손 좌표, SP-6 카메라와 같음, 잘못된 입력 오류 | unittest, numpy, geometry.camera |
 | document.py | `drawsmith/drawing/` | 그림 파일 형식 `drawsmith.drawing/1` (D-04). 검사(오류에 JSON 경로), 읽기, 원자적 쓰기, 같은 내용 같은 바이트, 바운딩 박스, 다음 `order` | json |
-| edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
-| batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장 | drawing |
+| edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 지우개 획 넣기(`add_erasers`), ID·접두어로 선·지우개 획 빼기(`erase_items`), 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
+| batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add` | drawing |
 | test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
 | test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
 | test_render.py | `tests/` | 렌더 검사 (t23, AC "결정성"). 2회 렌더와 별도 프로세스 같은 픽셀, 숨긴 레이어, `--layers`, 브러시 키 오류 경로, 브러시 없으면 래스터라이저와 같음, 라벨·종이가 잉크를 안 바꿈, 잉크 국소성, CLI 리포트 | unittest, numpy, Pillow, cli, drawing, render.compose, render.paper, render.raster |
+| test_eraser.py | `tests/` | 지우개 검사 (t34, AC "지우개 획"). 지난 부분만 연해지고 그 밖은 같은 값, 2회 렌더 같은 픽셀, 세기 공식, 대상 레이어만, 먼저 그은 선만, 지운 자국은 종이만, 넣기 오류 위치, ID·접두어 빼기, 부위 빼기 국소성, 명령 묶음, CLI `erase` | unittest, numpy, cli, drawing, io.batch, render |
 | schema.py | `drawsmith/skeleton/` | 골격 객체 `drawsmith.skeleton/1`과 자세 파일 `drawsmith.pose/1` 검사 (D-03, t15). 오류에 JSON 경로. 관절 번호·기준 자세 오프셋·관절 로컬 축·IK 사슬로 바꾼 `Skeleton`, 관절 번호로 바꾼 `Pose`. `SkeletonError`, `parse_body`, `parse_skeleton`, `parse_pose` | numpy |
 | solve.py | `drawsmith/skeleton/` | 골격 계산 (D-03 계산 규칙, t16). 부모부터 한 번 훑으며 곡선 위 배치(뼈 길이 유지, SP-4) → IK → 로컬 회전 → overrides. 결과 `Solved`(3D 위치, 월드 회전, IK 거리, 경고). `solve`, `place_on_curve`, `local_angles` | numpy, core.quat, core.spline, skeleton.ik, skeleton.schema |
 | ik.py | `drawsmith/skeleton/` | 두 마디 해석적 IK (t16). 뿌리·목표·뼈 길이·pole → 가운데·끝 자리. 닿지 않음, 너무 가까움, pole 나란함을 알림 | numpy |
@@ -366,3 +371,4 @@ graph TD
 | 2026-12-14 | 개발 | t15 반영. D-03에 골격 객체 형식 `drawsmith.skeleton/1`과 자세 입력 검사 규칙, File Role Index에 `schema.py`·`files.py`·고정 데이터·`test_skeleton_schema.py` |
 | 2026-12-14 | 개발 | t10 (SP-4) 반영. D-03 `curves`를 뼈 길이 배치로 확정, SP-4 완료 |
 | 2026-12-14 | 개발 | t16 반영. D-03에 계산 규칙과 `skeleton` 명령 결과 형식(`--scale`, `--origin` 추가), 사슬 뿌리와 곡선 겹침 금지, File Role Index에 `solve.py`·`ik.py`·`test_skeleton_solve.py` |
+| 2026-12-15 | 개발 | t34 반영. D-15에 지우개 획 처리 순서·국소성·선 단위 지우기 범위·지운 자국(`mark`, `MARK_LIFT` 임시 값), D-16 지우개 명령, D-04 예시 `mark`, 명령 표, File Role Index에 `eraser.py`·`test_eraser.py` |

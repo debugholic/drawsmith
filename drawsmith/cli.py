@@ -87,12 +87,12 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--outside", nargs="+", metavar="폴리곤파일")
     s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("erase", help="선 지우기, 지우개 획")
+    s = sub.add_parser("erase", help="선 지우기(ID, 접두어), 지우개 획 넣기")
     s.add_argument("file", metavar="그림파일")
     g = s.add_mutually_exclusive_group(required=True)
-    g.add_argument("--stroke", metavar="선ID")
-    g.add_argument("--prefix", metavar="접두어")
-    g.add_argument("--path", metavar="획파일")
+    g.add_argument("--stroke", nargs="+", metavar="ID", help="선·지우개 획 ID로 빼기")
+    g.add_argument("--prefix", metavar="접두어", help="ID가 이 접두어로 시작하는 선·지우개 획 빼기")
+    g.add_argument("--path", metavar="획파일", help="지우개 획 파일(객체 또는 목록)의 획 넣기. '-'면 표준 입력")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("measure", help="측정")
@@ -131,7 +131,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-DRAWING_COMMANDS = ("new", "stroke", "landmark", "apply")
+DRAWING_COMMANDS = ("new", "stroke", "landmark", "apply", "erase")
 DIGITS = 6
 """계산 명령 JSON의 3D·화면 좌표, 깊이, 단축 비율 소수 자릿수 (D-06)."""
 
@@ -217,6 +217,12 @@ def _run_drawing(args) -> int:
                 result = edit.add_strokes(doc, _read_json(args.strokes, DrawingError), "strokes")
             elif args.command == "stroke":
                 result = edit.remove_strokes(doc, args.ids, "ids")
+            elif args.command == "erase" and args.path is not None:
+                result = edit.add_erasers(doc, _read_json(args.path, DrawingError, "획 파일"), "erasers")
+            elif args.command == "erase" and args.prefix is not None:
+                result = edit.erase_items(doc, prefix=args.prefix)
+            elif args.command == "erase":
+                result = edit.erase_items(doc, ids=args.stroke)
             else:
                 result = edit.set_landmark(doc, args.name, [args.x, args.y])
             document.save(doc, args.file)
@@ -264,6 +270,7 @@ def _run_render(args) -> int:
     if args.json:
         print(json.dumps({"ok": True, "command": "render", "out": args.out, "size": [w, h],
                           "layers": result.layers, "strokes": result.strokes, "passes": result.passes,
+                          "erasers": result.erasers,
                           "labels": len(doc["labels"]), "pixels_sha256": compose.image_digest(result.image),
                           "seconds": {k: round(v, 4) for k, v in timings.items()},
                           "warnings": result.warnings}, ensure_ascii=False))
@@ -272,7 +279,7 @@ def _run_render(args) -> int:
             print(f"drawsmith render: 경고: {msg}", file=sys.stderr)
         parts = ", ".join(f"{k} {v:.3f}" for k, v in timings.items() if k != "total")
         print(f"render: {args.out} {w}×{h}, 레이어 {', '.join(result.layers) or '없음'}, "
-              f"선 {result.strokes}개 (패스 {result.passes}), {timings['total']:.3f}초 ({parts})")
+              f"선 {result.strokes}개 (패스 {result.passes}), 지우개 획 {result.erasers}개, {timings['total']:.3f}초 ({parts})")
     return 0
 
 
