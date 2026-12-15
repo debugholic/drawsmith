@@ -28,8 +28,8 @@ VIEWS: dict[str, tuple[float, float]] = {
 }
 """시점 이름 → (yaw, pitch) 기본값, 단위 도."""
 
-DEFAULT_TARGET = (0.0, 3.75, 0.0)
-"""카메라가 바라보는 점. 7.5등신 서 있는 자세의 높이 절반."""
+DEFAULT_TARGET = (0.0, 0.0, 0.0)
+"""카메라가 바라보는 점의 기본값. 원점. 그림에 맞는 점은 호출자가 `target`으로 정한다."""
 
 
 @dataclass(frozen=True)

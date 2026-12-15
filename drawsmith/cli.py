@@ -13,10 +13,10 @@ import sys
 NOT_IMPLEMENTED = 3
 FAILED = 1
 RULE_FAILED = 4
-SKELETON_SCALE = 240.0
-"""`skeleton` 기본 1H당 픽셀. 7.5H 인물이 1800 px로 1500×2000 그림에 들어간다."""
-SKELETON_ORIGIN = (750.0, 1000.0)
-"""`skeleton` 기본 목표점 픽셀 위치 (1500×2000 그림의 가운데)."""
+SKELETON_SCALE = 1.0
+"""`skeleton` 기본 1H당 픽셀. 중립값이며 그림 크기에 맞는 배율은 호출자가 `--scale`로 정한다."""
+SKELETON_ORIGIN = (0.0, 0.0)
+"""`skeleton` 기본 목표점 픽셀 위치. 중립값이며 배치는 호출자가 `--origin`으로 정한다."""
 
 
 def build_parser() -> argparse.ArgumentParser:
