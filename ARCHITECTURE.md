@@ -153,7 +153,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 
 ### D-10 측정과 규칙 파일 평가 (2026-12-14 변경)
 - 규칙 내용은 도구에 없다. 도구는 측정 연산과 규칙 파일 평가기만 갖는다.
-- 측정 연산은 선언형 식이다 (임의 코드 실행 없음): `point`(기준점, 관절, 선 끝점), `distance`, `dx`/`dy`, `angle`, `ratio`, `centroid`(가중치), `hull`, `contains`, `overlap`, `bbox`, `count`.
+- 측정 연산은 선언형 식이다 (임의 코드 실행 없음): `point`(기준점, 관절, 선 끝점), `distance`, `dx`/`dy`, `offset`(점과 직선 사이 부호 있는 거리), `angle`, `ratio`, `centroid`(가중치), `hull`, `contains`, `overlap`, `bbox`, `count`.
 - 규칙 파일 하나에 규칙 하나다.
 ```json
 {
@@ -340,8 +340,8 @@ graph TD
 | clip.py | `drawsmith/geometry/` | 폴리곤 파일 읽기, 짝홀 포함 검사, 폴리라인·선 클리핑(조각 ID, 점별 값 보간, 호 길이 구간), 폴리곤 합집합 (D-08, t32). `read_polygons`, `contains`, `clip_polyline`, `clip_stroke`, `union` | numpy, core.quant, geometry.shape2d |
 | test_shape_clip.py | `tests/` | 도형·클리핑·합집합 검사 (t32). 직선 윤곽 넓이, 축 진행 방향 좌우, 뚜껑, 굵기 보간 넘침 없음, 곡선 축, 접힘 경고, 결정성·양자화, 입력 오류 위치, 안·밖 조각, 여러 폴리곤, 조각의 키·보간·구간, 그림 파일에 넣기, 합집합 넓이·구멍·떨어진 폴리곤, CLI `shape`→`clip`과 오류 종료 코드 | unittest, numpy, cli, drawing, geometry |
 | test_camera.py | `tests/` | 카메라 투영 검사 (t17). 정면에서 인물 왼쪽이 화면 오른쪽, 향한 쪽이 가까움, 시점별 단축 비율, 축 직교·오른손 좌표, SP-6 카메라와 같음, 잘못된 입력 오류 | unittest, numpy, geometry.camera |
-| measure2d.py | `drawsmith/geometry/` | 2D 측정 연산 (D-10, t24). 거리, 방향각·사이각, 호 길이 위치, 가중 중심, 볼록 껍질, 넓이, 포함, 겹친 넓이(합집합으로 계산), 바운딩 박스 | numpy, geometry.clip |
-| expr.py | `drawsmith/check/` | 측정식 평가 (D-10, t24). `measure` 본체이자 규칙 `measure` 평가기. 연산 12개, 점·점 묶음·다각형 참조, 오류에 식 안 JSON 경로, 근거 기준점·선 ID | numpy, geometry.measure2d |
+| measure2d.py | `drawsmith/geometry/` | 2D 측정 연산 (D-10, t24). 거리, 점과 직선 사이 부호 있는 거리, 방향각·사이각, 호 길이 위치, 가중 중심, 볼록 껍질, 넓이, 포함, 겹친 넓이(합집합으로 계산), 바운딩 박스 | numpy, geometry.clip |
+| expr.py | `drawsmith/check/` | 측정식 평가 (D-10, t24). `measure` 본체이자 규칙 `measure` 평가기. 연산 13개, 점·점 묶음·다각형 참조, 오류에 식 안 JSON 경로, 근거 기준점·선 ID | numpy, geometry.measure2d |
 | rules.py | `drawsmith/check/` | 규칙 파일 `drawsmith.rule/1` 읽기·검사(오류에 파일:JSON 경로)와 판정 (D-10, t24). `load_rules`, `check`, `evaluate_rule` | check.expr, check.report, geometry.camera |
 | report.py | `drawsmith/check/` | 판정 라벨(시트용 한 줄)과 판정별 개수 (D-10, t24) | — |
 | test_check.py | `tests/` | 측정·규칙 검사 (t24). 연산과 참조, 숨긴 레이어, 결정성, 오류 위치, 통과·위반·해당 없음·오류, 시점 덮어쓰기, 교차 검증 경고, 폴더 읽기·ID 중복, 그림 파일 `view` 키, CLI 결과와 종료 코드 | unittest, cli, check, drawing |
@@ -388,3 +388,4 @@ graph TD
 | 2026-12-14 | 개발 | t16 반영. D-03에 계산 규칙과 `skeleton` 명령 결과 형식(`--scale`, `--origin` 추가), 사슬 뿌리와 곡선 겹침 금지, File Role Index에 `solve.py`·`ik.py`·`test_skeleton_solve.py` |
 | 2026-12-15 | 개발 | t34 반영. D-15에 지우개 획 처리 순서·국소성·선 단위 지우기 범위·지운 자국(`mark`, `MARK_LIFT` 임시 값), D-16 지우개 명령, D-04 예시 `mark`, 명령 표, File Role Index에 `eraser.py`·`test_eraser.py` |
 | 2026-12-15 | 개발 | t24 반영. D-04에 선택 키 `view`, D-10에 측정식 문법·규칙 파일 검사·판정 4가지·종료 코드 4, File Role Index에 `measure2d.py`·`expr.py`·`rules.py`·`report.py`·`test_check.py` |
+| 2026-12-15 | 개발 | D-10 측정 연산에 `offset`(점과 직선 사이 부호 있는 거리) 추가. 척추 곡선처럼 한쪽으로 휜 정도를 재는 규칙용. File Role Index 연산 13개 |
