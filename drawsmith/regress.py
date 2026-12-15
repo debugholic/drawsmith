@@ -1,10 +1,16 @@
 """이미지 회귀 검사와 기준 이미지 갱신 (ARCHITECTURE.md D-12, 스펙 "이미지 회귀").
 
 흐름
-1. `drawsmith regress`           모든 검사 대상을 그려 기준 이미지와 비교한다. 다르거나 기준이 없으면 종료 코드 1.
-2. `drawsmith regress --update`  후보 이미지, 차이 이미지, 후보 메타데이터를 `out/regress/`에 만든다. 기준은 건드리지 않는다.
-3. 검토자가 차이 이미지를 보고 승인하면
-   `drawsmith regress --approve` 후보를 `tests/baselines/`로 옮기고 승인 날짜를 적는다.
+1. `drawsmith regress [그림 폴더] [--baselines 기준 폴더]`
+   모든 검사 대상을 그려 기준 이미지와 비교한다. 다르거나 기준이 없으면 종료 코드 1.
+2. `--update`  후보 이미지, 차이 이미지, 후보 메타데이터를 후보 폴더에 만든다. 기준은 건드리지 않는다.
+3. 검토자가 차이 이미지를 보고 승인하면 `--approve`로 후보를 기준 폴더로 옮기고 승인 날짜를 적는다.
+
+검사 대상
+- 그림 폴더를 주면 그 폴더 바로 아래의 `<이름>.drawing.json`이 대상이다. 기준 이미지는 `<이름>.png`, `<이름>.json`이다.
+  기준 폴더를 따로 주지 않으면 그림 폴더에서 찾는다. 폴더 구조와 이름 규칙은 부르는 쪽이 정한다.
+- 그림 폴더를 주지 않으면 도구 저장소의 고정 선 묶음을 `tests/baselines/`와 비교한다 (래스터라이저 회귀).
+- 그림 파일 짝이 없는 기준 이미지는 알려만 준다. 지운 것인지 빠뜨린 것인지는 부르는 쪽이 판단한다.
 
 저장 형식
 - 인물 잉크 레이어만 8비트 회색조+알파 PNG(LA)로 저장한다. L은 0(먹), A는 잉크 농도 × 255.
@@ -38,7 +44,7 @@ TIMEZONE = ZoneInfo("Asia/Seoul")
 
 @dataclass(frozen=True)
 class Case:
-    """검사 대상 하나. 이름은 파일 이름이 된다. 사람 그림은 `<pose>__<body>__<view>`로 짓는다."""
+    """검사 대상 하나. 이름은 기준 이미지 파일 이름이 된다."""
     name: str
     render: Callable[[], np.ndarray]
     input_digest: Callable[[], str]
@@ -58,8 +64,45 @@ def _fixture_case() -> Case:
 
 
 def default_cases() -> list[Case]:
-    """검사 대상 목록. M0에는 사람 그림이 없어 고정 선 묶음 하나뿐이다."""
+    """그림 폴더를 주지 않았을 때의 검사 대상: 고정 선 묶음."""
     return [_fixture_case()]
+
+
+DRAWING_SUFFIX = ".drawing.json"
+
+
+def drawing_cases(folder) -> list[Case]:
+    """폴더 바로 아래의 `<이름>.drawing.json`마다 검사 대상 하나 (이름 순).
+
+    잉크는 렌더 기본(보이는 레이어)과 같다. 입력 해시는 정규화한 그림 파일 내용으로 구해,
+    줄바꿈이나 키 순서만 다른 파일은 같은 입력으로 본다. 폴더가 없으면 FileNotFoundError.
+    """
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise FileNotFoundError(f"그림 폴더가 없습니다: {folder}")
+    return [_drawing_case(p) for p in sorted(folder.glob(f"*{DRAWING_SUFFIX}")) if p.is_file()]
+
+
+def _drawing_case(path: Path) -> Case:
+    from drawsmith.drawing import document
+    from drawsmith.render.compose import render_ink
+
+    def render() -> np.ndarray:
+        return render_ink(document.load(path))
+
+    def input_digest() -> str:
+        return hashlib.sha256(document.dumps(document.load(path)).encode("utf-8")).hexdigest()
+
+    return Case(path.name[: -len(DRAWING_SUFFIX)], render, input_digest)
+
+
+def unpaired_baselines(cases: list[Case], baseline_dir: Path) -> list[str]:
+    """기준 폴더에 있지만 검사 대상에 없는 기준 이미지 이름 (차이 이미지 `*.diff.png`는 뺀다)."""
+    if not baseline_dir.is_dir():
+        return []
+    names = {c.name for c in cases}
+    return sorted(p.stem for p in baseline_dir.glob("*.png")
+                  if not p.name.endswith(".diff.png") and p.stem not in names)
 
 
 # ---------- 변환과 해시 ----------
@@ -250,9 +293,44 @@ def _describe(r: Result) -> str:
             f"최대 차이 {r.diff.max_delta}/255")
 
 
-def run(update_flag: bool = False, approve_flag: bool = False, cases: list[Case] | None = None) -> int:
-    """`drawsmith regress` 본체. 종료 코드 0 = 모두 같음 또는 작업 성공, 1 = 차이·기준 없음·실패."""
-    cases = default_cases() if cases is None else cases
+def run(update_flag: bool = False, approve_flag: bool = False, cases: list[Case] | None = None,
+        folder=None, baselines=None, candidates=None) -> int:
+    """`drawsmith regress` 본체. 종료 코드 0 = 모두 같음 또는 작업 성공, 1 = 차이·기준 없음·실패.
+
+    folder: 그림 폴더. 주지 않으면 고정 선 묶음과 `tests/baselines/`.
+    baselines: 기준 폴더. 주지 않으면 그림 폴더 (그림 폴더도 없으면 `tests/baselines/`).
+    candidates: 후보 폴더. 주지 않으면 도구 저장소의 `out/regress/` (그림 폴더면 그 아래 기준 폴더 이름).
+    """
+    from drawsmith.drawing.document import DrawingError
+
+    if folder is None and baselines is not None:
+        print("--baselines는 그림 폴더와 함께 씁니다.", file=sys.stderr)
+        return 2
+    baseline_dir = Path(baselines) if baselines else (Path(folder) if folder else BASELINE_DIR)
+    if candidates:
+        candidate_dir = Path(candidates)
+    else:
+        candidate_dir = CANDIDATE_DIR / baseline_dir.resolve().name if folder else CANDIDATE_DIR
+    if candidate_dir.resolve() == baseline_dir.resolve():
+        print("후보 폴더와 기준 폴더가 같으면 --update가 기준 이미지를 덮어씁니다. 다른 폴더를 주세요.", file=sys.stderr)
+        return 2
+    if cases is None:
+        try:
+            cases = drawing_cases(folder) if folder else default_cases()
+        except FileNotFoundError as e:
+            print(e, file=sys.stderr)
+            return 1
+        if folder and not cases:
+            print(f"그림 폴더에 `*{DRAWING_SUFFIX}` 파일이 없습니다: {folder}", file=sys.stderr)
+            return 1
+    try:
+        return _run(cases, update_flag, approve_flag, baseline_dir, candidate_dir)
+    except DrawingError as e:
+        print(f"그림 파일 오류: {e}", file=sys.stderr)
+        return 1
+
+
+def _run(cases, update_flag, approve_flag, baseline_dir: Path, candidate_dir: Path) -> int:
     env_diff = env.mismatches()
     if env_diff:
         print("고정 렌더 환경과 다릅니다:", file=sys.stderr)
@@ -268,7 +346,7 @@ def run(update_flag: bool = False, approve_flag: bool = False, cases: list[Case]
 
     if approve_flag:
         try:
-            names = approve(cases)
+            names = approve(cases, baseline_dir, candidate_dir)
         except ValueError as e:
             print(e, file=sys.stderr)
             return 1
@@ -277,16 +355,23 @@ def run(update_flag: bool = False, approve_flag: bool = False, cases: list[Case]
         return 0
 
     if update_flag:
-        results = update(cases)
+        results = update(cases, baseline_dir, candidate_dir)
         for r in results:
             print(_describe(r))
-        print(f"후보와 차이 이미지: {CANDIDATE_DIR}")
-        print("확인 후 승인하려면: python3 -m drawsmith regress --approve")
+        _print_unpaired(cases, baseline_dir)
+        print(f"후보와 차이 이미지: {candidate_dir}")
+        print("확인 후 같은 인자에 --update 대신 --approve를 붙여 승인합니다.")
         return 0
 
-    results = check(cases)
+    results = check(cases, baseline_dir)
     for r in results:
         print(_describe(r))
         for w in r.warnings:
             print(f"  경고: {w}")
+    _print_unpaired(cases, baseline_dir)
     return 0 if all(r.status == "same" for r in results) else 1
+
+
+def _print_unpaired(cases, baseline_dir: Path) -> None:
+    for name in unpaired_baselines(cases, baseline_dir):
+        print(f"{name}: 그림 파일 없음 (기준 이미지만 있음, 결과에 반영하지 않음)")

@@ -187,11 +187,15 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 빠르게 거르기: 선마다 닿는 범위 박스(원래 꼭짓점 바운딩 박스 ± `brush.reach`)를 먼저 구해, 픽셀 중심이 박스 밖인 선은 래스터화하지 않는다. `reach`는 흔들림 최대 비켜남(선 ID 난수의 조절점 값) + 최대 반지름(필압 떨림이 있으면 × `JITTER_WIDTH_GAIN_MAX`) + 0.5 px + 여유다. 박스 밖 덮임은 0이므로 결과는 거르지 않을 때와 같다. 덮은 지우개 획 판정도 박스가 안 만나는 짝은 건너뛴다. 선 5000개(1500×2000)에서 `--at` 3.44초 → 0.12초.
 - 선 ID 형식은 권장만 한다: `{레이어}/{부위}/{종류}/{순번}`. 부위 단위 지우기(D-15)는 ID 접두어를 쓰므로 스킬이 이 형식을 지키는 것이 좋다.
 
-### D-12 기준 이미지 (2026-12-14 변경)
+### D-12 기준 이미지 (2026-12-15 변경)
 - 기준 이미지는 잉크 레이어만 회색조+알파 PNG로 저장한다. 메타데이터 `.json`(도구 버전, 그림 파일 해시, 승인 날짜)을 함께 둔다.
-- `drawsmith regress [폴더]`: 폴더 안의 `*.drawing.json`을 다시 렌더해 같은 이름의 기준 이미지와 비교한다. 폴더를 주지 않으면 도구 저장소의 `tests/baselines/`(고정 선 묶음)를 쓴다.
-- 스킬은 자기 폴더(`baselines/`)를 넘겨 같은 명령으로 회귀 검사를 한다.
-- 갱신: `--update`로 후보 이미지와 차이 이미지를 만들고, 검토자가 승인하면 `--approve`로 바꾼다.
+- 도구는 그림 파일 하나를 기준 이미지 하나와 비교하는 일만 맡는다. 폴더 구조, 이름 규칙, 무엇을 검사할지, 변경이 좋은지는 부르는 쪽이 정한다.
+- `drawsmith regress <그림 폴더> [--baselines <기준 폴더>]`: 그림 폴더 바로 아래의 `<이름>.drawing.json`을 렌더(보이는 레이어)해 기준 폴더의 `<이름>.png`와 비교한다. `--baselines`를 빼면 그림 폴더에서 찾는다. 그림 파일과 기준 이미지를 한 폴더에 두든 따로 두든 된다.
+- 그림 폴더를 주지 않으면 도구 저장소의 고정 선 묶음을 `tests/baselines/`와 비교한다 (래스터라이저 회귀).
+- 기준 이미지가 없는 그림 파일은 "기준 없음"(실패), 그림 파일 짝이 없는 기준 이미지는 알리기만 한다 (결과에 반영하지 않음).
+- 입력 해시는 정규화한 그림 파일 내용(`document.dumps`)으로 구한다. 줄바꿈·키 순서만 다른 파일은 같은 입력이다.
+- 갱신: `--update`로 후보 이미지와 차이 이미지를 만들고, 검토자가 승인하면 `--approve`로 바꾼다. 후보는 도구 저장소의 `out/regress/<기준 폴더 이름>/`(그림 폴더를 주지 않으면 `out/regress/`)에 두고, `--candidates`로 바꿀 수 있다. 부르는 쪽 폴더는 승인할 때만 바뀐다. 후보 폴더와 기준 폴더가 같으면 인자 오류다.
+- 지키는 제약: 픽셀 차이 0이어야 통과, 고정 렌더 환경이 아니면 승인하지 않음.
 - Git LFS는 쓰지 않는다.
 
 ### D-13 테스트 도구
@@ -270,7 +274,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | `drawsmith check <그림 파일> <규칙 파일·폴더> --json` | 규칙 파일 평가 (D-10) |
 | `drawsmith trace <그림 파일> <선 ID> \| --at X Y` | 출처 조회 (D-11) |
 | `drawsmith diff <a.png> <b.png>` | 차이 이미지, 바운딩 박스, 픽셀 수 |
-| `drawsmith regress [폴더] [--update] [--approve]` | 이미지 회귀와 기준 갱신 (D-12) |
+| `drawsmith regress [그림 폴더] [--baselines 기준 폴더] [--candidates 후보 폴더] [--update] [--approve]` | 이미지 회귀와 기준 갱신 (D-12) |
 | `drawsmith import-bvh <파일> --frame N --map <대응 파일>` | 레퍼런스 자세 가져오기 (D-14) |
 | `drawsmith sheet <그림 파일...> -o <png>` | 시트 배치 (Nice) |
 
@@ -336,8 +340,8 @@ graph TD
 | trace.py | `drawsmith/render/` | 선 출처 조회의 픽셀 계산 (D-11, t22). `drawsmith trace` 본체. 덮은 지우개 획(픽셀 겹침), `--at` 선별 잉크 나누기. 닿는 범위 박스로 먼저 거름. `trace_id`, `trace_at` | numpy, drawing.provenance, render.brush, render.compose, render.eraser, render.raster |
 | render_specimen.py | `spikes/` | 렌더 견본 (t23 확인용). 1500×2000 그림 파일(레이어 3개, 종이 질감, 라벨, 시험용 선 181개)을 `drawsmith render`로 3회 그려 픽셀 비교와 단계별 시간 출력. 기록: `docs/spikes/2026-12-14_t23_render_specimen.png` (절반 크기) | numpy, drawing |
 | fixture.py | `drawsmith/render/` | 고정 선 묶음 (M0 결정성·회귀 검사 대상). 무작위 값은 선 ID 난수에서만 나옴 | numpy, core.ids, render.raster |
-| regress.py | `drawsmith/` | 이미지 회귀 검사와 기준 갱신 (D-12). `drawsmith regress [--update] [--approve]` 본체 | numpy, Pillow, env, render.fixture |
-| test_regress.py | `tests/` | 기준 이미지 저장·비교·승인 흐름 검사와 실제 회귀 검사 (t07) | unittest, numpy, Pillow, regress |
+| regress.py | `drawsmith/` | 이미지 회귀 검사와 기준 갱신 (D-12). `drawsmith regress` 본체. 고정 선 묶음 또는 그림 폴더의 `*.drawing.json`을 검사 대상으로, 짝 없는 기준 이미지 알림. `drawing_cases`, `check`, `update`, `approve`, `run` | numpy, Pillow, env, drawing.document, render.compose, render.fixture |
+| test_regress.py | `tests/` | 기준 이미지 저장·비교·승인 흐름 검사와 실제 회귀 검사 (t07). 그림 폴더 검사 (t37): 대상 고르기, 렌더·해시, 같은 폴더·따로 둔 기준 폴더, 짝 없는 기준, 후보 폴더 위치, 인자 오류, 깨진 그림 파일 | unittest, numpy, Pillow, cli, drawing, regress, render.compose |
 | sp3_locality.py | `spikes/` | 국소성 스파이크 (SP-3). 팔꿈치 각도 변경 시 몸 전체 SDF·이분법 보정·부위별 광선 행진의 영역 밖 차이 비교. B안 근거, 기록용 | numpy, Pillow |
 | test_core_math.py | `tests/` | core 수학 검사 (t13). 회전이 로드리게스 공식과 같음, 해부학 축 방향, twist가 뼈 방향 유지, 곡선이 제어점 통과·호 길이 등간격·고리 없음, 잘못된 입력 오류 | unittest, numpy, core.vec, core.quat, core.spline |
 | shape2d.py | `drawsmith/geometry/` | 도형 파일 `drawsmith.shape/1` 검사(오류에 JSON 경로)와 윤곽 폴리곤 (D-01, t32). 구심 Catmull-Rom 축, PCHIP 굵기 보간, 끝 뚜껑, 접힘 경고. `GeometryError`, `parse_shape_file`, `outline`, `widths_at` | numpy, core.spline, core.quant |
@@ -396,3 +400,4 @@ graph TD
 | 2026-12-15 | 개발 | D-10 측정 연산에 `offset`(점과 직선 사이 부호 있는 거리) 추가. 척추 곡선처럼 한쪽으로 휜 정도를 재는 규칙용. File Role Index 연산 13개 |
 | 2026-12-15 | 개발 | t22 반영. D-11에 덮은 지우개 획 판정(픽셀 겹침)과 `--at` 잉크 나누기, Module Map·File Role Index에 `render/trace.py`·`provenance.py`·`test_trace.py`. `compose._passes`를 `stroke_passes`로 공개 |
 | 2026-12-15 | 개발 | t22 보완. D-11에 `--at` 빠르게 거르기(닿는 범위 박스). `render/brush.py`에 `reach`, `JITTER_WIDTH_GAIN_MAX` |
+| 2026-12-15 | 개발 | t37 반영. D-12를 "도구는 그림 파일과 기준 이미지 비교만, 폴더 구조·이름 규칙은 부르는 쪽"으로 바꿈. `--baselines`, `--candidates`, 짝 없는 기준 알림. 명령 표, File Role Index |
