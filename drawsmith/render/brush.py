@@ -39,6 +39,8 @@ WOBBLE_SPACING_PX = (90.0, 0.5, 30.0, 300.0)
 """흔들림 조절점 간격: 로그정규 중앙값, 시그마, 최소, 최대 (px)."""
 ACCENT_EVERY_PX = 220.0
 """힘이 들어가는 곳의 평균 간격 (px). 개수는 포아송 분포로 뽑는다."""
+JITTER_WIDTH_GAIN_MAX = 2.0
+"""필압 떨림이 굵기에 곱하는 값의 상한. 선이 닿는 범위(`reach`) 계산에도 쓴다."""
 
 
 class BrushError(ValueError):
@@ -115,10 +117,33 @@ def expand_stroke(stroke_id: str, points, widths, alphas, brush=None) -> list:
         aa = a_pass
         if b["jitter"] > 0.0:
             n = _pressure_noise(np.random.Generator(np.random.PCG64(int(seeds[0]))), s, length)
-            ww = ww * np.clip(1.0 + b["jitter"] * n, 0.1, 2.0)
+            ww = ww * np.clip(1.0 + b["jitter"] * n, 0.1, JITTER_WIDTH_GAIN_MAX)
             aa = np.clip(aa * (1.0 + 0.5 * b["jitter"] * n), 0.0, 1.0)
         out.append((pp, ww, aa))
     return out
+
+
+def reach(stroke_id: str, points, widths, brush=None) -> float:
+    """선이 원래 꼭짓점들의 바운딩 박스 밖으로 닿을 수 있는 최대 거리 (px). 덮임이 0보다 큰 픽셀은 모두 이 안이다.
+
+    브러시 패스를 그리지 않고 구한다: 흔들림 최대 비켜남(선 ID 난수의 조절점 값으로 정확히) + 최대 반지름
+    (필압 떨림이 있으면 굵기 × JITTER_WIDTH_GAIN_MAX) + 래스터라이저 안티에일리어싱 0.5 px + 양자화 여유.
+    다시 샘플한 꼭짓점은 원래 꺾은선 위에 있으므로 원래 바운딩 박스 안이다.
+    """
+    b = check_brush(brush)
+    p = np.asarray(points, dtype=np.float64)
+    w = float(np.max(np.asarray(widths, dtype=np.float64)))
+    gain = JITTER_WIDTH_GAIN_MAX if b["jitter"] > 0.0 else 1.0
+    shift = 0.0
+    if b["wobble"] > 0.0 and len(p) > 1:
+        length = float(np.hypot(*(p[1:] - p[:-1]).T).sum())
+        if length > 0.0:
+            for k in range(b["passes"]):
+                seeds = stroke_rng(stroke_id, k).integers(0, 2 ** 63, size=2)
+                g = np.random.Generator(np.random.PCG64(int(seeds[1])))
+                _, vals = _wobble_knots(g, length)
+                shift = max(shift, b["wobble"] * float(np.abs(vals).max()))
+    return shift + 0.5 * w * gain + 0.5 + 0.01
 
 
 def pressure_profile(stroke_id: str, s, pass_index: int = 0) -> np.ndarray:
@@ -148,16 +173,29 @@ def _pressure_noise(g: np.random.Generator, s: np.ndarray, length: float) -> np.
 
 
 def _wobble(g: np.random.Generator, s: np.ndarray, length: float) -> np.ndarray:
-    return _knot_noise(g, s, length, lambda r: _lognormal_spacing(r, *WOBBLE_SPACING_PX), 0.5)
+    return _interpolate(s, *_wobble_knots(g, length))
+
+
+def _wobble_knots(g, length):
+    return _knots(g, length, lambda r: _lognormal_spacing(r, *WOBBLE_SPACING_PX), 0.5)
 
 
 def _knot_noise(g, s, length, spacing, sigma):
     """간격이 제각각인 조절점에 정규 난수를 두고 코사인 보간한 값."""
+    return _interpolate(s, *_knots(g, length, spacing, sigma))
+
+
+def _knots(g, length, spacing, sigma):
+    """조절점 위치와 값. 난수는 간격들, 값들 순서로 뽑는다."""
     knots = [0.0]
     while knots[-1] <= length:
         knots.append(knots[-1] + float(spacing(g)))
     knots = np.array(knots)
-    vals = g.normal(0.0, sigma, len(knots))
+    return knots, g.normal(0.0, sigma, len(knots))
+
+
+def _interpolate(s, knots, vals):
+    """코사인 보간. 결과는 이웃 조절점 값 사이에 있다."""
     i = np.clip(np.searchsorted(knots, s, side="right") - 1, 0, len(knots) - 2)
     f = (s - knots[i]) / (knots[i + 1] - knots[i])
     f = 0.5 - 0.5 * np.cos(np.pi * f)

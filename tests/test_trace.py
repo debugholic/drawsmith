@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 from drawsmith import cli
 from drawsmith.drawing import document, edit
 from drawsmith.drawing.document import DrawingError
@@ -109,6 +111,47 @@ class TraceAtTest(unittest.TestCase):
         for x, y in [(-0.5, 10), (200, 10), (10, 120), (float("nan"), 0)]:
             with self.assertRaises(DrawingError):
                 trace.trace_at(sample_doc(), x, y)
+
+
+class PrefilterTest(unittest.TestCase):
+    """닿는 범위로 먼저 걸러도 결과가 같아야 한다."""
+
+    def test_coverage_stays_inside_reach_box(self):
+        rng = np.random.default_rng(7)
+        for i in range(60):
+            n = int(rng.integers(2, 12))
+            pts = rng.uniform(40, 360, size=(n, 2)).round(2)
+            widths = rng.uniform(0.5, 9.0, size=n).round(2)
+            brush = {"taper": [float(rng.uniform(0, 0.5)), float(rng.uniform(0, 0.5))],
+                     "jitter": float(rng.choice([0.0, 0.5, 1.0])), "passes": int(rng.integers(1, 9)),
+                     "wobble": float(rng.choice([0.0, 3.0, 20.0]))}
+            s = stroke(f"line/r/{i}", points=pts.tolist(), width=widths.tolist(), brush=brush)
+            x0, y0, x1, y1 = trace._stroke_box(s)
+            cov, (oy, ox) = trace._stroke_tile(s, 400, 400)
+            if cov is None:
+                continue
+            ys, xs = np.nonzero(cov > 0.0)
+            self.assertTrue(np.all(xs + ox + 0.5 >= x0) and np.all(xs + ox + 0.5 <= x1), brush)
+            self.assertTrue(np.all(ys + oy + 0.5 >= y0) and np.all(ys + oy + 0.5 <= y1), brush)
+
+    def test_many_strokes_same_as_unfiltered(self):
+        # 같은지는 선 수와 상관없다. 속도는 changelog의 벤치 숫자로 본다 (검사 시간을 줄이려고 800개).
+        rng = np.random.default_rng(11)
+        doc = document.new_drawing(400, 300, layers=[("structure", True), ("line", True)])
+        strokes = []
+        for i in range(800):
+            c = rng.uniform(0, [400, 300])
+            d = rng.uniform(-12, 12, size=2)
+            strokes.append(stroke(f"line/hatch/{i}", "line" if i % 3 else "structure",
+                                  points=[(c - d).round(2).tolist(), (c + d).round(2).tolist()], width=1.5,
+                                  brush={"jitter": 0.4, "passes": 2}))
+        edit.add_strokes(doc, strokes)
+        edit.add_erasers(doc, [rub("erase/fix/0", points=((150, 100), (250, 200)), width=30.0, strength=0.6)])
+        ink = compose.render_ink(doc)
+        for x, y in [(200.3, 150.7), (10.0, 10.0), (399.5, 299.5), (160.0, 110.0)]:
+            fast = trace.trace_at(doc, x, y)
+            self.assertEqual(fast, trace.trace_at(doc, x, y, _prefilter=False))
+            self.assertAlmostEqual(sum(r["ink"] for r in fast["strokes"]), ink[int(y), int(x)], places=12)
 
 
 class TraceCliTest(unittest.TestCase):

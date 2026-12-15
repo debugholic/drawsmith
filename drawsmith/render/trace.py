@@ -9,6 +9,9 @@
   보일 레이어는 렌더 기본과 같다 (그림 파일의 `visible`).
 
 선 덮임은 브러시 패스(`compose.stroke_passes`)를 모두 그은 결과 `1 − Π(1 − 패스 덮임)`이다.
+
+빠르게 거르기: 선과 지우개 획마다 닿는 범위 박스(원래 꼭짓점 바운딩 박스 ± `brush.reach`)를 먼저 구하고,
+픽셀 중심이나 상대 박스가 그 밖이면 래스터화하지 않는다. 박스 밖 픽셀의 덮임은 0이므로 결과는 거르지 않을 때와 같다.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import numpy as np
 from drawsmith.drawing import provenance
 from drawsmith.drawing.document import DrawingError
 from drawsmith.render import eraser
+from drawsmith.render.brush import reach
 from drawsmith.render.compose import check_brushes, stroke_passes, visible_layers
 from drawsmith.render.raster import stroke_coverage
 
@@ -30,19 +34,25 @@ def trace_id(doc, item_id: str) -> dict:
     out = provenance.record(doc, kind, item)
     w, h = doc["canvas"]["width"], doc["canvas"]["height"]
     if kind == "stroke":
-        cov = _stroke_tile(item, w, h)
+        box = _stroke_box(item)
+        cov = None
         hits = []
         for e in sorted(doc["erasers"], key=lambda e: e["order"]):
-            if item["layer"] in e["layers"] and e["order"] > item["order"]:
+            if item["layer"] in e["layers"] and e["order"] > item["order"] and _meet(box, _eraser_box(e)):
+                if cov is None:
+                    cov = _stroke_tile(item, w, h)
                 n = _overlap(cov, eraser.coverage(e, w, h))
                 if n:
                     hits.append({**provenance.record(doc, "eraser", e), "pixels": n})
         out["erasers"] = hits
     else:
-        k = eraser.coverage(item, w, h)
+        box = _eraser_box(item)
+        k = None
         hits = []
         for s in sorted(doc["strokes"], key=lambda s: s["order"]):
-            if s["layer"] in item["layers"] and s["order"] < item["order"]:
+            if s["layer"] in item["layers"] and s["order"] < item["order"] and _meet(box, _stroke_box(s)):
+                if k is None:
+                    k = eraser.coverage(item, w, h)
                 n = _overlap(_stroke_tile(s, w, h), k)
                 if n:
                     hits.append({**provenance.record(doc, "stroke", s), "pixels": n})
@@ -50,8 +60,11 @@ def trace_id(doc, item_id: str) -> dict:
     return out
 
 
-def trace_at(doc, x: float, y: float) -> dict:
-    """픽셀 (floor(x), floor(y))에 덮임을 남긴 선 목록. 남긴 잉크(`ink`)가 큰 순, 같으면 `order` 순."""
+def trace_at(doc, x: float, y: float, *, _prefilter: bool = True) -> dict:
+    """픽셀 (floor(x), floor(y))에 덮임을 남긴 선 목록. 남긴 잉크(`ink`)가 큰 순, 같으면 `order` 순.
+
+    `_prefilter=False`는 검사용이다: 모든 선을 래스터화해 거른 결과와 같은지 본다.
+    """
     check_brushes(doc)
     w, h = doc["canvas"]["width"], doc["canvas"]["height"]
     if not (math.isfinite(x) and math.isfinite(y)):
@@ -59,6 +72,7 @@ def trace_at(doc, x: float, y: float) -> dict:
     ix, iy = math.floor(x), math.floor(y)
     if not (0 <= ix < w and 0 <= iy < h):
         raise DrawingError(f"캔버스 밖 픽셀입니다: ({ix}, {iy}), 캔버스 {w}×{h}", "--at")
+    centre = (ix + 0.5, iy + 0.5, ix + 0.5, iy + 0.5)
 
     shown = visible_layers(doc)
     found = []
@@ -69,6 +83,8 @@ def trace_at(doc, x: float, y: float) -> dict:
         t = 1.0
         layer_hits = []
         for _, is_eraser, item in sorted(items, key=lambda x: x[0]):
+            if _prefilter and not _meet(centre, _eraser_box(item) if is_eraser else _stroke_box(item)):
+                continue
             if is_eraser:
                 k = _pixel(eraser.coverage(item, w, h), ix, iy)
                 if k > 0.0:
@@ -90,6 +106,27 @@ def trace_at(doc, x: float, y: float) -> dict:
         before *= t
     found.sort(key=lambda r: (-r["ink"], r["order"]))
     return {"pixel": [ix, iy], "ink": 1.0 - before, "layers": shown, "strokes": found}
+
+
+def _stroke_box(s):
+    """선이 덮임을 남길 수 있는 박스 (x0, y0, x1, y1): 원래 꼭짓점 바운딩 박스 ± `brush.reach`."""
+    p = np.asarray(s["points"], dtype=np.float64)
+    widths = np.broadcast_to(np.asarray(s["width"], dtype=np.float64), (len(p),))
+    return _grow(p, reach(s["id"], p, widths, s.get("brush")))
+
+
+def _eraser_box(e):
+    """지우개 획이 덮임을 남길 수 있는 박스. 브러시가 없으므로 반지름 + 안티에일리어싱 0.5 px + 여유."""
+    return _grow(np.asarray(e["points"], dtype=np.float64), 0.5 * float(e["width"]) + 0.5 + 0.01)
+
+
+def _grow(p, r: float):
+    return (float(p[:, 0].min()) - r, float(p[:, 1].min()) - r, float(p[:, 0].max()) + r, float(p[:, 1].max()) + r)
+
+
+def _meet(a, b) -> bool:
+    """두 박스가 겹치거나 맞닿는가."""
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
 
 
 def _stroke_tile(s, w: int, h: int):
