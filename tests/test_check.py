@@ -48,6 +48,15 @@ class Measure2dTest(unittest.TestCase):
         self.assertAlmostEqual(measure2d.direction_deg([0, 0], [-10, 0]), 180)
         self.assertAlmostEqual(measure2d.interior_deg([10, 0], [0, 0], [0, 10]), 90)
 
+    def test_offset(self):
+        up = ([0, 0], [0, -10])                      # 화면 위로 향한 직선
+        self.assertAlmostEqual(measure2d.offset([10, 0], *up), 10)      # 오른쪽 +
+        self.assertAlmostEqual(measure2d.offset([-4, -7], *up), -4)
+        self.assertAlmostEqual(measure2d.offset([3, 4], [0, 0], [10, 0]), 4)   # 오른쪽 직선이면 아래 +
+        self.assertAlmostEqual(measure2d.offset([5, 5], [0, 0], [10, 10]), 0)
+        with self.assertRaises(ValueError):
+            measure2d.offset([1, 1], [2, 2], [2, 2])
+
     def test_overlap(self):
         sq = [[0, 0], [10, 0], [10, 10], [0, 10]]
         moved = lambda d: [[x + d, y] for x, y in sq]
@@ -69,6 +78,9 @@ class ExprTest(unittest.TestCase):
         self.assertEqual(m({"op": "dy", "from": "lm:a", "to": "lm:b"})[0], 40.0)
         self.assertEqual(m({"op": "angle", "from": "lm:a", "to": "lm:c.left"})[0], 0.0)
         self.assertEqual(m({"op": "angle", "a": "lm:c.left", "at": "lm:a", "b": "lm:c.right"})[0], 90.0)
+        self.assertEqual(m({"op": "offset", "point": "lm:c.left", "from": "lm:a", "to": "lm:c.right"})[0], -10.0)
+        self.assertEqual(m({"op": "offset", "point": "lm:b", "from": "lm:a", "to": "lm:c.left"}),
+                         (40.0, {"landmarks": ["a", "b", "c.left"], "strokes": []}))
         self.assertEqual(m({"op": "ratio", "a": {"op": "distance", "from": "lm:a", "to": "lm:b"}, "b": 20})[0], 2.5)
 
     def test_centroid_hull_contains_overlap_bbox_count(self):
@@ -105,6 +117,8 @@ class ExprTest(unittest.TestCase):
             ({"op": "hull", "of": "strokes:zz"}, "of"),
             ({"op": "point", "landmark": "a", "stroke": "line/arm/0"}, ""),
             ({"op": "distance", "from": "lm:a", "to": "lm:b", "extra": 1}, "extra"),
+            ({"op": "offset", "point": "lm:b", "from": "lm:a"}, "to"),
+            ({"op": "offset", "point": "lm:b", "from": "lm:a", "to": [0, 0]}, ""),
         ]
         for expr, where in cases:
             with self.subTest(expr=expr), self.assertRaises(MeasureError) as cm:

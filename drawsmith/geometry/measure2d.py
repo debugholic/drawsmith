@@ -15,6 +15,18 @@ def distance(a, b) -> float:
     return float(np.hypot(*(np.asarray(b, dtype=np.float64) - np.asarray(a, dtype=np.float64))))
 
 
+def offset(p, a, b) -> float:
+    """점 p가 a → b 직선에서 벗어난 수직 거리(부호 있음). a → b 방향을 화면에서 시계 방향으로 90° 돌린 쪽이 +다
+    (위로 향한 직선이면 화면 오른쪽이 +). a와 b가 같으면 ValueError."""
+    a = np.asarray(a, dtype=np.float64)
+    d = np.asarray(b, dtype=np.float64) - a
+    n = float(np.hypot(*d))
+    if n == 0:
+        raise ValueError("두 점이 같아 직선이 없습니다.")
+    v = np.asarray(p, dtype=np.float64) - a
+    return float((v[1] * d[0] - v[0] * d[1]) / n)
+
+
 def direction_deg(a, b) -> float:
     """a → b 방향각(도). 0 = 화면 오른쪽, 90 = 화면 위. 범위 (-180, 180]. 두 점이 같으면 ValueError."""
     d = np.asarray(b, dtype=np.float64) - np.asarray(a, dtype=np.float64)

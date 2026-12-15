@@ -17,6 +17,8 @@
 - `distance`, `dx`, `dy`: `from`, `to` → 숫자. dx = to.x − from.x, dy = to.y − from.y
 - `angle`: `from`, `to` → 방향각(도, 0 = 화면 오른쪽, 90 = 화면 위, (−180, 180]).
   `a`, `at`, `b` → at에서 잰 사이각(도, 0~180)
+- `offset`: `point`, `from`, `to` → point가 from → to 직선에서 벗어난 수직 거리(부호 있음).
+  from → to 방향을 화면에서 시계 방향으로 90° 돌린 쪽이 + (위로 향한 직선이면 화면 오른쪽이 +)
 - `ratio`: `a`, `b` → a / b
 - `centroid`: `items`([{`at`: 점, `weight`: 숫자}, ...]) 또는 `of`(점 묶음, 같은 가중치) → 점
 - `hull`: `of`(점 묶음) → 다각형
@@ -45,6 +47,7 @@ _OPS = {
     "distance": (("from", "to"), ()),
     "dx": (("from", "to"), ()),
     "dy": (("from", "to"), ()),
+    "offset": (("point", "from", "to"), ()),
     "angle": ((), ("from", "to", "a", "at", "b")),
     "ratio": (("a", "b"), ()),
     "centroid": ((), ("items", "of")),
@@ -165,6 +168,13 @@ class _Context:
     def _op_dy(self, e, w):
         a, b = self.point(e["from"], _join(w, "from")), self.point(e["to"], _join(w, "to"))
         return Value("number", float(b[1] - a[1]))
+
+    def _op_offset(self, e, w):
+        p, a, b = (self.point(e[k], _join(w, k)) for k in ("point", "from", "to"))
+        try:
+            return Value("number", measure2d.offset(p, a, b))
+        except ValueError as exc:
+            raise MeasureError(str(exc), w) from None
 
     def _op_angle(self, e, w):
         direction = "from" in e or "to" in e
