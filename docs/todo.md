@@ -48,7 +48,7 @@
 | t34 | 지우개. 선 단위 지우기(`--stroke`, `--prefix`), 지우개 획(`render/eraser.py`), 지운 자국 옵션, `drawsmith erase` | 완료 | Must | 개발 | t21, t36 | AC "지우개 획" | 2026-12-15 | 2026-12-15 | D-15. 레이어 안에서 선과 지우개 획을 `order` 순서로 처리해 먼저 그은 선만 지움. `--stroke`(ID 여러 개)·`--prefix`는 선과 지우개 획을 함께 뺌. 명령 묶음 `erase.ids`·`erase.prefix`·`erase.add`. 지운 자국은 `mark: true`, 종이만 밝힘(`MARK_LIFT` 0.3, 임시 값). 지우개 획 ID와 `source`는 그림 파일에 남고 조회는 t22. `tests/test_eraser.py` 14개, 전체 173개 통과 |
 | t22 | 선 출처. 부르는 쪽 `source` 저장, 레이어·순서·덮은 지우개 획, `drawsmith trace <그림 파일> <ID> \| --at X Y` | 대기 | Must | 개발 | t34 | AC "출처 조회" | | | D-11 |
 | t23 | `drawsmith render <그림 파일>`. 레이어 합성, 종이, 라벨(번들 폰트), 소요 시간 리포트 | 완료 | Must | 개발 | t21, t36 | AC "결정성" | 2026-12-14 | 2026-12-14 | D-04, D-07. 단계 캐시는 없앰 (D-04 변경). `render/paper.py`, `render/compose.py`. 레이어별로 긋고 투과율로 합침. 브러시 키 오류는 키 경로와 종료 코드 1, PNG 안 씀. 종이·잉크·라벨 값은 크로키 시제품과 같음. 지우개 획은 t34 전까지 경고만. `--json` 리포트에 단계별 시간(load, check, ink, labels, paper, compose, save, total)과 픽셀 해시. 견본 1500×2000, 선 180개(패스 360) 0.58초, 3회 같은 픽셀. PNG 압축 1단계로 저장 0.77초 → 0.13초 (크기 7% 증가). `tests/test_render.py` 17개, 전체 100개 통과 |
-| t24 | 측정과 규칙 파일 평가. 측정식(`drawsmith measure`), `drawsmith.rule/1` 평가(`drawsmith check`), 리포트 JSON·시트 라벨 | 대기 | Must | 개발 (검토 설계) | t32, t36 | AC "규칙 검사 실행" | | | D-10. 규칙 내용은 넣지 않음. 테스트용 규칙은 `tests/` 고정 데이터 |
+| t24 | 측정과 규칙 파일 평가. 측정식(`drawsmith measure`), `drawsmith.rule/1` 평가(`drawsmith check`), 리포트 JSON·시트 라벨 | 완료 | Must | 개발 (검토 설계) | t32, t36 | AC "규칙 검사 실행" | 2026-12-15 | 2026-12-15 | D-10. 규칙 내용은 넣지 않음. `geometry/measure2d.py`, `check/expr.py`, `rules.py`, `report.py`. 연산 12개, 판정 `pass`·`fail`·`n/a`·`error`, 위반·측정 실패는 종료 코드 4. 그림 파일에 선택 키 `view` 추가(D-04), `check --view`로 덮어씀. 테스트 규칙은 `tests/test_check.py` 안에 둠. 규칙 파일 형식 확정이라 t39 진행 가능. `tests/test_check.py` 20개, 전체 193개 통과 |
 | t37 | `drawsmith regress [폴더]`. 폴더 안 그림 파일을 다시 렌더해 기준 이미지와 비교 | 대기 | Must | 개발 | t23 | 이미지 회귀 | | | D-12. 폴더를 안 주면 `tests/baselines/` 고정 선 묶음 |
 | t26 | 도구 M1 테스트. 그림 파일 2회 렌더 결정성, 선 빼기·넣기 국소성, 곡선 변경, 투영 좌우, 지우개, 출처, "저장소에 체형·자세·규칙 값 없음" 검사 | 대기 | Must | 테스트 | t16, t22, t23, t24, t34, t37 | 도구 AC 10개 | | | M0 검수 조건 1 해결 (그림 파일 기준) |
 
@@ -115,3 +115,4 @@ M1에서 하지 않는 것: BVH 가져오기, 성인 여성 체형, 지면·무�
 | 2026-12-15 | t20 윤곽, t40 선 그리기 진행중. 자세 4장에 적용한 규칙을 메모에 기록 |
 | 2026-12-15 | t20 엉덩이 이음 정리: 몸통·다리 선 잇기 반영, 볼기 볼륨을 윤곽에서 만드는 시도 두 가지는 되돌리고 체형 파일 설계로 넘김 |
 | 2026-12-15 | t34 지우개 완료 |
+| 2026-12-15 | t24 측정과 규칙 파일 평가 완료. 그림 파일 `view` 키 추가, 규칙 파일 형식 확정 |

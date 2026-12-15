@@ -1,7 +1,8 @@
 """명령 진입점 (ARCHITECTURE.md 명령 표).
 
 실행: python3 -m drawsmith <명령> ...
-아직 구현되지 않은 명령은 그 사실을 알리고 종료 코드 3으로 끝난다. (2는 인자 오류)
+종료 코드: 0 성공, 1 파일·형식 오류, 2 인자 오류, 3 아직 구현되지 않은 명령,
+4 `check`에서 규칙 하나 이상이 위반(fail)이거나 측정 실패(error).
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import sys
 
 NOT_IMPLEMENTED = 3
 FAILED = 1
+RULE_FAILED = 4
 SKELETON_SCALE = 240.0
 """`skeleton` 기본 1H당 픽셀. 7.5H 인물이 1800 px로 1500×2000 그림에 들어간다."""
 SKELETON_ORIGIN = (750.0, 1000.0)
@@ -27,6 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--paper", action="store_true", help="종이 질감 켜기")
     s.add_argument("--layer", action="append", default=[], metavar="ID",
                    help="레이어 (여러 번, 아래부터 위 순서). 'ID:hidden'이면 숨김")
+    s.add_argument("--view", metavar="시점", help="그린 시점 이름 (check의 applies.views와 맞춤)")
     s.add_argument("--force", action="store_true", help="이미 있는 파일 덮어쓰기")
     s.add_argument("--json", action="store_true")
 
@@ -95,14 +98,15 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--path", metavar="획파일", help="지우개 획 파일(객체 또는 목록)의 획 넣기. '-'면 표준 입력")
     s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("measure", help="측정")
+    s = sub.add_parser("measure", help="측정식 평가")
     s.add_argument("file", metavar="그림파일")
-    s.add_argument("expr", metavar="측정식")
+    s.add_argument("expr", metavar="측정식", help="'{'로 시작하면 JSON, '-'면 표준 입력, 나머지는 파일 경로")
     s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("check", help="규칙 파일 평가")
+    s = sub.add_parser("check", help="규칙 파일 평가. 위반·측정 실패가 있으면 종료 코드 4")
     s.add_argument("file", metavar="그림파일")
     s.add_argument("rules", metavar="규칙파일·폴더")
+    s.add_argument("--view", metavar="시점", help="그림 파일 view 대신 쓸 시점")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("trace", help="선 출처 조회")
@@ -334,6 +338,63 @@ def _run_geometry(args) -> int:
     return 0
 
 
+def _run_check(args) -> int:
+    """measure·check. 그림 파일·측정식·규칙 파일 오류면 1. check는 위반·측정 실패가 있으면 4."""
+    from drawsmith.check import report
+    from drawsmith.check.expr import MeasureError, evaluate
+    from drawsmith.check.rules import RuleError, check, load_rules
+    from drawsmith.drawing import document
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.geometry.camera import VIEWS
+
+    try:
+        doc = document.load(args.file)
+        if args.command == "measure":
+            text = args.expr.lstrip()
+            expr = json.loads(text) if text.startswith("{") else _read_json(args.expr, MeasureError, "측정식 파일")
+            value, evidence = evaluate(doc, expr)
+        else:
+            if args.view is not None and args.view not in VIEWS:
+                raise RuleError(f"모르는 시점입니다: {args.view!r}. 가능한 값: {', '.join(VIEWS)}", "--view")
+            rules = load_rules(args.rules)
+            results, warnings = check(doc, rules, view=args.view)
+    except json.JSONDecodeError as exc:
+        return _fail(args, f"JSON이 아닙니다: {exc.msg} (줄 {exc.lineno}, 칸 {exc.colno})", "expr")
+    except (DrawingError, MeasureError, RuleError) as exc:
+        return _fail(args, exc.message, exc.where)
+
+    if args.command == "measure":
+        if args.json:
+            print(json.dumps({"ok": True, "command": "measure", "kind": value.kind, "value": value.to_json(),
+                              "evidence": evidence.to_json()}, ensure_ascii=False))
+        else:
+            print(f"measure: {value.kind} {json.dumps(value.to_json(), ensure_ascii=False)}")
+        return 0
+
+    counts = report.summary(results)
+    view = args.view if args.view is not None else doc.get("view")
+    if args.json:
+        print(json.dumps({"ok": True, "command": "check", "view": view, "summary": counts,
+                          "results": [r.to_json() for r in results], "warnings": warnings}, ensure_ascii=False))
+    else:
+        for msg in warnings:
+            print(f"drawsmith check: 경고: {msg}", file=sys.stderr)
+        print(f"check: 규칙 {len(results)}개, " + ", ".join(
+            f"{report.STATUS_LABEL[k]} {v}" for k, v in counts.items()) + f" (시점 {view or '없음'})")
+        for r in results:
+            print(f"  {report.label(r)}")
+    return RULE_FAILED if counts["fail"] or counts["error"] else 0
+
+
+def _fail(args, message: str, where: str) -> int:
+    if args.json:
+        print(json.dumps({"ok": False, "command": args.command, "error": message, "where": where},
+                         ensure_ascii=False))
+    else:
+        print(f"drawsmith {args.command}: {where + ': ' if where else ''}{message}", file=sys.stderr)
+    return FAILED
+
+
 def _new(args, document, edit):
     from pathlib import Path
     from drawsmith.drawing.document import DrawingError
@@ -347,10 +408,12 @@ def _new(args, document, edit):
             raise DrawingError(f"레이어는 'ID' 또는 'ID:hidden'이어야 합니다: {spec!r}", "--layer")
         layers.append((lid, flag != "hidden"))
     try:
-        doc = document.new_drawing(args.size[0], args.size[1], paper=args.paper, layers=layers)
+        doc = document.new_drawing(args.size[0], args.size[1], paper=args.paper, layers=layers, view=args.view)
     except DrawingError as exc:
         if exc.where.startswith("canvas."):
             raise DrawingError(exc.message, "--size") from None
+        if exc.where == "view":
+            raise DrawingError(exc.message, "--view") from None
         raise
     document.save(doc, args.file)
     return edit.EditResult([lid for lid, _ in layers], None)
@@ -377,6 +440,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_skeleton(args)
     if args.command in ("shape", "clip"):
         return _run_geometry(args)
+    if args.command in ("measure", "check"):
+        return _run_check(args)
     if args.command == "regress":
         from drawsmith import regress
         return regress.run(update_flag=args.update, approve_flag=args.approve)

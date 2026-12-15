@@ -94,6 +94,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 {
   "format": "drawsmith.drawing/1",
   "canvas": { "width": 1500, "height": 2000, "paper": { "texture": true, "seed": "paper" } },
+  "view": "side_left",
   "layers": [ { "id": "gesture", "visible": false }, { "id": "structure", "visible": false },
               { "id": "contour", "visible": true }, { "id": "line", "visible": true } ],
   "landmarks": { "heel.left": [612.5, 1890.0] },
@@ -109,6 +110,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 그리는 순서는 `order` 오름차순이다. `order`는 도구가 넣을 때 매기는 0 이상 정수이고 `strokes`와 `erasers`를 통틀어 하나다. 두 목록이 따로 있어 파일 순서만으로는 둘 사이 순서가 정해지지 않기 때문이다 (t36에서 변경). 지우개 획은 자기보다 `order`가 작은 같은 레이어 선에만 작용한다.
 - 선·지우개 획 ID는 그림 파일 안에서 하나여야 한다. 겹치면 명령이 오류를 낸다. ID 형식은 권장만 한다 (D-11).
 - 선의 `width`, `alpha`는 숫자 하나 또는 점마다 값을 적은 목록이다. `alpha`를 빼면 1.0이다. `source`는 부르는 쪽이 넣는 자유 객체다. `brush` 키는 D-05에 정한다. 그림 파일 층(drawing)은 render에 의존하지 않으므로 `brush`가 객체인지만 보고, 키 검사는 렌더할 때 `render/brush.py`가 한다.
+- `view`는 선택 키로, 그린 시점 이름이다 (t24 추가). 그림 파일 층은 이름 형식(영문 소문자, 숫자, `_`)만 보고, 실제 시점 이름(`geometry/camera.py` VIEWS)인지는 `check`가 본다. `new --view`로 넣는다.
 - 모르는 키는 오류다. 저장은 키 순서를 고정해 같은 내용이면 같은 바이트이고, 임시 파일에 쓴 뒤 바꿔치기한다.
 - 숨긴 레이어는 렌더에서 빠지지만 측정과 검사에는 쓸 수 있다.
 - 렌더 (`render/compose.py`, t23): 보일 레이어는 기본이 `visible`이고 `--layers`를 주면 그것만 보인다(순서는 그림 파일 순서). 레이어마다 선을 `order` 오름차순으로 긋고, 레이어끼리는 `layers` 순서대로 투과율을 곱한다. 브러시 키는 렌더 전에 숨긴 레이어까지 모두 검사하고, 틀리면 PNG를 쓰지 않고 키 경로(`strokes[i].brush.키`)와 함께 종료 코드 1로 끝난다. 지우개 획은 레이어 안에서 선과 함께 `order` 순서로 처리한다 (D-15, t34).
@@ -166,6 +168,14 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 }
 ```
 - `drawsmith check <그림 파일> <규칙 파일·폴더>`는 규칙마다 측정값, 기대 범위, 통과 여부, 근거 기준점·선 ID를 리포트(JSON, 시트 라벨)로 낸다. `applies`가 그림 파일의 시점 정보와 맞지 않으면 "해당 없음"으로 적는다.
+- 측정식 문법 (t24 확정, 전체는 `check/expr.py` docstring):
+  - 점 참조: `lm:<이름>`, `stroke:<ID>:start|end`, `[x, y]`, 점을 내는 식. 점 묶음: `stroke:<ID>`, `strokes:<접두어>`, `layer:<ID>`, `landmarks:<접두어>`, 점 참조 목록, `hull` 식. 다각형: `hull` 식, `stroke:<ID>`, 점 3개 이상 목록.
+  - 각도: `angle`의 `from`·`to`는 방향각(0 = 화면 오른쪽, 90 = 화면 위, (−180, 180]), `a`·`at`·`b`는 at에서 잰 사이각(0~180).
+  - 값은 그림 파일 데이터에서만 읽고 숨긴 레이어 선도 읽는다. 숫자와 좌표는 소수 6자리로 반올림하고 판정도 반올림한 값으로 한다.
+  - `measure`의 측정식 인자: `{`로 시작하면 JSON, `-`면 표준 입력, 나머지는 파일 경로.
+- 규칙 파일: 필수 키는 `format`, `id`, `measure`, `expect`. `expect`는 숫자면 `min`·`max` 중 하나 이상(경계 포함), 참/거짓이면 `is`. `applies`를 빼면 모든 시점. 폴더는 하위 폴더까지 `*.json`을 상대 경로 순으로 읽고 ID가 겹치면 오류다. 함께 읽지 않은 `cross_check` ID는 경고만 낸다.
+- 판정: `pass` 통과, `fail` 위반, `n/a` 해당 없음, `error` 측정 실패(없는 기준점, 0으로 나눔, 시점 정보 없음, 모르는 시점). 시점은 `check --view`, 없으면 그림 파일 `view`다.
+- 종료 코드: 모두 통과·해당 없음이면 0, 위반이나 측정 실패가 하나라도 있으면 4, 그림 파일·측정식·규칙 파일 형식 오류면 1 (오류 위치는 `<규칙 파일>:<JSON 경로>`).
 - 그리는 방식에 관한 규칙(예: 가까운 팔다리가 몸통 선을 가림)도 측정으로 검사할 수 있게 쓴다. 측정으로 못 쓰는 규칙은 스킬이 도구 개선 요청(새 측정 연산)을 남긴다.
 
 ### D-11 선 출처 (2026-12-14 변경)
@@ -299,7 +309,7 @@ graph TD
 | sdf_raymarch_bench.py | `spikes/` | SDF 광선 행진 속도 측정 (이전 D-01 A안 근거, B안 채택 후 기록용) | numpy, Pillow |
 | requirements.lock | `/` | 고정 렌더 환경 버전 (D-06) | — |
 | env.py | `drawsmith/` | 실행 환경이 requirements.lock과 같은지 검사 (`python3 -m drawsmith.env`) | numpy, Pillow (없어도 동작) |
-| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). 명령 표의 v2.0.0 명령 17개 인자를 정의. `new`, `stroke add/remove`, `landmark set`, `apply`, `render`, `regress` 실행, 나머지는 미구현(종료 코드 3) | argparse, drawing, io.batch, render.compose, regress |
+| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). 명령 표의 v2.0.0 명령 17개 인자를 정의. `new`, `stroke add/remove`, `landmark set`, `apply`, `erase`, `render`, `skeleton`, `shape`, `clip`, `measure`, `check`, `regress` 실행, 나머지는 미구현(종료 코드 3). `check` 위반·측정 실패는 종료 코드 4 | argparse, drawing, io.batch, render.compose, check, regress |
 | __main__.py | `drawsmith/` | `python3 -m drawsmith` 실행용 | cli |
 | `__init__.py` | `drawsmith/{core,skeleton,geometry,drawing,render,check,io}/` | 층별 패키지. 책임과 의존 가능 층을 docstring에 적음 | — |
 | provenance.py | `drawsmith/drawing/` | 선 출처 기록과 조회 자리 (D-11, 미구현, t22) | — |
@@ -330,6 +340,11 @@ graph TD
 | clip.py | `drawsmith/geometry/` | 폴리곤 파일 읽기, 짝홀 포함 검사, 폴리라인·선 클리핑(조각 ID, 점별 값 보간, 호 길이 구간), 폴리곤 합집합 (D-08, t32). `read_polygons`, `contains`, `clip_polyline`, `clip_stroke`, `union` | numpy, core.quant, geometry.shape2d |
 | test_shape_clip.py | `tests/` | 도형·클리핑·합집합 검사 (t32). 직선 윤곽 넓이, 축 진행 방향 좌우, 뚜껑, 굵기 보간 넘침 없음, 곡선 축, 접힘 경고, 결정성·양자화, 입력 오류 위치, 안·밖 조각, 여러 폴리곤, 조각의 키·보간·구간, 그림 파일에 넣기, 합집합 넓이·구멍·떨어진 폴리곤, CLI `shape`→`clip`과 오류 종료 코드 | unittest, numpy, cli, drawing, geometry |
 | test_camera.py | `tests/` | 카메라 투영 검사 (t17). 정면에서 인물 왼쪽이 화면 오른쪽, 향한 쪽이 가까움, 시점별 단축 비율, 축 직교·오른손 좌표, SP-6 카메라와 같음, 잘못된 입력 오류 | unittest, numpy, geometry.camera |
+| measure2d.py | `drawsmith/geometry/` | 2D 측정 연산 (D-10, t24). 거리, 방향각·사이각, 호 길이 위치, 가중 중심, 볼록 껍질, 넓이, 포함, 겹친 넓이(합집합으로 계산), 바운딩 박스 | numpy, geometry.clip |
+| expr.py | `drawsmith/check/` | 측정식 평가 (D-10, t24). `measure` 본체이자 규칙 `measure` 평가기. 연산 12개, 점·점 묶음·다각형 참조, 오류에 식 안 JSON 경로, 근거 기준점·선 ID | numpy, geometry.measure2d |
+| rules.py | `drawsmith/check/` | 규칙 파일 `drawsmith.rule/1` 읽기·검사(오류에 파일:JSON 경로)와 판정 (D-10, t24). `load_rules`, `check`, `evaluate_rule` | check.expr, check.report, geometry.camera |
+| report.py | `drawsmith/check/` | 판정 라벨(시트용 한 줄)과 판정별 개수 (D-10, t24) | — |
+| test_check.py | `tests/` | 측정·규칙 검사 (t24). 연산과 참조, 숨긴 레이어, 결정성, 오류 위치, 통과·위반·해당 없음·오류, 시점 덮어쓰기, 교차 검증 경고, 폴더 읽기·ID 중복, 그림 파일 `view` 키, CLI 결과와 종료 코드 | unittest, cli, check, drawing |
 | document.py | `drawsmith/drawing/` | 그림 파일 형식 `drawsmith.drawing/1` (D-04). 검사(오류에 JSON 경로), 읽기, 원자적 쓰기, 같은 내용 같은 바이트, 바운딩 박스, 다음 `order` | json |
 | edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 지우개 획 넣기(`add_erasers`), ID·접두어로 선·지우개 획 빼기(`erase_items`), 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add` | drawing |
@@ -372,3 +387,4 @@ graph TD
 | 2026-12-14 | 개발 | t10 (SP-4) 반영. D-03 `curves`를 뼈 길이 배치로 확정, SP-4 완료 |
 | 2026-12-14 | 개발 | t16 반영. D-03에 계산 규칙과 `skeleton` 명령 결과 형식(`--scale`, `--origin` 추가), 사슬 뿌리와 곡선 겹침 금지, File Role Index에 `solve.py`·`ik.py`·`test_skeleton_solve.py` |
 | 2026-12-15 | 개발 | t34 반영. D-15에 지우개 획 처리 순서·국소성·선 단위 지우기 범위·지운 자국(`mark`, `MARK_LIFT` 임시 값), D-16 지우개 명령, D-04 예시 `mark`, 명령 표, File Role Index에 `eraser.py`·`test_eraser.py` |
+| 2026-12-15 | 개발 | t24 반영. D-04에 선택 키 `view`, D-10에 측정식 문법·규칙 파일 검사·판정 4가지·종료 코드 4, File Role Index에 `measure2d.py`·`expr.py`·`rules.py`·`report.py`·`test_check.py` |
