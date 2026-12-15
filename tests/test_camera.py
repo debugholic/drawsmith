@@ -39,7 +39,7 @@ class ScreenSideTest(unittest.TestCase):
         cam = Camera.from_view("front")
         (_, v), _ = cam.project([0, 5.0, 0])
         self.assertGreater(v, 0)
-        px, _ = cam.to_pixels([[0, 3.75, 0], [1.0, 4.75, 0]], 100, (500, 600))
+        px, _ = cam.to_pixels([[0, 0, 0], [1.0, 1.0, 0]], 100, (500, 600))
         np.testing.assert_allclose(px, [[500, 600], [600, 500]], atol=TOL)
 
 

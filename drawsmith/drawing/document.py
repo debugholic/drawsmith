@@ -22,6 +22,8 @@ import re
 import tempfile
 from pathlib import Path
 
+from drawsmith.core.reach import item_reach
+
 FORMAT = "drawsmith.drawing/1"
 
 NAME_RE = re.compile(r"[a-z][a-z0-9_]*")
@@ -265,11 +267,13 @@ def _is_finite_number(v) -> bool:
 # ---------- 계산 ----------
 
 def stroke_bbox(item) -> list[float]:
-    """선(또는 지우개 획)이 덮을 수 있는 범위 [x0, y0, x1, y1]. 점 범위에 최대 굵기의 절반을 더한다."""
+    """선(또는 지우개 획)이 덮을 수 있는 범위 [x0, y0, x1, y1]. 점 범위에 닿는 범위(`core.reach.item_reach`)를 더한다.
+
+    닿는 범위는 브러시 흔들림, 필압 떨림 굵기 상한, 안티에일리어싱을 포함한다 (D-07).
+    """
     xs = [p[0] for p in item["points"]]
     ys = [p[1] for p in item["points"]]
-    w = item["width"]
-    pad = 0.5 * float(max(w) if isinstance(w, list) else w)
+    pad = item_reach(item)
     return [min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad]
 
 

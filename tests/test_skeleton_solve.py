@@ -286,8 +286,8 @@ class SkeletonCliTest(unittest.TestCase):
         self.assertEqual(set(self.joint(r, "root")), {"name", "position", "screen", "depth", "pixel"})
         self.assertLess(r["ik"]["leg.left"]["distance"], 1e-6)
         self.assertTrue(r["warnings"])
-        # 정면: 인물 왼쪽(+x) 관절이 화면 오른쪽(목표점 픽셀 x 750보다 큼).
-        self.assertGreater(self.joint(r, "arm.left.a")["pixel"][0], 750)
+        # 정면: 인물 왼쪽(+x) 관절이 화면 오른쪽(기본 목표점 픽셀 x 0보다 큼).
+        self.assertGreater(self.joint(r, "arm.left.a")["pixel"][0], 0)
         for j in r["joints"]:
             self.assertEqual(j["pixel"], [round(v * 1024) / 1024 for v in j["pixel"]])
 

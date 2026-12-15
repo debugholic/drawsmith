@@ -19,6 +19,10 @@ def stroke(sid, layer="line", points=((10, 10), (50, 40)), width=2.0, **extra):
     return {"id": sid, "layer": layer, "points": [list(p) for p in points], "width": width, **extra}
 
 
+def rounded(bbox):
+    return [round(v, 6) for v in bbox]
+
+
 def sample_doc():
     doc = document.new_drawing(200, 100, paper=True, layers=[("gesture", True), ("line", True)])
     edit.add_strokes(doc, [stroke("gesture/spine/curve/0", "gesture", width=[1, 3]),
@@ -113,7 +117,7 @@ class EditTest(unittest.TestCase):
         doc = sample_doc()
         r = edit.add_strokes(doc, stroke("line/leg/outer/0", points=[(100, 20), (120, 80)], width=4))
         self.assertEqual(r.changed, ["line/leg/outer/0"])
-        self.assertEqual(r.bbox, [98.0, 18.0, 122.0, 82.0])
+        self.assertEqual(rounded(r.bbox), [97.49, 17.49, 122.51, 82.51])  # 반지름 2 + 안티에일리어싱 0.5 + 여유 0.01
         self.assertEqual([s["order"] for s in doc["strokes"]], [0, 1, 2])
 
     def test_add_rejects_duplicates_and_leaves_doc(self):
@@ -133,7 +137,7 @@ class EditTest(unittest.TestCase):
         self.assertEqual(cm.exception.where, "ids[1]")
         self.assertEqual(len(doc["strokes"]), 2)
         r = edit.remove_strokes(doc, ["gesture/spine/curve/0"])
-        self.assertEqual(r.bbox, [8.5, 8.5, 51.5, 41.5])
+        self.assertEqual(rounded(r.bbox), [7.99, 7.99, 52.01, 42.01])
         self.assertEqual([s["id"] for s in doc["strokes"]], ["line/arm.left.upper/outer/0"])
         r = edit.add_strokes(doc, stroke("gesture/spine/curve/0", "gesture"))
         self.assertEqual(doc["strokes"][-1]["order"], 2)
@@ -148,7 +152,7 @@ class EditTest(unittest.TestCase):
         with self.assertRaises(DrawingError):
             edit.add_layer(doc, "explore")
         self.assertIsNone(edit.set_layer_visible(doc, "line", True).bbox)
-        self.assertEqual(edit.set_layer_visible(doc, "gesture", False).bbox, [8.5, 8.5, 51.5, 41.5])
+        self.assertEqual(rounded(edit.set_layer_visible(doc, "gesture", False).bbox), [7.99, 7.99, 52.01, 42.01])
         with self.assertRaises(DrawingError):
             edit.set_layer_visible(doc, "contour", True)
         document.validate(doc)
@@ -223,7 +227,7 @@ class CliTest(unittest.TestCase):
             strokes.write_text(json.dumps(stroke("line/a/b/0")), encoding="utf-8")
             code, out, _ = self.run_cli("stroke", "add", drawing, str(strokes), "--json")
             self.assertEqual(json.loads(out), {"ok": True, "command": "stroke add",
-                                               "changed": ["line/a/b/0"], "bbox": [9.0, 9.0, 51.0, 41.0]})
+                                               "changed": ["line/a/b/0"], "bbox": [8.49, 8.49, 51.51, 41.51]})
             code, out, _ = self.run_cli("stroke", "add", drawing, str(strokes), "--json")
             self.assertEqual(code, 1)
             self.assertEqual(json.loads(out)["where"], "strokes[0].id")

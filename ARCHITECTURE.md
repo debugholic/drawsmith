@@ -1,5 +1,5 @@
 # Architecture Index
-> Last updated: 2026-12-15 | Spec version: v2.0.1 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인)
+> Last updated: 2026-12-15 | Spec version: v2.0.2 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인)
 
 ## Overview
 Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도구다. 사람 화가의 프로크리에이트처럼 도구 기능만 갖고, 무엇을 어떤 순서로 그릴지는 쓰는 쪽(아트 담당 스킬)이 정한다. 도구가 하는 일은 골격 계산(순운동학, 곡선 위 배치, 두 마디 IK)과 카메라 투영, 2D 윤곽 도형과 폴리곤 클리핑, 브러시 선과 지우개, 레이어와 종이, 측정과 규칙 파일 평가, 출처 조회, 이미지 회귀다. 그림은 "선 + 지우개 획 + 기준점 + 레이어"로 된 그림 파일로 남고, 도구는 이 파일을 고정 렌더 환경에서 언제든 같은 픽셀로 다시 그린다. 체형, 자세, 인체 규칙, 그리는 순서는 도구에 넣지 않는다. 3D 표면 모델(메시, SDF)은 만들지 않는다. 기술 스택은 Python 3.14, numpy, Pillow이고, Pillow는 이미지 입출력과 글자 렌더링에만 쓴다.
@@ -62,7 +62,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
   - `joints`: 관절별 `position`(3D), `screen`(u 오른쪽, v 위), `depth`(클수록 멂), `pixel`(x 오른쪽, y 아래, 1/1024 px).
   - `bones`: 부모 → 자식별 `length`, `foreshortening`(투영 길이 / 실제 길이).
   - `ik`: 사슬별 목표점과 끝 관절까지 거리. `warnings`: 곡선·IK·회전 경고.
-  - 픽셀 변환 기본값은 1H당 240 px, 목표점 픽셀 (750, 1000)이다. 1500×2000 그림에 7.5H 인물이 1800 px로 들어간다.
+  - 픽셀 변환 기본값은 중립값(1H당 1 px, 목표점 픽셀 (0, 0), 카메라 목표점 원점)이다. 그림 크기와 배치는 호출자가 `--scale`, `--origin`, `camera.target`으로 정한다.
   - 3D·화면 좌표, 깊이, 길이, 단축 비율은 소수 6자리로 반올림한다. 오류는 `{ok: false, error, where}`, 종료 코드 1이다.
 - 가동 범위는 도구가 막지 않는다. 범위 검사는 스킬 규칙 파일이 측정으로 한다.
 - 골격 객체 `drawsmith.skeleton/1` (t15, `skeleton/schema.py`):
@@ -137,7 +137,9 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 ### D-07 국소성 (2026-12-14 변경)
 - 렌더 레이어는 **잉크**(선 레이어 전체), **라벨**, **종이**로 나뉜다. 국소성과 이미지 회귀는 잉크로 판정한다.
   - 합성 (t23): 종이 위에 잉크(흑연색, 농도 × 0.98), 그 위에 라벨(번들 폰트 24 px, `at`은 글자 왼쪽 위)을 얹어 8비트 RGB PNG로 쓴다. 종이는 바탕색 (0.955, 0.93, 0.875)에 `texture`가 켜져 있으면 가우시안 결(σ 0.018)을 더한다. 결 난수는 `paper.seed`에서만 나오고 선 ID 시드와 접두값이 다르다 (`drawsmith-paper`). 값은 크로키 시제품 종이와 같다.
-- 선(또는 지우개 획)을 넣거나 빼면, 바뀐 선들의 바운딩 박스 합집합 + 최대 선 굵기 밖의 잉크 픽셀은 바뀌지 않는다. 선마다 계산이 독립(D-05, D-06)이라 구조로 보장된다.
+- 선(또는 지우개 획)을 넣거나 빼면, 편집 결과의 `bbox` 밖 잉크 픽셀은 바뀌지 않는다. 선마다 계산이 독립(D-05, D-06)이라 구조로 보장된다.
+  - `bbox`는 바뀐 선마다 원래 꼭짓점 바운딩 박스에 닿는 범위를 더한 것의 합집합이다 (t26). 닿는 범위는 브러시 흔들림 최대 비켜남 + 최대 반지름(필압 떨림이 있으면 × `JITTER_WIDTH_GAIN_MAX`) + 안티에일리어싱 0.5 px + 여유 0.01 px다 (`core/reach.py`). 그림 파일 층과 렌더 층이 같은 계산을 쓴다.
+  - t26 이전에는 최대 굵기의 절반만 더해서, 흔들림이 큰 선은 `bbox` 밖 픽셀이 바뀌었다.
 - 이웃 부위까지 다시 그릴지(예: 허리 도형이 바뀌어 흉곽 선도 다시 긋기)는 스킬이 정한다. 도구는 실제로 바뀐 선 기준으로만 판정한다.
 - 근거: SP-3 (부위별 계산은 영역 밖 차이 0).
 
@@ -224,7 +226,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
-| core | 벡터·쿼터니언, 스플라인, 해시, ID, 양자화 | 없음 |
+| core | 벡터·쿼터니언, 스플라인, 해시, ID, 양자화, 선이 닿는 범위 | 없음 |
 | skeleton | 골격·자세 입력 형식, 곡선 위 배치, 두 마디 IK, 순운동학, 덮어쓰기 | core |
 | geometry | 카메라 투영, 2D 도형, 폴리곤 클리핑·합집합, 기하 연산(거리, 각도, 볼록 껍질, 포함) | core |
 | drawing | 그림 파일 형식, 선·지우개 획·기준점·레이어 편집, 출처 | core |
@@ -240,7 +242,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 ## Module Map
 | Module | Path | Responsibility | Key Files |
 |---|---|---|---|
-| core | `drawsmith/core/` | 수학, 해시, ID, 양자화 | `vec.py`, `quat.py`, `spline.py`, `ids.py`, `quant.py` |
+| core | `drawsmith/core/` | 수학, 해시, ID, 양자화, 선이 닿는 범위 | `vec.py`, `quat.py`, `spline.py`, `ids.py`, `quant.py`, `reach.py` |
 | skeleton | `drawsmith/skeleton/` | 골격·자세 입력과 계산 | `schema.py`, `solve.py`, `ik.py` |
 | geometry | `drawsmith/geometry/` | 투영, 도형, 클리핑, 기하 연산 | `camera.py`, `shape2d.py`, `clip.py`, `measure2d.py` |
 | drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
@@ -322,6 +324,7 @@ graph TD
 | provenance.py | `drawsmith/drawing/` | 선 출처 조회의 데이터 부분 (D-11, t22). ID로 선·지우개 획 찾기, 종류·레이어·순서·보임·`source` 붙이기. `find`, `record` | drawing.document |
 | ids.py | `drawsmith/core/` | 선 ID 만들기·검사(권장 형식), 선 ID와 패스 번호로 시드와 난수 생성기 만들기 (blake2b → PCG64). 시드는 공백 없는 문자열(최대 200자)이면 만든다 (t21에서 단계 검사를 뺌) | numpy |
 | quant.py | `drawsmith/core/` | 좌표를 1/1024 픽셀 단위로 양자화 | numpy |
+| reach.py | `drawsmith/core/` | 선이 닿는 범위 (D-07, t26). 흔들림 조절점(난수 순서는 브러시와 같음), 최대 비켜남 + 반지름 + 안티에일리어싱. 편집 `bbox`와 출처 조회 거르기가 같이 씀. `stroke_reach`, `item_reach`, `wobble_knots`, `JITTER_WIDTH_GAIN_MAX` | numpy, core.ids |
 | vec.py | `drawsmith/core/` | 3D 벡터 도구 (단위 벡터, 내적·외적, 수직 성분, 각도). 길이 0·NaN은 오류 | numpy |
 | quat.py | `drawsmith/core/` | 쿼터니언 (w, x, y, z)과 해부학 축 회전 `from_anatomical(flex, abduct, twist)`. 로컬 +y가 뼈 방향, flex=x축, abduct=z축, twist=y축, 합성 R_flex·R_abduct·R_twist | numpy, core.vec |
 | spline.py | `drawsmith/core/` | 동세 곡선 `Spline3`. 구심 Catmull-Rom(제어점을 지나고 고리 없음), 호 길이 비율로 위치·접선 조회 | numpy, core.vec |
@@ -331,7 +334,7 @@ graph TD
 | sp7_2d_masses.py | `spikes/` | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 가림으로 그림 (SP-7). 기록용 | numpy, Pillow, sp6_contrapposto_look |
 | sp5_raster_bench.py | `spikes/` | 선 래스터라이저 loop/batch 속도 비교 (SP-5, D-05 근거) | numpy, Pillow, core.ids, core.quant |
 | raster.py | `drawsmith/render/` | 선 래스터라이저 (D-05). 거리 → 덮임 비율, 꼭짓점별 굵기·진하기 보간, 선 안은 최댓값·선끼리는 투과율 곱. `InkCanvas`, `rasterize`, `stroke_coverage` | numpy, core.quant |
-| brush.py | `drawsmith/render/` | 브러시 (D-05). 선 하나를 패스 목록으로 풂: 끝 가늘어짐, 불규칙 필압 떨림, 여러 번 긋기, 흔들림. 닿는 범위(출처 조회 거르기용). `check_brush`, `expand_stroke`, `reach`, `pressure_profile`, `JITTER_WIDTH_GAIN_MAX` | numpy, core.ids |
+| brush.py | `drawsmith/render/` | 브러시 (D-05). 선 하나를 패스 목록으로 풂: 끝 가늘어짐, 불규칙 필압 떨림, 여러 번 긋기, 흔들림. 닿는 범위(브러시 검사 후 `core.reach`). `check_brush`, `expand_stroke`, `reach`, `pressure_profile` | numpy, core.ids, core.reach |
 | brush_specimen.py | `spikes/` | 브러시 견본 시트 (t21 확인용). 설정별 줄, 선 ID만 다른 곡선 묶음, 필압 떨림 그래프. 기록: `docs/spikes/2026-12-14_t21_brush_specimen.png` | numpy, Pillow, render.brush, render.raster |
 | raster_specimen.py | `spikes/` | 래스터라이저 선 견본 시트와 시제품 방식 비교 그림 (t05 확인용). 필압 줄은 선 ID 난수로 만든 임시 불규칙 필압 | numpy, Pillow, core.ids, render.raster |
 | paper.py | `drawsmith/render/` | 종이 (D-07). 바탕색과 `paper.seed` 난수의 가우시안 결. `paper_rgb`, `paper_seed` | numpy |
@@ -353,7 +356,7 @@ graph TD
 | rules.py | `drawsmith/check/` | 규칙 파일 `drawsmith.rule/1` 읽기·검사(오류에 파일:JSON 경로)와 판정 (D-10, t24). `load_rules`, `check`, `evaluate_rule` | check.expr, check.report, geometry.camera |
 | report.py | `drawsmith/check/` | 판정 라벨(시트용 한 줄)과 판정별 개수 (D-10, t24) | — |
 | test_check.py | `tests/` | 측정·규칙 검사 (t24). 연산과 참조, 숨긴 레이어, 결정성, 오류 위치, 통과·위반·해당 없음·오류, 시점 덮어쓰기, 교차 검증 경고, 폴더 읽기·ID 중복, 그림 파일 `view` 키, CLI 결과와 종료 코드 | unittest, cli, check, drawing |
-| document.py | `drawsmith/drawing/` | 그림 파일 형식 `drawsmith.drawing/1` (D-04). 검사(오류에 JSON 경로), 읽기, 원자적 쓰기, 같은 내용 같은 바이트, 바운딩 박스, 다음 `order` | json |
+| document.py | `drawsmith/drawing/` | 그림 파일 형식 `drawsmith.drawing/1` (D-04). 검사(오류에 JSON 경로), 읽기, 원자적 쓰기, 같은 내용 같은 바이트, 바운딩 박스(닿는 범위 포함), 다음 `order` | json, core.reach |
 | edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 지우개 획 넣기(`add_erasers`), ID·접두어로 선·지우개 획 빼기(`erase_items`), 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add` | drawing |
 | test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
@@ -368,6 +371,7 @@ graph TD
 | stick.skeleton.json, stick.pose.json | `tests/fixtures/` | 형식 검사용 막대 골격과 자세 (t15). 체형 값이 아님 | — |
 | test_skeleton_solve.py | `tests/` | 골격 계산 검사 (t16, AC "동세 곡선", AC "시점별 단축"). 빈 자세는 기준 자세, 뼈 길이 유지, 곡선 바꾸면 관절이 새 곡선 위, 곡선 짧음·김 경고, 두 갈래 곡선, 곡선 관절은 twist만, IK 목표·pole 쪽·닿지 않음, overrides 축 하나만, 로컬 각도 왕복, CLI JSON·시점별 단축·scale/origin·오류 위치, 별도 프로세스 같은 출력 | unittest, numpy, cli, core.spline, skeleton |
 | test_skeleton_schema.py | `tests/` | 골격·자세 입력 검사 (t15). 고정 데이터 읽기, 기준 자세 위치, 관절 로컬 축 직교·기본값, 체형 파일의 나머지 키 무시, 골격·자세 오류 위치, 가동 범위 안 막음, 파일 읽기 오류 | unittest, numpy, io.files, skeleton.schema |
+| test_m1_acceptance.py | `tests/` | 도구 M1 검수 (t26). 스펙 도구 검수 기준마다 테스트 하나, 명령을 거쳐 확인. 별도 프로세스 렌더 동일, 브러시 선의 접두어 빼기·넣기 후 `bbox` 밖 차이 0, 정면 왼발 화면 오른쪽, 시점 5개 길이·각도·단축 비율, 곡선만 바꾸면 척추 관절이 새 곡선 위, 출처·레이어·덮은 지우개, 필압 불규칙·ID별·재현, 지우개 지난 곳만 연해짐, 리포트 값·범위·판정·근거, 패키지 안 부위 이름·인체 수치 상수·데이터 파일 없음(폰트 제외)과 투영 기본값 중립 | unittest, numpy, Pillow, cli, core.spline, drawing, render |
 | test_determinism.py | `tests/` | 결정성 검사 (AC-1, t06). 2회 렌더 비트 동일, PYTHONHASHSEED 다른 별도 프로세스 동일, 선 ID 시드 고정값과 선별 난수 독립 | unittest, numpy, core.ids, render.raster |
 
 ## 위험과 먼저 할 검증 (Spikes)
@@ -401,3 +405,4 @@ graph TD
 | 2026-12-15 | 개발 | t22 반영. D-11에 덮은 지우개 획 판정(픽셀 겹침)과 `--at` 잉크 나누기, Module Map·File Role Index에 `render/trace.py`·`provenance.py`·`test_trace.py`. `compose._passes`를 `stroke_passes`로 공개 |
 | 2026-12-15 | 개발 | t22 보완. D-11에 `--at` 빠르게 거르기(닿는 범위 박스). `render/brush.py`에 `reach`, `JITTER_WIDTH_GAIN_MAX` |
 | 2026-12-15 | 개발 | t37 반영. D-12를 "도구는 그림 파일과 기준 이미지 비교만, 폴더 구조·이름 규칙은 부르는 쪽"으로 바꿈. `--baselines`, `--candidates`, 짝 없는 기준 알림. 명령 표, File Role Index |
+| 2026-12-15 | 개발 | t26 반영. D-07 편집 `bbox`에 브러시 닿는 범위 포함 (흔들림 큰 선에서 `bbox` 밖 픽셀이 바뀌던 문제). 닿는 범위 계산을 `render/brush.py`에서 `core/reach.py`로 옮김 (그림 파일 층이 render에 의존하지 않도록). 층 표, File Role Index에 `reach.py`·`test_m1_acceptance.py`. AC-10에 맞춰 카메라 목표점 기본값 (0, 3.75, 0) → 원점, `skeleton` 픽셀 변환 기본값 240 px·(750, 1000) → 1 px·(0, 0) |

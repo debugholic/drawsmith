@@ -111,7 +111,7 @@ class EraseEditTest(unittest.TestCase):
     def test_add_assigns_order_and_bbox(self):
         doc = base_doc()
         r = edit.add_erasers(doc, rub("erase/arm/cut/0"))
-        self.assertEqual((r.changed, r.bbox), (["erase/arm/cut/0"], [95.0, 15.0, 105.0, 105.0]))
+        self.assertEqual((r.changed, [round(v, 6) for v in r.bbox]), (["erase/arm/cut/0"], [94.49, 14.49, 105.51, 105.51]))
         self.assertEqual(doc["erasers"][0]["order"], 2)
 
     def test_add_errors_leave_doc(self):
@@ -197,7 +197,7 @@ class EraseBatchAndCliTest(unittest.TestCase):
             path.write_text(json.dumps([rub("erase/arm/cut/0")]), encoding="utf-8")
             code, out, _ = self.run_cli("erase", str(drawing), "--path", str(path), "--json")
             self.assertEqual(json.loads(out), {"ok": True, "command": "erase", "changed": ["erase/arm/cut/0"],
-                                               "bbox": [95.0, 15.0, 105.0, 105.0]})
+                                               "bbox": [94.49, 14.49, 105.51, 105.51]})
             code, out, _ = self.run_cli("render", str(drawing), "-o", str(Path(tmp, "a.png")), "--json")
             self.assertEqual((code, json.loads(out)["erasers"]), (0, 1))
             before = drawing.read_bytes()
