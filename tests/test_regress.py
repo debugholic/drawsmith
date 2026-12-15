@@ -6,7 +6,9 @@
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
 import json
 import tempfile
 import unittest
@@ -15,8 +17,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from drawsmith import regress
+from drawsmith import cli, regress
+from drawsmith.drawing import document, edit
 from drawsmith.regress import Case
+from drawsmith.render import compose
 
 
 def make_case(name: str, ink: np.ndarray, tag: str = "a") -> Case:
@@ -146,6 +150,105 @@ class StorageTest(unittest.TestCase):
         from drawsmith.render.fixture import render_fixture
         regress.save_png(regress.ink_to_alpha(render_fixture()), self.base / "f.png")
         self.assertLess((self.base / "f.png").stat().st_size, 200_000)
+
+
+class DrawingFolderTest(unittest.TestCase):
+    """`regress <그림 폴더> [--baselines 기준 폴더]` (t37)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.drawings = self.root / "drawings"
+        self.drawings.mkdir()
+        self.cand = self.root / "candidates"
+
+    def write(self, name, y=30, folder=None, layers=None):
+        doc = document.new_drawing(80, 60, layers=layers or [("line", True)])
+        edit.add_strokes(doc, [{"id": "line/a/0", "layer": "line", "points": [[5, y], [75, y]], "width": 3.0}])
+        if layers:
+            edit.add_strokes(doc, [{"id": "hidden/a/0", "layer": layers[-1][0], "points": [[40, 5], [40, 55]],
+                                    "width": 5.0}])
+        path = (folder or self.drawings) / f"{name}.drawing.json"
+        document.save(doc, path)
+        return path, doc
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["regress", *map(str, args)])
+        return code, out.getvalue(), err.getvalue()
+
+    def approve(self, *args):
+        self.assertEqual(self.run_cli(*args, "--candidates", self.cand, "--update")[0], 0)
+        code, out, err = self.run_cli(*args, "--candidates", self.cand, "--approve")
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_cases_are_drawing_files_by_name(self):
+        self.write("b")
+        self.write("a")
+        (self.drawings / "note.json").write_text("{}", encoding="utf-8")
+        (self.drawings / "sub").mkdir()
+        self.write("deep", folder=self.drawings / "sub")
+        self.assertEqual([c.name for c in regress.drawing_cases(self.drawings)], ["a", "b"])
+
+    def test_render_matches_compose_and_hash_ignores_formatting(self):
+        path, doc = self.write("a", layers=[("line", True), ("hidden", False)])
+        case, = regress.drawing_cases(self.drawings)
+        self.assertTrue(np.array_equal(case.render(), compose.render_ink(doc)))
+        before = case.input_digest()
+        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")), indent=4), encoding="utf-8")
+        self.assertEqual(case.input_digest(), before)
+
+    def test_same_folder_flow(self):
+        self.write("a")
+        code, out, _ = self.run_cli(self.drawings, "--candidates", self.cand)
+        self.assertEqual((code, out.strip()), (1, "a: 기준 없음"))
+        self.assertIn("a: 기준 이미지로 승인", self.approve(self.drawings))
+        self.assertTrue((self.drawings / "a.png").exists() and (self.drawings / "a.json").exists())
+        self.assertEqual(self.run_cli(self.drawings)[:2], (0, "a: 같음\n"))
+        self.write("a", y=31)
+        code, out, _ = self.run_cli(self.drawings)
+        self.assertEqual(code, 1)
+        self.assertIn("a: 다름", out)
+
+    def test_separate_baseline_folder(self):
+        base = self.root / "baselines"
+        self.write("a")
+        self.approve(self.drawings, "--baselines", base)
+        self.assertTrue((base / "a.png").exists())
+        self.assertFalse((self.drawings / "a.png").exists())
+        self.assertEqual(self.run_cli(self.drawings, "--baselines", base)[:2], (0, "a: 같음\n"))
+
+    def test_unpaired_baseline_is_reported_but_does_not_fail(self):
+        self.write("a")
+        self.write("b")
+        self.approve(self.drawings)
+        (self.drawings / "b.drawing.json").unlink()
+        code, out, _ = self.run_cli(self.drawings)
+        self.assertEqual(code, 0)
+        self.assertIn("b: 그림 파일 없음", out)
+
+    def test_default_candidate_folder_is_outside_caller_folders(self):
+        self.write("a")
+        before = sorted(p.name for p in self.drawings.iterdir())
+        regress.update(regress.drawing_cases(self.drawings), self.drawings, self.cand)
+        self.assertEqual(sorted(p.name for p in self.drawings.iterdir()), before)
+
+    def test_argument_errors(self):
+        self.assertEqual(self.run_cli(self.root / "none")[0], 1)
+        self.assertEqual(self.run_cli(self.root)[0], 1)  # 그림 파일 없음
+        self.assertEqual(self.run_cli("--baselines", self.root)[0], 2)
+        self.write("a")
+        self.assertEqual(self.run_cli(self.drawings, "--candidates", self.drawings, "--update")[0], 2)
+        self.assertFalse((self.drawings / "a.png").exists())
+
+    def test_broken_drawing_file_fails_cleanly(self):
+        (self.drawings / "bad.drawing.json").write_text("{", encoding="utf-8")
+        code, _, err = self.run_cli(self.drawings)
+        self.assertEqual(code, 1)
+        self.assertIn("그림 파일 오류", err)
 
 
 class BaselineRegressionTest(unittest.TestCase):

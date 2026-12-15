@@ -121,6 +121,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("b")
 
     s = sub.add_parser("regress", help="이미지 회귀 검사와 기준 갱신")
+    s.add_argument("folder", nargs="?", metavar="그림폴더",
+                   help="`<이름>.drawing.json`이 있는 폴더. 빼면 고정 선 묶음")
+    s.add_argument("--baselines", metavar="기준폴더", help="기준 이미지 폴더. 빼면 그림 폴더")
+    s.add_argument("--candidates", metavar="후보폴더", help="--update 후보와 차이 이미지를 둘 폴더")
     s.add_argument("--update", action="store_true")
     s.add_argument("--approve", action="store_true")
 
@@ -493,6 +497,7 @@ def main(argv: list[str] | None = None) -> int:
         return _run_trace(args)
     if args.command == "regress":
         from drawsmith import regress
-        return regress.run(update_flag=args.update, approve_flag=args.approve)
+        return regress.run(update_flag=args.update, approve_flag=args.approve, folder=args.folder,
+                           baselines=args.baselines, candidates=args.candidates)
     print(f"drawsmith {args.command}: 아직 구현되지 않았습니다.", file=sys.stderr)
     return NOT_IMPLEMENTED

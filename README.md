@@ -21,6 +21,7 @@ pip install -r requirements.lock
 python3 -m drawsmith.env        # 렌더 환경 확인
 python3 -m drawsmith --help
 python3 -m drawsmith regress    # 기준 이미지 회귀 검사
+python3 -m drawsmith regress drawings/ --baselines baselines/   # 그림 폴더 회귀 검사
 python3 -m unittest
 ```
 
