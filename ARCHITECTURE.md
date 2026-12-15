@@ -182,6 +182,9 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 출처 내용은 부르는 쪽이 넣는다. 선·지우개 획마다 `source`(자유 JSON: 근거, 규칙 ID, 자세 값 키 등)를 받는다.
 - 도구가 더하는 것: 레이어, 그림 파일 안 순서, 그 선을 덮은 지우개 획 ID.
 - 조회: `drawsmith trace <그림 파일> <선 ID>`, `drawsmith trace <그림 파일> --at x y` (그 픽셀에 잉크를 남긴 선 찾기).
+- 덮은 지우개 획: 같은 레이어를 대상으로 하고 `order`가 더 크며, 선 덮임과 지우개 덮임이 둘 다 0보다 큰 픽셀이 하나 이상인 지우개 획이다 (바운딩 박스 어림 아님). 지우개 획 ID로 조회하면 거꾸로 그 획이 덮은 선이 나온다.
+- `--at`: 렌더와 같은 순서로 그 픽셀을 다시 계산해 선마다 남긴 잉크(`ink`)를 나눈다. 합은 렌더 잉크 값과 같다. 보일 레이어는 렌더 기본(`visible`)을 따르고, 그 픽셀을 지운 지우개 획 ID(`erased_by`)도 붙인다.
+- 빠르게 거르기: 선마다 닿는 범위 박스(원래 꼭짓점 바운딩 박스 ± `brush.reach`)를 먼저 구해, 픽셀 중심이 박스 밖인 선은 래스터화하지 않는다. `reach`는 흔들림 최대 비켜남(선 ID 난수의 조절점 값) + 최대 반지름(필압 떨림이 있으면 × `JITTER_WIDTH_GAIN_MAX`) + 0.5 px + 여유다. 박스 밖 덮임은 0이므로 결과는 거르지 않을 때와 같다. 덮은 지우개 획 판정도 박스가 안 만나는 짝은 건너뛴다. 선 5000개(1500×2000)에서 `--at` 3.44초 → 0.12초.
 - 선 ID 형식은 권장만 한다: `{레이어}/{부위}/{종류}/{순번}`. 부위 단위 지우기(D-15)는 ID 접두어를 쓰므로 스킬이 이 형식을 지키는 것이 좋다.
 
 ### D-12 기준 이미지 (2026-12-14 변경)
@@ -237,7 +240,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | skeleton | `drawsmith/skeleton/` | 골격·자세 입력과 계산 | `schema.py`, `solve.py`, `ik.py` |
 | geometry | `drawsmith/geometry/` | 투영, 도형, 클리핑, 기하 연산 | `camera.py`, `shape2d.py`, `clip.py`, `measure2d.py` |
 | drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
-| render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `sheet.py` |
+| render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음 | `files.py`, `bvh.py`, `batch.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
@@ -309,10 +312,10 @@ graph TD
 | sdf_raymarch_bench.py | `spikes/` | SDF 광선 행진 속도 측정 (이전 D-01 A안 근거, B안 채택 후 기록용) | numpy, Pillow |
 | requirements.lock | `/` | 고정 렌더 환경 버전 (D-06) | — |
 | env.py | `drawsmith/` | 실행 환경이 requirements.lock과 같은지 검사 (`python3 -m drawsmith.env`) | numpy, Pillow (없어도 동작) |
-| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). 명령 표의 v2.0.0 명령 17개 인자를 정의. `new`, `stroke add/remove`, `landmark set`, `apply`, `erase`, `render`, `skeleton`, `shape`, `clip`, `measure`, `check`, `regress` 실행, 나머지는 미구현(종료 코드 3). `check` 위반·측정 실패는 종료 코드 4 | argparse, drawing, io.batch, render.compose, check, regress |
+| cli.py | `drawsmith/` | 명령 진입점 (`python3 -m drawsmith`). 명령 표의 v2.0.0 명령 17개 인자를 정의. `new`, `stroke add/remove`, `landmark set`, `apply`, `erase`, `render`, `skeleton`, `shape`, `clip`, `measure`, `check`, `trace`, `regress` 실행, 나머지는 미구현(종료 코드 3). `check` 위반·측정 실패는 종료 코드 4 | argparse, drawing, io.batch, render.compose, check, regress |
 | __main__.py | `drawsmith/` | `python3 -m drawsmith` 실행용 | cli |
 | `__init__.py` | `drawsmith/{core,skeleton,geometry,drawing,render,check,io}/` | 층별 패키지. 책임과 의존 가능 층을 docstring에 적음 | — |
-| provenance.py | `drawsmith/drawing/` | 선 출처 기록과 조회 자리 (D-11, 미구현, t22) | — |
+| provenance.py | `drawsmith/drawing/` | 선 출처 조회의 데이터 부분 (D-11, t22). ID로 선·지우개 획 찾기, 종류·레이어·순서·보임·`source` 붙이기. `find`, `record` | drawing.document |
 | ids.py | `drawsmith/core/` | 선 ID 만들기·검사(권장 형식), 선 ID와 패스 번호로 시드와 난수 생성기 만들기 (blake2b → PCG64). 시드는 공백 없는 문자열(최대 200자)이면 만든다 (t21에서 단계 검사를 뺌) | numpy |
 | quant.py | `drawsmith/core/` | 좌표를 1/1024 픽셀 단위로 양자화 | numpy |
 | vec.py | `drawsmith/core/` | 3D 벡터 도구 (단위 벡터, 내적·외적, 수직 성분, 각도). 길이 0·NaN은 오류 | numpy |
@@ -324,12 +327,13 @@ graph TD
 | sp7_2d_masses.py | `spikes/` | 콘트라포스토 1장을 투영 관절 + 2D 덩어리 + 폴리곤 가림으로 그림 (SP-7). 기록용 | numpy, Pillow, sp6_contrapposto_look |
 | sp5_raster_bench.py | `spikes/` | 선 래스터라이저 loop/batch 속도 비교 (SP-5, D-05 근거) | numpy, Pillow, core.ids, core.quant |
 | raster.py | `drawsmith/render/` | 선 래스터라이저 (D-05). 거리 → 덮임 비율, 꼭짓점별 굵기·진하기 보간, 선 안은 최댓값·선끼리는 투과율 곱. `InkCanvas`, `rasterize`, `stroke_coverage` | numpy, core.quant |
-| brush.py | `drawsmith/render/` | 브러시 (D-05). 선 하나를 패스 목록으로 풂: 끝 가늘어짐, 불규칙 필압 떨림, 여러 번 긋기, 흔들림. `check_brush`, `expand_stroke`, `pressure_profile` | numpy, core.ids |
+| brush.py | `drawsmith/render/` | 브러시 (D-05). 선 하나를 패스 목록으로 풂: 끝 가늘어짐, 불규칙 필압 떨림, 여러 번 긋기, 흔들림. 닿는 범위(출처 조회 거르기용). `check_brush`, `expand_stroke`, `reach`, `pressure_profile`, `JITTER_WIDTH_GAIN_MAX` | numpy, core.ids |
 | brush_specimen.py | `spikes/` | 브러시 견본 시트 (t21 확인용). 설정별 줄, 선 ID만 다른 곡선 묶음, 필압 떨림 그래프. 기록: `docs/spikes/2026-12-14_t21_brush_specimen.png` | numpy, Pillow, render.brush, render.raster |
 | raster_specimen.py | `spikes/` | 래스터라이저 선 견본 시트와 시제품 방식 비교 그림 (t05 확인용). 필압 줄은 선 ID 난수로 만든 임시 불규칙 필압 | numpy, Pillow, core.ids, render.raster |
 | paper.py | `drawsmith/render/` | 종이 (D-07). 바탕색과 `paper.seed` 난수의 가우시안 결. `paper_rgb`, `paper_seed` | numpy |
 | compose.py | `drawsmith/render/` | 그림 파일 렌더 (D-04, D-07, t23). 보일 레이어, 브러시 키 검사, 레이어별 잉크와 투과율 합성, 라벨(번들 폰트), 종이 합성(지운 자국 포함), 단계별 소요 시간, 레이어 안 선·지우개 획 `order` 순서 처리. `render`, `render_ink`, `save` | numpy, Pillow, drawing.document, render.brush, render.paper, render.raster |
 | eraser.py | `drawsmith/render/` | 지우개 획 적용 (D-15, t34). 덮임 × 세기, `잉크 × (1 − 덮임 × 세기)`, 지운 자국(`MARK_LIFT`). `coverage`, `erase`, `mark_coverage`, `apply_marks` | numpy, render.raster |
+| trace.py | `drawsmith/render/` | 선 출처 조회의 픽셀 계산 (D-11, t22). `drawsmith trace` 본체. 덮은 지우개 획(픽셀 겹침), `--at` 선별 잉크 나누기. 닿는 범위 박스로 먼저 거름. `trace_id`, `trace_at` | numpy, drawing.provenance, render.brush, render.compose, render.eraser, render.raster |
 | render_specimen.py | `spikes/` | 렌더 견본 (t23 확인용). 1500×2000 그림 파일(레이어 3개, 종이 질감, 라벨, 시험용 선 181개)을 `drawsmith render`로 3회 그려 픽셀 비교와 단계별 시간 출력. 기록: `docs/spikes/2026-12-14_t23_render_specimen.png` (절반 크기) | numpy, drawing |
 | fixture.py | `drawsmith/render/` | 고정 선 묶음 (M0 결정성·회귀 검사 대상). 무작위 값은 선 ID 난수에서만 나옴 | numpy, core.ids, render.raster |
 | regress.py | `drawsmith/` | 이미지 회귀 검사와 기준 갱신 (D-12). `drawsmith regress [--update] [--approve]` 본체 | numpy, Pillow, env, render.fixture |
@@ -352,6 +356,7 @@ graph TD
 | test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
 | test_render.py | `tests/` | 렌더 검사 (t23, AC "결정성"). 2회 렌더와 별도 프로세스 같은 픽셀, 숨긴 레이어, `--layers`, 브러시 키 오류 경로, 브러시 없으면 래스터라이저와 같음, 라벨·종이가 잉크를 안 바꿈, 잉크 국소성, CLI 리포트 | unittest, numpy, Pillow, cli, drawing, render.compose, render.paper, render.raster |
 | test_eraser.py | `tests/` | 지우개 검사 (t34, AC "지우개 획"). 지난 부분만 연해지고 그 밖은 같은 값, 2회 렌더 같은 픽셀, 세기 공식, 대상 레이어만, 먼저 그은 선만, 지운 자국은 종이만, 넣기 오류 위치, ID·접두어 빼기, 부위 빼기 국소성, 명령 묶음, CLI `erase` | unittest, numpy, cli, drawing, io.batch, render |
+| test_trace.py | `tests/` | 출처 조회 검사 (t22, AC "출처 조회"). 출처·레이어·덮은 지우개 획, 먼저 그은 지우개·다른 레이어·박스만 겹침은 제외, `--at` 선별 잉크 합이 렌더 잉크와 같음, 숨김 레이어, 캔버스 밖, CLI, 덮임이 닿는 범위 박스 안, 거른 결과와 안 거른 결과가 같음 | unittest, numpy, cli, drawing, render.trace |
 | schema.py | `drawsmith/skeleton/` | 골격 객체 `drawsmith.skeleton/1`과 자세 파일 `drawsmith.pose/1` 검사 (D-03, t15). 오류에 JSON 경로. 관절 번호·기준 자세 오프셋·관절 로컬 축·IK 사슬로 바꾼 `Skeleton`, 관절 번호로 바꾼 `Pose`. `SkeletonError`, `parse_body`, `parse_skeleton`, `parse_pose` | numpy |
 | solve.py | `drawsmith/skeleton/` | 골격 계산 (D-03 계산 규칙, t16). 부모부터 한 번 훑으며 곡선 위 배치(뼈 길이 유지, SP-4) → IK → 로컬 회전 → overrides. 결과 `Solved`(3D 위치, 월드 회전, IK 거리, 경고). `solve`, `place_on_curve`, `local_angles` | numpy, core.quat, core.spline, skeleton.ik, skeleton.schema |
 | ik.py | `drawsmith/skeleton/` | 두 마디 해석적 IK (t16). 뿌리·목표·뼈 길이·pole → 가운데·끝 자리. 닿지 않음, 너무 가까움, pole 나란함을 알림 | numpy |
@@ -389,3 +394,5 @@ graph TD
 | 2026-12-15 | 개발 | t34 반영. D-15에 지우개 획 처리 순서·국소성·선 단위 지우기 범위·지운 자국(`mark`, `MARK_LIFT` 임시 값), D-16 지우개 명령, D-04 예시 `mark`, 명령 표, File Role Index에 `eraser.py`·`test_eraser.py` |
 | 2026-12-15 | 개발 | t24 반영. D-04에 선택 키 `view`, D-10에 측정식 문법·규칙 파일 검사·판정 4가지·종료 코드 4, File Role Index에 `measure2d.py`·`expr.py`·`rules.py`·`report.py`·`test_check.py` |
 | 2026-12-15 | 개발 | D-10 측정 연산에 `offset`(점과 직선 사이 부호 있는 거리) 추가. 척추 곡선처럼 한쪽으로 휜 정도를 재는 규칙용. File Role Index 연산 13개 |
+| 2026-12-15 | 개발 | t22 반영. D-11에 덮은 지우개 획 판정(픽셀 겹침)과 `--at` 잉크 나누기, Module Map·File Role Index에 `render/trace.py`·`provenance.py`·`test_trace.py`. `compose._passes`를 `stroke_passes`로 공개 |
+| 2026-12-15 | 개발 | t22 보완. D-11에 `--at` 빠르게 거르기(닿는 범위 박스). `render/brush.py`에 `reach`, `JITTER_WIDTH_GAIN_MAX` |

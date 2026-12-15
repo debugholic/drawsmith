@@ -135,7 +135,7 @@ def _ink(doc, shown, w, h):
                 eraser.erase(canvas, item)
                 n_erasers += 1
                 continue
-            for points, widths, alphas in _passes(item):
+            for points, widths, alphas in stroke_passes(item):
                 canvas.draw(points, widths, alphas)
                 n_passes += 1
             n_strokes += 1
@@ -143,7 +143,8 @@ def _ink(doc, shown, w, h):
     return 1.0 - transmittance, n_strokes, n_passes, n_erasers
 
 
-def _passes(s):
+def stroke_passes(s):
+    """선 하나를 브러시로 푼 패스 목록 [(points, widths, alphas), ...]. 렌더와 출처 조회(`render/trace.py`)가 같이 쓴다."""
     p = np.asarray(s["points"], dtype=np.float64)
     n = len(p)
     widths = np.broadcast_to(np.asarray(s["width"], dtype=np.float64), (n,))
