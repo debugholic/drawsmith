@@ -386,6 +386,53 @@ def _run_check(args) -> int:
     return RULE_FAILED if counts["fail"] or counts["error"] else 0
 
 
+def _run_trace(args) -> int:
+    """출처 조회. 그림 파일 오류, 없는 ID, 캔버스 밖 좌표면 1."""
+    from drawsmith.drawing import document
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.render import trace
+
+    try:
+        doc = document.load(args.file)
+        if args.at is not None:
+            result = trace.trace_at(doc, args.at[0], args.at[1])
+        else:
+            result = trace.trace_id(doc, args.stroke_id)
+    except DrawingError as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "trace", **result}, ensure_ascii=False))
+        return 0
+    if args.at is not None:
+        x, y = result["pixel"]
+        print(f"trace: 픽셀 {x}, {y}, 잉크 {result['ink']:.4f}, 선 {len(result['strokes'])}개")
+        for r in result["strokes"]:
+            erased = f", 지운 획 {', '.join(r['erased_by'])}" if r["erased_by"] else ""
+            print(f"  {r['id']} (레이어 {r['layer']}, 순서 {r['order']}): 잉크 {r['ink']:.4f}{erased}  "
+                  f"출처 {_source_text(r['source'])}")
+        return 0
+    if result["kind"] == "stroke":
+        print(f"trace: 선 {result['id']}, 레이어 {result['layer']}"
+              f"{'' if result['visible'] else ' (숨김)'}, 순서 {result['order']}")
+        print(f"  출처 {_source_text(result['source'])}")
+        hits = result["erasers"]
+        print(f"  덮은 지우개 획 {len(hits)}개" + "".join(
+            f"\n    {e['id']} (순서 {e['order']}, 세기 {e['strength']:g}, 겹친 픽셀 {e['pixels']}): "
+            f"출처 {_source_text(e['source'])}" for e in hits))
+    else:
+        print(f"trace: 지우개 획 {result['id']}, 레이어 {', '.join(result['layers'])}, 순서 {result['order']}, "
+              f"세기 {result['strength']:g}")
+        print(f"  출처 {_source_text(result['source'])}")
+        hits = result["strokes"]
+        print(f"  덮은 선 {len(hits)}개" + "".join(
+            f"\n    {s['id']} (레이어 {s['layer']}, 순서 {s['order']}, 겹친 픽셀 {s['pixels']})" for s in hits))
+    return 0
+
+
+def _source_text(source) -> str:
+    return "없음" if source is None else json.dumps(source, ensure_ascii=False)
+
+
 def _fail(args, message: str, where: str) -> int:
     if args.json:
         print(json.dumps({"ok": False, "command": args.command, "error": message, "where": where},
@@ -442,6 +489,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_geometry(args)
     if args.command in ("measure", "check"):
         return _run_check(args)
+    if args.command == "trace":
+        return _run_trace(args)
     if args.command == "regress":
         from drawsmith import regress
         return regress.run(update_flag=args.update, approve_flag=args.approve)
