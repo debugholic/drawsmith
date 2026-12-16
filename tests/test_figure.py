@@ -674,6 +674,87 @@ class BlendTest(unittest.TestCase):
         self.assertIn("caps", cm.exception.where)
 
 
+class TemplateTest(unittest.TestCase):
+    """부위 템플릿 배치 (D-22). 도안 값은 시험용이다."""
+
+    def _spec(self, cull=True):
+        return {"format": "drawsmith.template/1", "parts": [{
+            "id": "face", "frame": {"origin": "head", "x": [1, 0, 0], "up": [0, 1, 0]},
+            "surface": {"radii": [0.4, 0.5, 0.45]},
+            "strokes": [{"id": "eye", "points": [{"lon": 20, "lat": 5}, {"lon": 35, "lat": 5}], "cull": cull},
+                        {"id": "back", "points": [{"lon": 170, "lat": 0}, {"lon": 190, "lat": 0}], "cull": cull},
+                        {"id": "mark", "points": [[0, 0, 0.5], [0.1, 0, 0.5]], "width": [1, 3]}]}]}
+
+    def _place(self, spec, view="front", P=None, R=None):
+        from drawsmith.figure import template as tp
+        from drawsmith.geometry.camera import Camera
+        cam = Camera.from_view(view)
+        P = P or {"head": np.array([0.0, 6.8, 0.0])}
+        px = lambda X: cam.to_pixels(np.asarray(X, float), 100, (300, 900))[0]
+        return {s["id"]: s for s in tp.place(spec, P, {}, cam, px, "left", R)}
+
+    def test_front_culls_back(self):
+        out = self._place(self._spec())
+        self.assertIn("face/eye", out)
+        self.assertNotIn("face/back", out)
+        self.assertEqual(len(out["face/eye"]["points"]), 9)     # 겉면 두 점 사이 보간
+        x0, x1 = out["face/eye"]["points"][0][0], out["face/eye"]["points"][-1][0]
+        self.assertGreater(x1, x0)                                 # lon +는 틀 x(인물 왼쪽) = 정면 화면 오른쪽
+        self.assertEqual(out["face/mark"]["width"], [1.0, 3.0])
+        self.assertIn("face/back", self._place(self._spec(cull=False)))
+        spec = self._spec()
+        spec["parts"][0]["strokes"].append({"id": "rim", "cull": True, "points": [
+            {"p": [0.3, 0, 0], "n": [0, 0, -1]}, {"p": [0.3, -0.1, 0], "n": [0, 0, -1]},
+            {"p": [0.3, -0.2, 0], "n": [0, 0, 1]}, {"p": [0.3, -0.3, 0], "n": [0, 0, 1]}]})
+        rim = self._place(spec)["face/rim"]["points"]
+        self.assertEqual(len(rim), 2)                              # 등진 법선 두 점은 빠짐
+
+    def test_turned_head_moves_and_hides(self):
+        a = np.radians(80)                                         # 고개를 인물 왼쪽으로 80° (y축 회전)
+        R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+        spec = self._spec()
+        spec["parts"][0]["frame"] = {"origin": "head", "x": {"turn": ["head", [1, 0, 0]]}, "up": [0, 1, 0]}
+        front = self._place(spec, R={"head": np.eye(3)})["face/eye"]["points"]
+        self.assertNotIn("face/eye", self._place(spec, R={"head": R}))   # 고개를 왼쪽으로 돌리면 왼쪽(+x) 눈은 뒤로
+        spec["parts"][0]["strokes"][0]["points"] = [{"lon": -20, "lat": 5}, {"lon": -35, "lat": 5}]
+        turned = self._place(spec, R={"head": R})
+        self.assertIn("face/eye", turned)                                # 오른쪽 눈은 앞으로 와서 보임
+        self.assertNotEqual(front[0], turned["face/eye"]["points"][0])
+
+    def test_errors(self):
+        from drawsmith.figure import template as tp
+        bad = [({"format": "x"}, "format"), ({"parts": []}, "parts"),
+               ({"parts": [{"id": "a", "frame": {"origin": "head"}, "strokes": [{"id": "s", "points": [[0, 0, 0]] * 2}]}]}, "frame"),
+               ({"parts": [{"id": "a", "frame": {"origin": "head", "x": [1, 0, 0], "up": [0, 1, 0]},
+                            "strokes": [{"id": "s", "points": [{"lon": 0, "lat": 0}] * 2}]}]}, "points[0]"),
+               ({"parts": [{"id": "a", "frame": {"origin": "head", "x": [1, 0, 0], "up": [0, 1, 0]},
+                            "strokes": [{"id": "s", "points": [[0, 0, 0]] * 2, "width": [1]}]}]}, "width"),
+               ({"parts": [{"id": "a", "frame": {"origin": "head", "x": [1, 0, 0], "up": [0, 1, 0]},
+                            "strokes": [{"id": "s", "points": [{"p": [0, 0, 0], "n": [0, 0, 0]}] * 2}]}]}, "points[0]")]
+        for patch, where in bad:
+            spec = {"format": "drawsmith.template/1", **patch}
+            with self.assertRaises(tp.TemplateError, msg=patch) as cm:
+                self._place(spec)
+            self.assertIn(where, cm.exception.where)
+
+    def test_cli_place_add(self):
+        tmp = Path(tempfile.mkdtemp())
+        body = write(tmp / "b.json", {"skeleton": json.loads((FIX / "stick.skeleton.json").read_text())})
+        spec = write(tmp / "t.json", {"format": "drawsmith.template/1", "parts": [{
+            "id": "hand", "frame": {"origin": "arm.{side}.c", "x": {"turn": ["arm.{side}.b", [1, 0, 0]]},
+                                    "up": {"turn": ["arm.{side}.b", [0, 1, 0]]}},
+            "strokes": [{"id": "palm", "points": [[0, 0, 0], [0.1, -0.1, 0], [0, -0.2, 0]], "closed": True}]}]})
+        d = tmp / "d.json"
+        self.assertEqual(run("new", d, "--size", 400, 700, "--layer", "hand")[0], 0)
+        code, out = run("place", body, FIX / "stick.pose.json", spec, "--scale", 100, "--fit", 400, 700,
+                        "--add", d, "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["strokes"], ["hand/palm"])
+        self.assertEqual([s["id"] for s in json.loads(d.read_text())["strokes"]], ["hand/palm"])
+        code, out = run("place", body, FIX / "stick.pose.json", spec, "--json")
+        self.assertEqual(code, 1)
+
+
 class StyleTest(unittest.TestCase):
     """화풍 파일 체형 변형 (D-20). 배율 값은 시험용이다."""
 

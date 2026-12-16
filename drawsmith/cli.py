@@ -103,6 +103,22 @@ def build_parser() -> argparse.ArgumentParser:
                    help="덩어리 단면표의 한 면(front back out in)에 배율을 곱해 돌림 (여러 번 가능)")
     s.add_argument("--json", action="store_true")
 
+    s = sub.add_parser("place", help="부위 템플릿(drawsmith.template/1) → 시점에 맞춰 놓은 선 (D-22)")
+    s.add_argument("body", metavar="체형파일")
+    s.add_argument("pose", metavar="자세파일")
+    s.add_argument("spec", metavar="템플릿파일")
+    s.add_argument("--view", metavar="시점")
+    s.add_argument("--scale", type=float, default=SKELETON_SCALE, metavar="PX")
+    s.add_argument("--origin", nargs=2, type=float, default=SKELETON_ORIGIN, metavar=("X", "Y"))
+    s.add_argument("--fit", nargs=2, type=int, metavar=("W", "H"))
+    s.add_argument("--pad", type=float, default=0.75, metavar="H")
+    s.add_argument("--side", default="left", choices=("left", "right", "both"),
+                   help="식의 {side} 값 (기본 left). both면 {side} 부위를 두 번 놓고 ID에 .left·.right")
+    s.add_argument("--style", metavar="화풍파일", help="화풍 파일의 체형 변형(body)을 적용 (D-20)")
+    s.add_argument("-o", "--out", metavar="선파일")
+    s.add_argument("--add", metavar="그림파일", help="그림 파일에 넣기 (같은 ID는 바꿈)")
+    s.add_argument("--json", action="store_true")
+
     s = sub.add_parser("curve", help="선 파일(drawsmith.curves/1) → 선 + 측정 리포트")
     s.add_argument("spec", metavar="선계획파일")
     s.add_argument("-o", "--out", metavar="선파일", help="만든 선 저장")
@@ -407,6 +423,68 @@ def _run_mass(args) -> int:
         for k, qs in (found or {}).items():
             print(f"  {k} 꺾인 자리: " + (", ".join(f"({q['x']:g}, {q['y']:g}) {q['deg']:g}° "
                                                  f"{q['near']['name']} {q['near']['px']:g}px" for q in qs) or "없음"))
+    return 0
+
+
+def _run_place(args) -> int:
+    """부위 템플릿 배치. 성공하면 0, 파일·식 오류면 1."""
+    import time
+
+    import numpy as np
+
+    from drawsmith.drawing import document, edit
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.figure import mass, template
+    from drawsmith.geometry.camera import Camera
+    from drawsmith.io.files import load_pose
+    from drawsmith.io.style import StyleError
+    from drawsmith.skeleton.schema import SkeletonError
+    from drawsmith.skeleton.solve import solve
+
+    t0 = time.perf_counter()
+    if not args.out and not args.add:
+        return _fail(args, "-o 또는 --add가 필요합니다.", "")
+    try:
+        try:
+            sk, body, _ = _load_body(args)
+        except StyleError as exc:
+            raise SkeletonError(exc.message, exc.where) from None
+        pose = load_pose(args.pose, sk)
+        spec = dict(pose.camera or {})
+        if args.view is not None:
+            spec["view"] = args.view
+        camera = Camera.from_spec(spec)
+        solved = solve(sk, pose)
+        P = solved.positions
+        if args.fit is not None:
+            uv0, _ = camera.project(P)
+            _, _, args.origin = mass.fit(uv0, args.fit, args.scale, args.pad)
+        px = lambda X: camera.to_pixels(np.asarray(X, dtype=np.float64), args.scale, args.origin)[0]
+        data = _read_json(args.spec, template.TemplateError, "템플릿 파일")
+        named = {n: P[i] for i, n in enumerate(sk.names)}
+        turns = {n: solved.rotations[i] for i, n in enumerate(sk.names)}
+        strokes = template.place(data, named, body, camera, px, args.side, turns)
+        if args.out:
+            with open(args.out, "w", encoding="utf-8") as fh:
+                json.dump(strokes, fh, ensure_ascii=False)
+        changed = []
+        if args.add and strokes:
+            doc = document.load(args.add)
+            ids = {s["id"] for s in strokes}
+            doc["strokes"] = [s for s in doc["strokes"] if s["id"] not in ids]
+            changed = edit.add_strokes(doc, strokes, "place").changed
+            document.save(doc, args.add)
+    except (SkeletonError, template.TemplateError, DrawingError) as exc:
+        return _fail(args, exc.message, exc.where)
+    except ValueError as exc:
+        return _fail(args, str(exc), "")
+    dt = time.perf_counter() - t0
+    if args.json:
+        print(json.dumps({"ok": True, "command": "place", "strokes": [s["id"] for s in strokes], "added": changed,
+                          "origin": [round(float(v), 3) for v in args.origin], "seconds": round(dt, 3)},
+                         ensure_ascii=False))
+        return 0
+    print(f"place: 선 {len(strokes)}개" + (f", {args.add}에 {len(changed)}개 넣음" if args.add else "") + f" ({dt:.2f}초)")
     return 0
 
 
@@ -901,6 +979,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_mass(args)
     if args.command == "curve":
         return _run_curve(args)
+    if args.command == "place":
+        return _run_place(args)
     if args.command == "sheet":
         return _run_sheet(args)
     if args.command in ("measure", "check"):
