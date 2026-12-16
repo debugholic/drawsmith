@@ -27,7 +27,7 @@ python3 -m drawsmith regress drawings/ --baselines baselines/   # 그림 폴더 
 python3 -m unittest
 ```
 
-결정성은 `requirements.lock`에 적힌 환경(Python 3.14.6, numpy 2.4.6, Pillow 12.2.0, macOS arm64)에서만 보장합니다. 다른 환경에서는 픽셀이 조금 다를 수 있습니다.
+결정성은 `requirements.lock`에 적힌 환경(Python 3.14.6, numpy 2.4.6, Pillow 12.2.0, macOS arm64 또는 x86_64)에서만 보장합니다. 다른 환경에서는 픽셀이 조금 다를 수 있습니다.
 
 ## 문서
 
