@@ -284,7 +284,8 @@ def _run_mass(args) -> int:
             W, H, args.origin = mass.fit(uv0, args.fit, args.scale, args.pad)
             size = [W, H]
         px = lambda X: camera.to_pixels(np.asarray(X, dtype=np.float64), args.scale, args.origin)[0]
-        body = json.load(open(args.body, encoding="utf-8"))
+        with open(args.body, encoding="utf-8") as fh:
+            body = json.load(fh)
         data = _read_json(args.spec, mass.MassError, "덩어리 파일")
         named = {n: P[i] for i, n in enumerate(sk.names)}
         out = mass.build(data, named, body, px, args.side)
@@ -700,7 +701,11 @@ def _new(args, document, edit):
 
 def _read_json(path: str, error, kind: str = "선 파일"):
     try:
-        text = sys.stdin.read() if path == "-" else open(path, encoding="utf-8").read()
+        if path == "-":
+            text = sys.stdin.read()
+        else:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
     except FileNotFoundError:
         raise error(f"{kind}이 없습니다: {path}") from None
     try:
