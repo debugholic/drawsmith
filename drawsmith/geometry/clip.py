@@ -330,3 +330,35 @@ def _chain(pieces) -> list[np.ndarray]:
         if len(loop) >= 3:
             loops.append(shape2d.dedupe(np.array(loop)))
     return loops
+
+
+# ---------- 단면 (t46) ----------
+
+def slice_polygon(poly: np.ndarray, a, b) -> dict:
+    """선분 a→b가 폴리곤과 만나는 점과 안쪽 구간. 측정만 하고 기준값은 없다.
+
+    crossings: 만난 점 (a에서 가까운 순), spans: 안쪽 구간 [시작점, 끝점, 길이],
+    width: 안쪽 길이 합, extent: 첫 만남부터 마지막 만남까지 길이.
+    """
+    a = np.asarray(a, dtype=np.float64)
+    b = np.asarray(b, dtype=np.float64)
+    length = float(np.hypot(*(b - a)))
+    if length <= EPS:
+        raise GeometryError("자르는 선의 길이가 0입니다.")
+    c, d = _edges(poly)
+    s, _, hit = _crossings(a[None, :], b[None, :], c, d)
+    ts = np.unique(np.round(s[0][hit[0]] * length, 6)) / length
+    pts = a[None, :] + ts[:, None] * (b - a)[None, :]
+    spans = []
+    for i in range(len(ts) - 1):
+        mid = a + (ts[i] + ts[i + 1]) / 2 * (b - a)
+        if contains(poly, mid[None, :])[0]:
+            spans.append((pts[i], pts[i + 1], (ts[i + 1] - ts[i]) * length))
+    q = quantize(pts) if len(pts) else pts
+    return {
+        "crossings": q.tolist(),
+        "spans": [{"from": quantize(p).tolist(), "to": quantize(r).tolist(), "length": round(float(n), 3)}
+                  for p, r, n in spans],
+        "width": round(float(sum(n for _, _, n in spans)), 3),
+        "extent": round(float((ts[-1] - ts[0]) * length), 3) if len(ts) >= 2 else 0.0,
+    }

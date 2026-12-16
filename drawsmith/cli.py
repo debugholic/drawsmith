@@ -123,6 +123,17 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--outside", nargs="+", metavar="폴리곤파일")
     s.add_argument("--json", action="store_true")
 
+    s = sub.add_parser("slice", help="폴리곤 단면: 자르는 선과 만나는 점, 안쪽 구간, 폭")
+    s.add_argument("polygons", metavar="폴리곤파일")
+    s.add_argument("--id", nargs="+", metavar="ID", help="이 ID의 폴리곤만 (기본: 전부)")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--y", nargs="+", type=float, metavar="Y", help="가로선 y")
+    g.add_argument("--x", nargs="+", type=float, metavar="X", help="세로선 x")
+    g.add_argument("--every", type=float, metavar="PX", help="고른 폴리곤 높이 범위를 PX 간격 가로선으로")
+    g.add_argument("--line", nargs=4, type=float, action="append", metavar=("X1", "Y1", "X2", "Y2"),
+                   help="두 점 사이 선분 (여러 번 가능)")
+    s.add_argument("--json", action="store_true")
+
     s = sub.add_parser("erase", help="선 지우기(ID, 접두어), 지우개 획 넣기")
     s.add_argument("file", metavar="그림파일")
     g = s.add_mutually_exclusive_group(required=True)
@@ -726,6 +737,50 @@ def _source_text(source) -> str:
     return "없음" if source is None else json.dumps(source, ensure_ascii=False)
 
 
+def _run_slice(args) -> int:
+    """폴리곤 단면 측정. 성공하면 0, 입력 오류면 1. 파일을 쓰지 않는다."""
+    import numpy as np
+    from drawsmith.geometry import clip
+    from drawsmith.geometry.shape2d import GeometryError
+
+    try:
+        polys = clip.read_polygons(_read_json(args.polygons, GeometryError, "폴리곤 파일"), args.polygons)
+        if args.id:
+            missing = [i for i in args.id if i not in {pid for pid, _ in polys}]
+            if missing:
+                raise GeometryError(f"폴리곤 ID가 없습니다: {', '.join(missing)}", "--id")
+            polys = [(pid, pts) for pid, pts in polys if pid in args.id]
+        allpts = np.vstack([pts for _, pts in polys])
+        (x0, y0), (x1, y1) = allpts.min(axis=0) - 1, allpts.max(axis=0) + 1
+        if args.every is not None:
+            if not args.every > 0:
+                raise GeometryError("간격은 0보다 커야 합니다.", "--every")
+            ys = np.arange(np.ceil(y0 / args.every) * args.every, y1, args.every)
+            cuts = [("y", float(y), (x0, y), (x1, y)) for y in ys]
+        elif args.y:
+            cuts = [("y", y, (x0, y), (x1, y)) for y in args.y]
+        elif args.x:
+            cuts = [("x", x, (x, y0), (x, y1)) for x in args.x]
+        else:
+            cuts = [("line", list(v), (v[0], v[1]), (v[2], v[3])) for v in args.line]
+        rows = []
+        for kind, at, a, b in cuts:
+            for pid, pts in polys:
+                r = clip.slice_polygon(pts, a, b)
+                if r["crossings"]:
+                    rows.append({"id": pid, kind: at, **r})
+    except GeometryError as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "slice", "slices": rows}, ensure_ascii=False))
+    else:
+        for r in rows:
+            key = next(k for k in ("y", "x", "line") if k in r)
+            print(f"{r['id']} {key}={r[key]}: 폭 {r['width']} 양끝 {r['extent']} 구간 {len(r['spans'])}개")
+        print(f"slice: 자르는 선 {len(cuts)}개, 폴리곤 {len(polys)}개, 결과 {len(rows)}줄")
+    return 0
+
+
 def _fail(args, message: str, where: str) -> int:
     if args.json:
         print(json.dumps({"ok": False, "command": args.command, "error": message, "where": where},
@@ -784,6 +839,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_skeleton(args)
     if args.command in ("shape", "clip"):
         return _run_geometry(args)
+    if args.command == "slice":
+        return _run_slice(args)
     if args.command == "mass":
         return _run_mass(args)
     if args.command == "curve":

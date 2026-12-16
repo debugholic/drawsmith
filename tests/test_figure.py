@@ -296,3 +296,47 @@ class MeasureOpsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SliceTest(unittest.TestCase):
+    """t46: 폴리곤 단면 측정."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "p.json"
+        # 사각형 하나, U자 하나 (가로선이 두 구간으로 나뉨)
+        self.path.write_text(json.dumps({"format": "drawsmith.polygons/1", "polygons": [
+            {"id": "box", "points": [[0, 0], [100, 0], [100, 50], [0, 50]]},
+            {"id": "u", "points": [[200, 0], [220, 0], [220, 80], [260, 80], [260, 0], [280, 0],
+                                   [280, 100], [200, 100]]},
+        ]}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_y_width_and_spans(self):
+        code, out = run("slice", self.path, "--y", 25, 40, "--json")
+        self.assertEqual(code, 0)
+        rows = {(r["id"], r["y"]): r for r in json.loads(out)["slices"]}
+        self.assertEqual(rows[("box", 25.0)]["width"], 100.0)
+        u = rows[("u", 40.0)]
+        self.assertEqual(len(u["spans"]), 2)
+        self.assertEqual(u["width"], 40.0)
+        self.assertEqual(u["extent"], 80.0)
+
+    def test_id_every_and_line(self):
+        code, out = run("slice", self.path, "--id", "box", "--every", 20, "--json")
+        self.assertEqual(code, 0)
+        rows = json.loads(out)["slices"]
+        self.assertEqual({r["id"] for r in rows}, {"box"})
+        self.assertEqual([r["y"] for r in rows], [0.0, 20.0, 40.0])
+        code, out = run("slice", self.path, "--line", 0, 0, 100, 50, "--json")
+        r = json.loads(out)["slices"][0]
+        self.assertAlmostEqual(r["width"], 111.803, places=3)
+
+    def test_errors(self):
+        code, out = run("slice", self.path, "--id", "nope", "--y", 1, "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["where"], "--id")
+        code, out = run("slice", self.path, "--line", 5, 5, 5, 5, "--json")
+        self.assertEqual(code, 1)
