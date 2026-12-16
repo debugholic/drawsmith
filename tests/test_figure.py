@@ -32,6 +32,14 @@ def circle(cx, cy, r, n=120):
     return np.stack([cx + r * np.cos(t), cy + r * np.sin(t)], 1)
 
 
+def horseshoe(cx=200, cy=200, R=100, r=60, n=60):
+    """위로 둥근 말굽 (화면 좌표, y 아래). 바깥 호 → 안쪽 호. 안쪽 호만 자르면 자체 감김이 부모와 반대."""
+    t = np.linspace(0, np.pi, n)
+    outer = np.stack([cx + R * np.cos(t), cy - R * np.sin(t)], 1)
+    inner = np.stack([cx + r * np.cos(t[::-1]), cy - r * np.sin(t[::-1])], 1)
+    return np.vstack([outer, inner])
+
+
 def write(path, obj):
     path.write_text(json.dumps(obj), encoding="utf-8")
     return path
@@ -63,6 +71,14 @@ class CurveMathTest(unittest.TestCase):
         for end in (B[0], B[-1]):
             self.assertLess(cv.dist_to_poly(end, S), 1.0)
         self.assertLess(cv.bend(B, 165, 3)["corner_deg"], cv.bend(S, 165, 3)["corner_deg"])
+
+
+    def test_piece_side_follows_parent(self):
+        S = cv.resample(np.vstack([horseshoe(), horseshoe()[:1]]), 3)
+        inner = cv.cut_open(S, [150, 200], [250, 200])
+        self.assertNotEqual(cv.closed_side(inner), cv.closed_side(S))   # 자체 감김은 부모와 반대
+        self.assertEqual(cv.piece_side(S, inner), cv.closed_side(S))
+        self.assertEqual(cv.piece_side(S, inner[::-1]), -cv.closed_side(S))
 
 
 class CommandTest(unittest.TestCase):
@@ -149,6 +165,19 @@ class CommandTest(unittest.TestCase):
         doc = document.load(d)
         doc2, res = batch.apply_commands(doc, [{"op": "curves.add", "spec": str(curves)}])
         self.assertEqual(len(doc2["strokes"]), 4)
+
+    def test_light_on_cut_piece_uses_parent_side(self):
+        S = cv.resample(np.vstack([horseshoe(), horseshoe()[:1]]), 3)[:-1]
+        write(self.tmp / "p.json", {"format": "drawsmith.polygons/1",
+                                    "polygons": [{"id": "shoe", "points": S.round(2).tolist()}]})
+        c = write(self.tmp / "c.json", {"format": "drawsmith.curves/1", "lines": {"shoe": "p.json#shoe"}, "curves": [
+            {"id": "inner", "line": "shoe", "cut": [[150, 200], [250, 200]],
+             "light": {"from": [0, -1], "width": [1, 3]}}]})
+        code, out = run("curve", c, "-o", self.tmp / "s.json")
+        self.assertEqual(code, 0, out)
+        (s,) = json.loads((self.tmp / "s.json").read_text())
+        # 빛은 위에서. 안쪽 호 꼭대기의 바깥(빈 곳)은 아래쪽이라 그늘, 굵어야 한다 (자체 감김으로 정하면 1.0)
+        self.assertGreater(s["width"][len(s["width"]) // 2], 2.5)
 
     def test_bad_light(self):
         c = write(self.tmp / "c.json", {"format": "drawsmith.curves/1", "curves": [

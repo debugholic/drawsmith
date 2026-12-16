@@ -18,6 +18,7 @@
 - "splice": {"on": 선, "with": [선...]}   닫힌 선의 구간을 고른 선들로 바꾼 닫힌 선
 뒤처리 (선택): "fair": σ(열린 선 잔 굽음 펴기), "smooth": σ(닫힌 선 평활), "step": px
 선으로 내기 (선택): "emit": 거짓이면 이름만 남김. "width", "alpha", 또는 "light": {"from": [x, y], "width": [lo, hi], "alpha": [lo, hi]}.
+  "light"의 바깥쪽: 닫힌 선은 감김 방향, "cut" 조각은 부모 닫힌 선 기준, 그 밖의 열린 선은 선 자체 감김.
   "brush", "source"(메모·근거), "clip": {"outside": [선...]} 또는 {"inside": [...]}
 측정 (자동): length, corner_deg, crowd_deg, shelf_px, concave_px, reversals, fair_shift,
   join(이음 꺾임: "join": 선 또는 chain·bridge의 "on"), "label": [선...] 이면 가까운 선 이름 구간
@@ -72,7 +73,7 @@ def load_lines(refs: dict, base: Path) -> dict:
             pid = next(iter(polys))
         if pid not in polys:
             raise CurveError(f"폴리곤 ID가 없습니다: {pid!r}", f"lines.{name}")
-        out[name] = {"points": polys[pid], "closed": True}
+        out[name] = {"points": polys[pid], "closed": True, "side": cv.closed_side(polys[pid])}
     return out
 
 
@@ -119,6 +120,7 @@ def evaluate(spec: dict, base: Path, made: dict | None = None) -> tuple[list, li
         kind = kinds[0]
         step = float(c.get("step", 3.0))
         raw = None
+        side = None
         join_on = c.get("join")
         if kind == "chain":
             Q = np.array([point(q, f"{w}.chain[{j}]") for j, q in enumerate(c["chain"])])
@@ -134,10 +136,13 @@ def evaluate(spec: dict, base: Path, made: dict | None = None) -> tuple[list, li
             closed, join_on = False, join_on or b.get("on")
         elif kind == "line":
             L = line(c["line"], w + ".line")
-            P, closed = L["points"], L["closed"]
+            P, closed, side = L["points"], L["closed"], L.get("side")
             if "cut" in c:
                 a, z = (point(q, f"{w}.cut[{j}]") for j, q in enumerate(c["cut"]))
+                parent, was_closed = P, closed
                 P, closed = cv.cut_open(P, a, z, longer=bool(c.get("longer"))), False
+                if was_closed:
+                    side = cv.piece_side(parent, P)
         else:
             sp = c["splice"]
             P = line(sp.get("on"), w + ".splice.on")["points"]
@@ -153,7 +158,9 @@ def evaluate(spec: dict, base: Path, made: dict | None = None) -> tuple[list, li
             P = cv.resample(P, step, closed=closed)
             P = cv.cyc_smooth(P, float(c["smooth"])) if closed else cv.gsmooth(P, float(c["smooth"]))
         P = cv.as_points(P)
-        named[c["id"]] = {"points": P, "closed": closed}
+        if closed:
+            side = cv.closed_side(P)
+        named[c["id"]] = {"points": P, "closed": closed, "side": side}
         if made is not None:
             made[c["id"]] = named[c["id"]]
 
@@ -172,11 +179,11 @@ def evaluate(spec: dict, base: Path, made: dict | None = None) -> tuple[list, li
 
         if c.get("emit", True) is False:
             continue
-        strokes += _emit(c, P, closed, named, line, w, r)
+        strokes += _emit(c, P, closed, side, named, line, w, r)
     return strokes, report
 
 
-def _emit(c, P, closed, named, line, w, r):
+def _emit(c, P, closed, side, named, line, w, r):
     layer = c.get("layer") or c["id"].split("/")[0]
     source = dict(c.get("source") or {})
     if c.get("note"):
@@ -187,7 +194,8 @@ def _emit(c, P, closed, named, line, w, r):
         fr = lt.get("from") if isinstance(lt, dict) else None
         if not (isinstance(fr, list) and len(fr) == 2 and np.hypot(*map(float, fr)) > 1e-9):
             raise CurveError("light.from은 길이가 0이 아닌 화면 방향 [x, y]여야 합니다.", w + ".light.from")
-        pts, width, alpha = cv.light_weight(P, lt["from"], lt.get("width", [1.3, 3.6]), lt.get("alpha"), closed=closed)
+        pts, width, alpha = cv.light_weight(P, lt["from"], lt.get("width", [1.3, 3.6]), lt.get("alpha"), closed=closed,
+                                               side=side)
         width = [round(float(x), 2) for x in width]
         alpha = [round(float(x), 3) for x in alpha]
     else:
