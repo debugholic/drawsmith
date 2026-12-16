@@ -404,13 +404,16 @@ def _run_curve(args) -> int:
         return 0
     print(f"curve: 선 {len(strokes)}개" + (f", {args.add}에 {len(changed)}개 넣음" if args.add else "") + f" ({dt:.2f}초)")
     for r in report:
-        extra = "".join(f"  {k} {r[k]}" for k in ("join_deg", "fair_shift") if k in r)
+        extra = "".join(f"  {k} {r[k]}" for k in ("ends", "join_deg", "end_gap_px", "end_inside", "end_corner_deg",
+                                                  "fair_shift") if k in r)
         print(f"  {r['id']}: 길이 {r['length']:g}  꺾임 {r['corner_deg']:g}  몰림 {r['crowd_deg']:g}  "
               f"선반 {r['shelf_px']:g}  오목 {r['concave_px']:g}  뒤집힘 {r['reversals']}{extra}")
         for run in r.get("runs", []):
             print(f"      {run['line']}: {run['points']}점 {run['from']} → {run['to']}")
         if "corners" in r:
-            print("      꺾인 자리: " + (", ".join(f"({q['x']:g}, {q['y']:g}) {q['deg']:g}°" for q in r["corners"]) or "없음"))
+            print("      꺾인 자리: " + (", ".join(f"({q['x']:g}, {q['y']:g}) {q['deg']:g}°"
+                                            + (f" 끝에서 {q['from_end']:g}px" if "from_end" in q else "")
+                                            for q in r["corners"]) or "없음"))
     for n in notices:
         print(f"  주의: {n}")
     return 0
