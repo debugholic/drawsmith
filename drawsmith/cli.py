@@ -316,7 +316,8 @@ def _run_mass(args) -> int:
         data = _read_json(args.spec, mass.MassError, "덩어리 파일")
         data = mass.override(data, body, args.set, args.section_mul)
         named = {n: P[i] for i, n in enumerate(sk.names)}
-        out = mass.build(data, named, body, px, args.side)
+        info: dict = {}
+        out = mass.build(data, named, body, px, args.side, info)
         balance = mass.balance(data, named, body, px, args.side) if "balance" in data else None
     except (SkeletonError, mass.MassError) as exc:
         return _fail(args, exc.message, exc.where)
@@ -345,6 +346,7 @@ def _run_mass(args) -> int:
     if args.json:
         print(json.dumps({"ok": True, "command": "mass", "camera": cam, "out": args.out,
                           "polygons": {k: len(v) for k, v in out.items()}, "balance": balance,
+                          **({"joints": info["joints"]} if info.get("joints") else {}),
                           **({"corners": found} if found is not None else {}),
                           "seconds": round(dt, 3),
                           "warnings": list(solved.warnings)}, ensure_ascii=False))
