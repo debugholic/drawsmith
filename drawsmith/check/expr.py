@@ -26,6 +26,10 @@
 - `overlap`: `a`, `b`(다각형) → 겹친 넓이(px²)
 - `bbox`: `of`(점 묶음), `get`(`x0`, `y0`, `x1`, `y1`, `width`, `height`, 빼면 사각형) → 숫자 또는 사각형
 - `count`: `strokes`(접두어), `layer`(레이어 ID). 둘 다 선택 → 선 개수
+- `bend`: `of`(점 묶음, 보통 선 하나), `get`(`corner_deg` 꺾임, `crowd_deg` 몰림, `shelf_px` 선반,
+  `concave_px` 오목), 선택 `scale`(1H당 px, 기본 165), `closed`(참이면 닫힌 고리로 봄) → 숫자
+- `reversals`: `of` → 굽음 방향이 뒤집힌 횟수
+- `join`: `of`(이은 선), `base`(바탕 선), 선택 `get`(`start`, `end`, 빼면 둘 중 큰 값) → 이음 꺾임(도)
 
 결과 숫자와 좌표는 소수 6자리로 반올림한다 (D-06). 규칙 판정도 반올림한 값으로 한다.
 근거는 실제로 읽은 기준점 이름과 선 ID다.
@@ -56,6 +60,9 @@ _OPS = {
     "overlap": (("a", "b"), ()),
     "bbox": (("of",), ("get",)),
     "count": ((), ("strokes", "layer")),
+    "bend": (("of", "get"), ("scale", "closed")),
+    "reversals": (("of",), ()),
+    "join": (("of", "base"), ("get",)),
 }
 OPS = tuple(_OPS)
 
@@ -260,6 +267,35 @@ class _Context:
                  if (prefix is None or s["id"].startswith(prefix)) and (layer is None or s["layer"] == layer)]
         self.evidence.strokes.update(found)
         return Value("number", float(len(found)))
+
+    def _op_bend(self, e, w):
+        from drawsmith.figure import curve as cv
+
+        keys = ("corner_deg", "crowd_deg", "shelf_px", "concave_px")
+        if e["get"] not in keys:
+            raise MeasureError(f"모르는 값입니다: {e['get']!r} (가능: {', '.join(keys)})", _join(w, "get"))
+        P = self.points(e["of"], _join(w, "of"))
+        if e.get("closed"):
+            P = np.vstack([P, P[:1]])
+        scale = self.number(e.get("scale", 165), _join(w, "scale"))
+        try:
+            return Value("number", float(cv.bend(P, scale, 3.0)[e["get"]]))
+        except ValueError as exc:
+            raise MeasureError(str(exc), _join(w, "of")) from None
+
+    def _op_reversals(self, e, w):
+        from drawsmith.figure import curve as cv
+
+        return Value("number", float(cv.reversals(self.points(e["of"], _join(w, "of")), 3.0)))
+
+    def _op_join(self, e, w):
+        from drawsmith.figure import curve as cv
+
+        a, b = cv.join_deg(self.points(e["of"], _join(w, "of")), self.points(e["base"], _join(w, "base")))
+        get = e.get("get")
+        if get not in (None, "start", "end"):
+            raise MeasureError(f"모르는 값입니다: {get!r} (가능: start, end)", _join(w, "get"))
+        return Value("number", float({"start": a, "end": b}.get(get, max(a, b))))
 
     # ---------- 참조 ----------
 

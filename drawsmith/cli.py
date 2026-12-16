@@ -72,6 +72,31 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"1단위(H)당 픽셀 (기본 {SKELETON_SCALE:g})")
     s.add_argument("--origin", nargs=2, type=float, default=SKELETON_ORIGIN, metavar=("X", "Y"),
                    help="카메라 목표점의 픽셀 위치 (기본 %g %g)" % SKELETON_ORIGIN)
+    s.add_argument("--fit", nargs=2, type=int, metavar=("W", "H"),
+                   help="인물을 W×H 종이 가운데 두는 origin을 계산 (--origin 무시, 인물이 크면 종이를 늘림)")
+    s.add_argument("--pad", type=float, default=0.75, metavar="H", help="--fit 여백 (기본 0.75H)")
+    s.add_argument("-o", "--out", metavar="JSON", help="--json 결과를 파일로도 저장 (curve의 joints로 씀)")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("mass", help="덩어리 파일 → 덩어리·그룹 바깥선 폴리곤 파일")
+    s.add_argument("body", metavar="체형파일")
+    s.add_argument("pose", metavar="자세파일")
+    s.add_argument("spec", metavar="덩어리파일")
+    s.add_argument("--view", metavar="시점")
+    s.add_argument("--scale", type=float, default=SKELETON_SCALE, metavar="PX")
+    s.add_argument("--origin", nargs=2, type=float, default=SKELETON_ORIGIN, metavar=("X", "Y"))
+    s.add_argument("--fit", nargs=2, type=int, metavar=("W", "H"))
+    s.add_argument("--pad", type=float, default=0.75, metavar="H")
+    s.add_argument("--side", default="left", help="식의 {side} 값 (기본 left)")
+    s.add_argument("-o", "--out", required=True, metavar="폴리곤파일")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("curve", help="선 파일(drawsmith.curves/1) → 선 + 측정 리포트")
+    s.add_argument("spec", metavar="선계획파일")
+    s.add_argument("-o", "--out", metavar="선파일", help="만든 선 저장")
+    s.add_argument("--add", metavar="그림파일", help="만든 선을 그림 파일에 넣기. 같은 ID 선은 바꿈")
+    s.add_argument("--polygons", metavar="폴리곤파일", help="닫힌 선을 폴리곤 파일로 저장 (다음 선 계획에서 씀)")
+    s.add_argument("--only", nargs="+", metavar="ID", help="리포트에 보일 ID (접두어)")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("project", help="임의 3D 점 투영")
@@ -133,9 +158,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--frame", type=int, required=True)
     s.add_argument("--map", required=True, metavar="대응파일")
 
-    s = sub.add_parser("sheet", help="시트 배치")
+    s = sub.add_parser("sheet", help="그림 여러 장, 또는 한 그림 위 시도 선마다 한 칸씩 늘어놓기")
     s.add_argument("files", nargs="+", metavar="그림파일")
     s.add_argument("-o", "--out", required=True, metavar="PNG")
+    s.add_argument("--try", dest="tries", metavar="선파일",
+                   help="선 파일의 선마다 한 칸. 그림 파일 첫 장 렌더 위에 빨갛게 겹침")
+    s.add_argument("--crop", nargs=4, type=float, metavar=("X0", "Y0", "X1", "Y1"))
+    s.add_argument("--around", type=float, default=0, metavar="PX",
+                   help="--try에서 칸마다 그 선 둘레 PX 여백만큼 잘라 같은 크기로 맞춤")
+    s.add_argument("--cols", type=int, default=3)
+    s.add_argument("--width", type=int, default=0, metavar="PX", help="칸 너비 (0이면 원래 크기)")
+    s.add_argument("--layers", nargs="+", metavar="ID")
+    s.add_argument("--json", action="store_true")
     return p
 
 
@@ -169,6 +203,12 @@ def _run_skeleton(args) -> int:
         except ValueError as exc:
             raise SkeletonError(str(exc), "--scale") from None
         solved = solve(sk, pose)
+        size = None
+        if args.fit is not None:
+            from drawsmith.figure.mass import fit
+            uv0, _ = camera.project(solved.positions)
+            W, H, origin = fit(uv0, args.fit, args.scale, args.pad)
+            args.origin, size = origin, [W, H]
     except SkeletonError as exc:
         if args.json:
             print(json.dumps({"ok": False, "command": "skeleton", "error": exc.message, "where": exc.where},
@@ -192,18 +232,206 @@ def _run_skeleton(args) -> int:
                           "foreshortening": r(camera.foreshortening(P[p], P[i]))})
     ik = {name: {"target": r(v["target"]), "distance": r(v["distance"])} for name, v in solved.ik.items()}
     view = {"view": spec.get("view", "front"), "yaw": camera.yaw, "pitch": camera.pitch,
-            "target": list(camera.target), "scale": args.scale, "origin": list(args.origin)}
+            "target": list(camera.target), "scale": args.scale, "origin": r(args.origin)}
+    if size is not None:
+        view["size"] = size
     warnings = list(solved.warnings)
+    out = {"ok": True, "command": "skeleton", "camera": view, "joints": joints, "bones": bones,
+           "ik": ik, "warnings": warnings}
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, ensure_ascii=False)
     if args.json:
-        print(json.dumps({"ok": True, "command": "skeleton", "camera": view, "joints": joints, "bones": bones,
-                          "ik": ik, "warnings": warnings}, ensure_ascii=False))
+        print(json.dumps(out, ensure_ascii=False))
     else:
         for msg in warnings:
             print(f"drawsmith skeleton: 경고: {msg}", file=sys.stderr)
         print(f"skeleton: 관절 {len(joints)}개, 뼈 {len(bones)}개, 시점 {view['view']} "
               f"(yaw {camera.yaw:g}, pitch {camera.pitch:g}), IK {len(ik)}개, 경고 {len(warnings)}개")
+        if size is not None:
+            print(f"  종이 {size[0]}×{size[1]}, origin {view['origin'][0]:g} {view['origin'][1]:g}")
         for j in joints:
             print(f"  {j['name']}: 픽셀 {j['pixel'][0]:g}, {j['pixel'][1]:g}  깊이 {j['depth']:g}")
+    return 0
+
+
+def _run_mass(args) -> int:
+    """덩어리 바깥선. 성공하면 0, 파일·식 오류면 1."""
+    import time
+
+    import numpy as np
+
+    from drawsmith.figure import mass
+    from drawsmith.geometry.camera import Camera
+    from drawsmith.geometry.clip import POLYGONS_FORMAT
+    from drawsmith.io.files import load_pose, load_skeleton
+    from drawsmith.skeleton.schema import SkeletonError
+    from drawsmith.skeleton.solve import solve
+
+    t0 = time.perf_counter()
+    try:
+        sk = load_skeleton(args.body)
+        pose = load_pose(args.pose, sk)
+        spec = dict(pose.camera or {})
+        if args.view is not None:
+            spec["view"] = args.view
+        camera = Camera.from_spec(spec)
+        solved = solve(sk, pose)
+        P = solved.positions
+        size = None
+        if args.fit is not None:
+            uv0, _ = camera.project(P)
+            W, H, args.origin = mass.fit(uv0, args.fit, args.scale, args.pad)
+            size = [W, H]
+        px = lambda X: camera.to_pixels(np.asarray(X, dtype=np.float64), args.scale, args.origin)[0]
+        body = json.load(open(args.body, encoding="utf-8"))
+        data = _read_json(args.spec, mass.MassError, "덩어리 파일")
+        named = {n: P[i] for i, n in enumerate(sk.names)}
+        out = mass.build(data, named, body, px, args.side)
+        balance = mass.balance(data, named, body, px, args.side) if "balance" in data else None
+    except (SkeletonError, mass.MassError) as exc:
+        return _fail(args, exc.message, exc.where)
+    except ValueError as exc:
+        return _fail(args, str(exc), "")
+    polys = {"format": POLYGONS_FORMAT,
+             "polygons": [{"id": k, "points": [[round(float(x), 2), round(float(y), 2)] for x, y in v]}
+                          for k, v in out.items()]}
+    with open(args.out, "w", encoding="utf-8") as fh:
+        json.dump(polys, fh, ensure_ascii=False)
+    cam = {"scale": args.scale, "origin": [round(float(v), 3) for v in args.origin]}
+    if size:
+        cam["size"] = size
+    dt = time.perf_counter() - t0
+    if args.json:
+        print(json.dumps({"ok": True, "command": "mass", "camera": cam, "out": args.out,
+                          "polygons": {k: len(v) for k, v in out.items()}, "balance": balance,
+                          "seconds": round(dt, 3),
+                          "warnings": list(solved.warnings)}, ensure_ascii=False))
+    else:
+        print(f"mass: 바깥선 {len(out)}개 → {args.out} ({dt:.2f}초)"
+              + (f", 종이 {size[0]}×{size[1]}" if size else "") + f", origin {cam['origin'][0]:g} {cam['origin'][1]:g}")
+        print("  " + ", ".join(f"{k} {len(v)}" for k, v in out.items()))
+        if balance:
+            print(f"  무게중심 픽셀 {balance['pixel'][0]:g}, {balance['pixel'][1]:g}, 지지 x "
+                  f"{balance['support_x'][0]:g}~{balance['support_x'][1]:g}, "
+                  f"{'지지 안' if balance['inside'] else '지지 밖'} ({balance['offset_px']:+g}px)")
+    return 0
+
+
+def _run_curve(args) -> int:
+    """선 계획 평가. 성공하면 0, 파일 오류면 1. --add면 그림 파일에 넣는다 (같은 ID는 바꿈)."""
+    import time
+    from pathlib import Path
+
+    from drawsmith.drawing import document, edit
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.figure import curves
+
+    t0 = time.perf_counter()
+    try:
+        data = _read_json(args.spec, curves.CurveError, "선 계획 파일")
+        base = Path(".") if args.spec == "-" else Path(args.spec).resolve().parent
+        made: dict = {}
+        strokes, report = curves.evaluate(data, base, made)
+        if args.polygons:
+            from drawsmith.geometry.clip import POLYGONS_FORMAT
+            polys = [{"id": k, "points": [[round(float(x), 2), round(float(y), 2)] for x, y in v["points"]]}
+                     for k, v in made.items() if v["closed"]]
+            with open(args.polygons, "w", encoding="utf-8") as fh:
+                json.dump({"format": POLYGONS_FORMAT, "polygons": polys}, fh, ensure_ascii=False)
+        if args.out:
+            with open(args.out, "w", encoding="utf-8") as fh:
+                json.dump(strokes, fh, ensure_ascii=False)
+        changed = []
+        if args.add and strokes:
+            doc = document.load(args.add)
+            ids = {s["id"] for s in strokes}
+            doc["strokes"] = [s for s in doc["strokes"] if s["id"] not in ids]
+            changed = edit.add_strokes(doc, strokes, "curves").changed
+            document.save(doc, args.add)
+    except curves.CurveError as exc:
+        return _fail(args, exc.message, exc.where)
+    except DrawingError as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.only:
+        report = [r for r in report if any(r["id"].startswith(p) for p in args.only)]
+    dt = time.perf_counter() - t0
+    if args.json:
+        print(json.dumps({"ok": True, "command": "curve", "report": report, "strokes": len(strokes),
+                          "added": changed, "seconds": round(dt, 3), "warnings": []}, ensure_ascii=False))
+        return 0
+    print(f"curve: 선 {len(strokes)}개" + (f", {args.add}에 {len(changed)}개 넣음" if args.add else "") + f" ({dt:.2f}초)")
+    for r in report:
+        extra = "".join(f"  {k} {r[k]}" for k in ("join_deg", "fair_shift") if k in r)
+        print(f"  {r['id']}: 길이 {r['length']:g}  꺾임 {r['corner_deg']:g}  몰림 {r['crowd_deg']:g}  "
+              f"선반 {r['shelf_px']:g}  오목 {r['concave_px']:g}  뒤집힘 {r['reversals']}{extra}")
+        for run in r.get("runs", []):
+            print(f"      {run['line']}: {run['points']}점 {run['from']} → {run['to']}")
+    return 0
+
+
+def _run_sheet(args) -> int:
+    """시트. 성공하면 0, 파일 오류면 1."""
+    import time
+
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    from drawsmith.drawing import document
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.render import compose
+
+    t0 = time.perf_counter()
+    try:
+        tiles = []
+        if args.tries:
+            doc = document.load(args.files[0])
+            base = Image.fromarray(compose.render(doc, args.layers).image)
+            tries = _read_json(args.tries, DrawingError)
+            tries = [tries] if isinstance(tries, dict) else tries
+            for s in tries:
+                im = base.copy()
+                ImageDraw.Draw(im).line([tuple(q) for q in s["points"]], fill=(220, 20, 20), width=2)
+                if args.around:
+                    q = np.asarray(s["points"], dtype=np.float64)
+                    (x0, y0), (x1, y1) = q.min(0), q.max(0)
+                    r = max(x1 - x0, y1 - y0) / 2 + args.around
+                    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                    im = im.crop((int(cx - r), int(cy - r), int(cx + r), int(cy + r))).resize((360, 360))
+                tiles.append((s["id"], im))
+        else:
+            for f in args.files:
+                if f.lower().endswith(".png"):
+                    tiles.append((f.rsplit("/", 1)[-1], Image.open(f).convert("RGB")))
+                else:
+                    doc = document.load(f)
+                    tiles.append((f.rsplit("/", 1)[-1].split(".")[0],
+                                  Image.fromarray(compose.render(doc, args.layers).image)))
+    except (DrawingError, OSError) as exc:
+        return _fail(args, getattr(exc, "message", str(exc)), getattr(exc, "where", ""))
+    if args.crop:
+        tiles = [(n, im.crop(tuple(int(v) for v in args.crop))) for n, im in tiles]
+    if args.width:
+        tiles = [(n, im.resize((args.width, max(1, round(im.height * args.width / im.width))))) for n, im in tiles]
+    w = max(im.width for _, im in tiles)
+    h = max(im.height for _, im in tiles)
+    cols = max(1, min(args.cols, len(tiles)))
+    rows = -(-len(tiles) // cols)
+    sheet = Image.new("RGB", (w * cols, h * rows), "white")
+    dr = ImageDraw.Draw(sheet)
+    font = ImageFont.truetype(str(compose.FONT_PATH), 16)
+    for k, (name, im) in enumerate(tiles):
+        x, y = (k % cols) * w, (k // cols) * h
+        sheet.paste(im, (x, y))
+        dr.text((x + 6, y + 4), name, fill=(0, 0, 0), font=font)
+    sheet.save(args.out)
+    dt = time.perf_counter() - t0
+    if args.json:
+        print(json.dumps({"ok": True, "command": "sheet", "out": args.out, "tiles": [n for n, _ in tiles],
+                          "size": [sheet.width, sheet.height], "seconds": round(dt, 3), "warnings": []},
+                         ensure_ascii=False))
+    else:
+        print(f"sheet: {len(tiles)}칸 → {args.out} ({sheet.width}×{sheet.height}, {dt:.2f}초)")
     return 0
 
 
@@ -491,6 +719,12 @@ def main(argv: list[str] | None = None) -> int:
         return _run_skeleton(args)
     if args.command in ("shape", "clip"):
         return _run_geometry(args)
+    if args.command == "mass":
+        return _run_mass(args)
+    if args.command == "curve":
+        return _run_curve(args)
+    if args.command == "sheet":
+        return _run_sheet(args)
     if args.command in ("measure", "check"):
         return _run_check(args)
     if args.command == "trace":

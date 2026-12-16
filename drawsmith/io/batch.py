@@ -38,6 +38,7 @@ _OPS = {
     "erase.ids": (("ids",), ()),
     "erase.prefix": (("prefix",), ()),
     "erase.add": (("erasers",), ()),
+    "curves.add": (("spec",), ()),
 }
 
 
@@ -111,4 +112,29 @@ def _apply_one(doc, cmd, where: str) -> edit.EditResult:
         return edit.erase_items(doc, prefix=cmd["prefix"], where=where)
     if op == "erase.add":
         return edit.add_erasers(doc, cmd["erasers"], f"{where}.erasers")
+    if op == "curves.add":
+        return _add_curves(doc, cmd["spec"], f"{where}.spec")
     return edit.set_layer_visible(doc, cmd["id"], cmd["visible"], where)
+
+
+def _add_curves(doc, spec, where: str) -> edit.EditResult:
+    """선 계획(파일 경로 또는 객체)을 계산해 선을 넣는다. 같은 ID 선은 바꾼다."""
+    from drawsmith.figure import curves
+
+    base = Path(".")
+    if isinstance(spec, str):
+        path = Path(spec)
+        try:
+            spec = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise DrawingError(f"선 계획 파일이 없습니다: {path}", where) from None
+        except json.JSONDecodeError as exc:
+            raise DrawingError(f"선 계획 파일이 JSON이 아닙니다: {exc.msg}", where) from None
+        base = path.resolve().parent
+    try:
+        strokes, _ = curves.evaluate(spec, base)
+    except curves.CurveError as exc:
+        raise DrawingError(exc.message, f"{where}.{exc.where}" if exc.where else where) from None
+    ids = {s["id"] for s in strokes}
+    doc["strokes"] = [s for s in doc["strokes"] if s["id"] not in ids]
+    return edit.add_strokes(doc, strokes, where)
