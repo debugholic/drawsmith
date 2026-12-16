@@ -229,6 +229,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - `mass <체형 파일> <자세 파일> <덩어리 파일>`: 덩어리 파일 `drawsmith.masses/1`(틀, 변수, 관 덩어리의 축·앞 방향·단면표·볼록, 타원체, 그룹)을 계산해 화면 바깥선을 `drawsmith.polygons/1`로 쓴다. 식은 선언형 JSON(관절 이름, 틀 축, 변수, `add`·`sub`·`mul`·`mid`·`unit`·`neg`·`reject`·`cross`, 체형 파일 값 `landmark`·`rest`·`section`)이고 코드를 실행하지 않는다. 바깥선은 덩어리 단면 고리를 투영한 볼록 껍질들을 마스크로 합쳐 등고선을 딴다. `--corners DEG`는 바깥선마다 꺾임이 DEG 이상인 자리를 내고, 자리마다 가장 가까운 이름 붙은 점(관절과 덩어리 파일 선택 `marks: {이름: 식}`)을 `near: {name, px}`로 붙인다. 이름과 위치는 파일 쪽이 정한다. 선택 `balance`(분절 위치·질량, 지지점)로 무게중심 픽셀과 지지 범위 안인지 낸다. 관절 이름과 질량 값은 모두 파일에서 온다 (AC-10).
 - `curve <선 계획 파일>`: 선 계획 `drawsmith.curves/1`에서 선을 만든다. 모양은 `chain`(찍은 점 잇기), `bridge`(닫힌 선 모서리를 잇는 선, 부풀림 비율), `line`(닫힌 선 또는 두 점 사이 조각), `splice`(닫힌 선 구간을 고른 선으로 바꿈). 뒤처리 `fair`·`smooth`, 굵기·진하기는 값 또는 빛 방향(`light`, 바깥쪽은 닫힌 선의 감김으로 정하고 `cut` 조각은 부모 닫힌 선을 따른다), 가림은 `clip`. 항목마다 굽음 측정(꺾임, 몰림, 선반, 오목, 굽음 뒤집힘, 이음 꺾임, 편 거리)을 리포트로 낸다. `-o`는 선 파일, `--add`는 그림 파일에 넣기(같은 ID는 바꿈), `--polygons`는 닫힌 결과를 폴리곤 파일로. `--corners DEG`는 항목마다 꺾임이 DEG 이상인 자리(`corners: [{x, y, deg}]`, 호 길이 `--merge` px 안은 하나로 묶고 가장 큰 꺾임을 남김)를 리포트에 넣는다. 기준값은 부르는 쪽이 정하고, 도구는 자리만 알린다. bridge 항목에 `"try": {"near": [...], "half": [...], "bulge": [...], "sigma": [...]}`를 적고 `--tries`를 주면 조합마다 탐색 선 `explore/<id>/<값>`(예: `explore/l_heel/n978,1218_h55_b0.25`)을 그 항목 바로 앞에 만들어 같이 측정한다. 원래 항목은 그대로이고, 플래그가 없으면 `try`는 무시한다. 탐색 선의 `source.try`에 조합 값이 있다. 어느 후보를 고를지는 부르는 쪽이 정한다. 선 계획에 `bans: {corner_deg, crowd_deg, shelf_px, join_deg}` 한계를 적으면 `--tries`일 때 금지를 통과한 탐색 선이 하나도 없는 항목을 `warnings`로 알린다. 한계값의 기본값은 도구에 없다.
 - `sheet --try <선 파일>`: 그림 위에 시도 선마다 한 칸씩 빨갛게 겹친 시트. `--around`는 칸마다 그 선 둘레만 자른다. `--marks DEG`는 그림 칸에 100px 격자와 꺾인 자리(빨간 원, 좌표, 각도)를 그린다.
+- `slice <폴리곤 파일> [--id ID...] (--y Y... | --x X... | --every PX | --line X1 Y1 X2 Y2)`: 자르는 선이 폴리곤과 만나는 점, 안쪽 구간, 폭(안쪽 길이 합), 양끝 길이를 폴리곤마다 낸다 (t46). 덩어리 폭을 jq로 읽지 않게 한다. 기준값은 없고 측정만 한다.
 - 명령 묶음 `curves.add`(`spec`: 선 계획 파일 경로 또는 객체), 측정식 `bend`·`reversals`·`join`을 더한다.
 
 ## Layer Structure
@@ -279,6 +280,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
+| `drawsmith slice <폴리곤 파일> [--id ID...] (--y \| --x \| --every PX \| --line X1 Y1 X2 Y2) --json` | 폴리곤 단면, 폭 (D-17) |
 | `drawsmith stroke add <그림 파일> <선 파일 \| -> \| remove <그림 파일> <선 ID...>` | 선 넣기, 빼기 |
 | `drawsmith erase <그림 파일> --stroke <ID...> \| --prefix <접두어> \| --path <획 파일 \| -> --json` | 선·지우개 획 빼기, 지우개 획 넣기 (D-15) |
 | `drawsmith landmark set <그림 파일> <이름> X Y` | 기준점 |
@@ -360,7 +362,7 @@ graph TD
 | sp3_locality.py | `spikes/` | 국소성 스파이크 (SP-3). 팔꿈치 각도 변경 시 몸 전체 SDF·이분법 보정·부위별 광선 행진의 영역 밖 차이 비교. B안 근거, 기록용 | numpy, Pillow |
 | test_core_math.py | `tests/` | core 수학 검사 (t13). 회전이 로드리게스 공식과 같음, 해부학 축 방향, twist가 뼈 방향 유지, 곡선이 제어점 통과·호 길이 등간격·고리 없음, 잘못된 입력 오류 | unittest, numpy, core.vec, core.quat, core.spline |
 | shape2d.py | `drawsmith/geometry/` | 도형 파일 `drawsmith.shape/1` 검사(오류에 JSON 경로)와 윤곽 폴리곤 (D-01, t32). 구심 Catmull-Rom 축, PCHIP 굵기 보간, 끝 뚜껑, 접힘 경고. `GeometryError`, `parse_shape_file`, `outline`, `widths_at` | numpy, core.spline, core.quant |
-| clip.py | `drawsmith/geometry/` | 폴리곤 파일 읽기, 짝홀 포함 검사, 폴리라인·선 클리핑(조각 ID, 점별 값 보간, 호 길이 구간), 폴리곤 합집합 (D-08, t32). `read_polygons`, `contains`, `clip_polyline`, `clip_stroke`, `union` | numpy, core.quant, geometry.shape2d |
+| clip.py | `drawsmith/geometry/` | 폴리곤 파일 읽기, 짝홀 포함 검사, 폴리라인·선 클리핑(조각 ID, 점별 값 보간, 호 길이 구간), 폴리곤 합집합 (D-08, t32), 단면 (t46). `read_polygons`, `contains`, `clip_polyline`, `clip_stroke`, `union`, `slice_polygon` | numpy, core.quant, geometry.shape2d |
 | test_shape_clip.py | `tests/` | 도형·클리핑·합집합 검사 (t32). 직선 윤곽 넓이, 축 진행 방향 좌우, 뚜껑, 굵기 보간 넘침 없음, 곡선 축, 접힘 경고, 결정성·양자화, 입력 오류 위치, 안·밖 조각, 여러 폴리곤, 조각의 키·보간·구간, 그림 파일에 넣기, 합집합 넓이·구멍·떨어진 폴리곤, CLI `shape`→`clip`과 오류 종료 코드 | unittest, numpy, cli, drawing, geometry |
 | test_camera.py | `tests/` | 카메라 투영 검사 (t17). 정면에서 인물 왼쪽이 화면 오른쪽, 향한 쪽이 가까움, 시점별 단축 비율, 축 직교·오른손 좌표, SP-6 카메라와 같음, 잘못된 입력 오류 | unittest, numpy, geometry.camera |
 | measure2d.py | `drawsmith/geometry/` | 2D 측정 연산 (D-10, t24). 거리, 점과 직선 사이 부호 있는 거리, 방향각·사이각, 호 길이 위치, 가중 중심, 볼록 껍질, 넓이, 포함, 겹친 넓이(합집합으로 계산), 바운딩 박스 | numpy, geometry.clip |
