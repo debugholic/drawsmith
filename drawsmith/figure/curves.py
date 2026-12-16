@@ -27,6 +27,9 @@
   `curve --tries`면 조합마다 탐색 선 `explore/<id>/<값>`을 그 항목 바로 앞에 만들어 측정한다.
   값을 안 준 키는 bridge 값 그대로. 원래 항목은 그대로 평가한다. 플래그가 없으면 "try"는 무시한다.
   고르기는 부르는 쪽 몫이다. 탐색 선의 source.try에 그 조합 값이 있다.
+금지 (선택, 최상위): "bans": {"corner_deg": 15, "crowd_deg": 35, "shelf_px": 8, "join_deg": 10}
+  `curve --tries`면 try가 있는 항목마다 탐색 선이 모든 금지 값 미만인지 보고, 하나도 없으면 warnings에 알린다.
+  한계값은 파일을 쓰는 쪽이 정한다. 도구에는 기본값이 없다. join_deg는 양 끝 중 큰 값으로 본다.
 """
 from __future__ import annotations
 
@@ -44,6 +47,7 @@ KEYS = set(SHAPES) | {"id", "layer", "cut", "longer", "fair", "smooth", "step", 
                       "brush", "source", "clip", "join", "label", "closed", "note", "try"}
 TRY_KEYS = {"near": "n", "half": "h", "bulge": "b", "sigma": "s"}
 TRY_DROP = ("try", "emit", "source", "layer", "light")
+BAN_KEYS = ("corner_deg", "crowd_deg", "shelf_px", "join_deg")
 
 
 class CurveError(Exception):
@@ -123,6 +127,49 @@ def expand_tries(items: list) -> list:
     return out
 
 
+def _bans(spec: dict) -> dict:
+    b = spec.get("bans")
+    if b is None:
+        return {}
+    if not isinstance(b, dict):
+        raise CurveError("bans는 {측정값: 한계} 객체여야 합니다.", "bans")
+    bad = set(b) - set(BAN_KEYS)
+    if bad:
+        raise CurveError(f"모르는 키입니다: {', '.join(sorted(bad))} (가능: {', '.join(BAN_KEYS)})", "bans")
+    for k, v in b.items():
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise CurveError("한계는 숫자여야 합니다.", f"bans.{k}")
+    return b
+
+
+def passes(r: dict, bans: dict) -> bool:
+    """리포트 r의 측정값이 모든 금지 한계 미만인가. 리포트에 없는 값(열린 선이 아니라 join_deg 없음 등)은 건너뛴다."""
+    for k, lim in bans.items():
+        v = r.get(k)
+        if v is None:
+            continue
+        if (max(v) if isinstance(v, list) else v) >= lim:
+            return False
+    return True
+
+
+def try_notices(spec: dict, report: list) -> list[str]:
+    """try가 있는 항목 중 금지를 통과한 탐색 선이 하나도 없는 것을 알린다. bans가 없으면 그 사실을 알린다."""
+    items = [c for c in spec.get("curves", []) if isinstance(c, dict) and c.get("try") is not None]
+    if not items:
+        return []
+    bans = _bans(spec)
+    if not bans:
+        return ["bans가 없어 탐색 선이 금지를 통과했는지 보지 않았습니다."]
+    out = []
+    for c in items:
+        rs = [r for r in report if r["id"].startswith(f"explore/{c['id']}/")]
+        if rs and not any(passes(r, bans) for r in rs):
+            out.append(f"{c['id']}: 탐색 선 {len(rs)}개 중 금지를 통과한 것이 없습니다. "
+                       "값을 넓히기 전에 이 자리 분류(이음인지 겹침인지)를 다시 보세요.")
+    return out
+
+
 def evaluate(spec: dict, base: Path, made: dict | None = None, corners: tuple[float, float] | None = None,
              tries: bool = False) -> tuple[list, list]:
     """→ (선 목록, 리포트 목록). made를 주면 항목 ID별 {"points", "closed"}를 채운다.
@@ -130,6 +177,7 @@ def evaluate(spec: dict, base: Path, made: dict | None = None, corners: tuple[fl
     tries가 참이면 bridge 항목의 "try" 조합을 탐색 선으로 펼친다 (expand_tries)."""
     if not isinstance(spec, dict) or spec.get("format") != FORMAT:
         raise CurveError(f"format이 {FORMAT}이어야 합니다.", "format")
+    _bans(spec)
     scale = float(spec.get("scale", 165))
     named = load_lines(spec.get("lines", {}), base)
     joints = {}

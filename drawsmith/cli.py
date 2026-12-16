@@ -315,6 +315,13 @@ def _run_mass(args) -> int:
     if args.corners is not None:
         from drawsmith.figure import curve as cv
         found = {k: cv.corners(v, args.corners, merge_px=args.merge, closed=True) for k, v in out.items()}
+        try:
+            pts = mass.marks(data, named, body, px, args.side)
+        except mass.MassError as exc:
+            return _fail(args, exc.message, exc.where)
+        for qs in found.values():
+            for q in qs:
+                q["near"] = mass.nearest_mark(q["x"], q["y"], pts)
     cam = {"scale": args.scale, "origin": [round(float(v), 3) for v in args.origin]}
     if size:
         cam["size"] = size
@@ -334,7 +341,8 @@ def _run_mass(args) -> int:
                   f"{balance['support_x'][0]:g}~{balance['support_x'][1]:g}, "
                   f"{'지지 안' if balance['inside'] else '지지 밖'} ({balance['offset_px']:+g}px)")
         for k, qs in (found or {}).items():
-            print(f"  {k} 꺾인 자리: " + (", ".join(f"({q['x']:g}, {q['y']:g}) {q['deg']:g}°" for q in qs) or "없음"))
+            print(f"  {k} 꺾인 자리: " + (", ".join(f"({q['x']:g}, {q['y']:g}) {q['deg']:g}° "
+                                                 f"{q['near']['name']} {q['near']['px']:g}px" for q in qs) or "없음"))
     return 0
 
 
@@ -355,6 +363,7 @@ def _run_curve(args) -> int:
         strokes, report = curves.evaluate(data, base, made,
                                           (args.corners, args.merge) if args.corners is not None else None,
                                           tries=args.tries)
+        notices = curves.try_notices(data, report) if args.tries else []
         if args.polygons:
             from drawsmith.geometry.clip import POLYGONS_FORMAT
             polys = [{"id": k, "points": [[round(float(x), 2), round(float(y), 2)] for x, y in v["points"]]}
@@ -380,7 +389,7 @@ def _run_curve(args) -> int:
     dt = time.perf_counter() - t0
     if args.json:
         print(json.dumps({"ok": True, "command": "curve", "report": report, "strokes": len(strokes),
-                          "added": changed, "seconds": round(dt, 3), "warnings": []}, ensure_ascii=False))
+                          "added": changed, "seconds": round(dt, 3), "warnings": notices}, ensure_ascii=False))
         return 0
     print(f"curve: 선 {len(strokes)}개" + (f", {args.add}에 {len(changed)}개 넣음" if args.add else "") + f" ({dt:.2f}초)")
     for r in report:
@@ -391,6 +400,8 @@ def _run_curve(args) -> int:
             print(f"      {run['line']}: {run['points']}점 {run['from']} → {run['to']}")
         if "corners" in r:
             print("      꺾인 자리: " + (", ".join(f"({q['x']:g}, {q['y']:g}) {q['deg']:g}°" for q in r["corners"]) or "없음"))
+    for n in notices:
+        print(f"  주의: {n}")
     return 0
 
 
