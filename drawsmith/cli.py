@@ -89,6 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--pad", type=float, default=0.75, metavar="H")
     s.add_argument("--side", default="left", help="식의 {side} 값 (기본 left)")
     s.add_argument("-o", "--out", required=True, metavar="폴리곤파일")
+    s.add_argument("--corners", type=float, metavar="DEG", help="바깥선마다 꺾임이 DEG 이상인 자리 (이음매 찾기)")
+    s.add_argument("--merge", type=float, default=20.0, metavar="PX",
+                   help="--corners·--marks에서 호 길이 PX 안의 꺾인 자리를 하나로 묶음 (기본 20)")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("curve", help="선 파일(drawsmith.curves/1) → 선 + 측정 리포트")
@@ -97,6 +100,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--add", metavar="그림파일", help="만든 선을 그림 파일에 넣기. 같은 ID 선은 바꿈")
     s.add_argument("--polygons", metavar="폴리곤파일", help="닫힌 선을 폴리곤 파일로 저장 (다음 선 계획에서 씀)")
     s.add_argument("--only", nargs="+", metavar="ID", help="리포트에 보일 ID (접두어)")
+    s.add_argument("--corners", type=float, metavar="DEG", help="선마다 꺾임이 DEG 이상인 자리를 리포트에 넣음")
+    s.add_argument("--merge", type=float, default=20.0, metavar="PX",
+                   help="--corners·--marks에서 호 길이 PX 안의 꺾인 자리를 하나로 묶음 (기본 20)")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("project", help="임의 3D 점 투영")
@@ -169,6 +175,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--cols", type=int, default=3)
     s.add_argument("--width", type=int, default=0, metavar="PX", help="칸 너비 (0이면 원래 크기)")
     s.add_argument("--layers", nargs="+", metavar="ID")
+    s.add_argument("--marks", type=float, metavar="DEG",
+                   help="보이는 선마다 꺾임이 DEG 이상인 자리에 원과 좌표, 100px 격자를 그림")
+    s.add_argument("--merge", type=float, default=20.0, metavar="PX",
+                   help="--corners·--marks에서 호 길이 PX 안의 꺾인 자리를 하나로 묶음 (기본 20)")
     s.add_argument("--json", action="store_true")
     return p
 
@@ -299,6 +309,10 @@ def _run_mass(args) -> int:
                           for k, v in out.items()]}
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(polys, fh, ensure_ascii=False)
+    found = None
+    if args.corners is not None:
+        from drawsmith.figure import curve as cv
+        found = {k: cv.corners(v, args.corners, merge_px=args.merge, closed=True) for k, v in out.items()}
     cam = {"scale": args.scale, "origin": [round(float(v), 3) for v in args.origin]}
     if size:
         cam["size"] = size
@@ -306,6 +320,7 @@ def _run_mass(args) -> int:
     if args.json:
         print(json.dumps({"ok": True, "command": "mass", "camera": cam, "out": args.out,
                           "polygons": {k: len(v) for k, v in out.items()}, "balance": balance,
+                          **({"corners": found} if found is not None else {}),
                           "seconds": round(dt, 3),
                           "warnings": list(solved.warnings)}, ensure_ascii=False))
     else:
@@ -316,6 +331,8 @@ def _run_mass(args) -> int:
             print(f"  무게중심 픽셀 {balance['pixel'][0]:g}, {balance['pixel'][1]:g}, 지지 x "
                   f"{balance['support_x'][0]:g}~{balance['support_x'][1]:g}, "
                   f"{'지지 안' if balance['inside'] else '지지 밖'} ({balance['offset_px']:+g}px)")
+        for k, qs in (found or {}).items():
+            print(f"  {k} 꺾인 자리: " + (", ".join(f"({q['x']:g}, {q['y']:g}) {q['deg']:g}°" for q in qs) or "없음"))
     return 0
 
 
@@ -333,7 +350,8 @@ def _run_curve(args) -> int:
         data = _read_json(args.spec, curves.CurveError, "선 계획 파일")
         base = Path(".") if args.spec == "-" else Path(args.spec).resolve().parent
         made: dict = {}
-        strokes, report = curves.evaluate(data, base, made)
+        strokes, report = curves.evaluate(data, base, made,
+                                          (args.corners, args.merge) if args.corners is not None else None)
         if args.polygons:
             from drawsmith.geometry.clip import POLYGONS_FORMAT
             polys = [{"id": k, "points": [[round(float(x), 2), round(float(y), 2)] for x, y in v["points"]]}
@@ -368,7 +386,33 @@ def _run_curve(args) -> int:
               f"선반 {r['shelf_px']:g}  오목 {r['concave_px']:g}  뒤집힘 {r['reversals']}{extra}")
         for run in r.get("runs", []):
             print(f"      {run['line']}: {run['points']}점 {run['from']} → {run['to']}")
+        if "corners" in r:
+            print("      꺾인 자리: " + (", ".join(f"({q['x']:g}, {q['y']:g}) {q['deg']:g}°" for q in r["corners"]) or "없음"))
     return 0
+
+
+def _draw_marks(im, doc: dict, layers: list[str], min_deg: float, merge: float) -> None:
+    """보이는 선의 꺾인 자리(min_deg 이상)에 원·좌표, 100px 격자를 그림 좌표 그대로 그린다."""
+    from PIL import ImageDraw, ImageFont
+
+    from drawsmith.figure import curve as cv
+    from drawsmith.render import compose
+
+    dr = ImageDraw.Draw(im)
+    for x in range(0, im.width, 100):
+        dr.line([(x, 0), (x, im.height)], fill=(215, 225, 240))
+    for y in range(0, im.height, 100):
+        dr.line([(0, y), (im.width, y)], fill=(215, 225, 240))
+    font = ImageFont.truetype(str(compose.FONT_PATH), 12)
+    for s in doc["strokes"]:
+        if s["layer"] not in layers or len(s["points"]) < 3:
+            continue
+        P = s["points"]
+        closed = P[0] == P[-1]
+        for q in cv.corners(P[:-1] if closed else P, min_deg, merge_px=merge, closed=closed):
+            x, y = q["x"], q["y"]
+            dr.ellipse([x - 7, y - 7, x + 7, y + 7], outline=(220, 20, 20), width=2)
+            dr.text((x + 9, y - 7), f"{x:.0f},{y:.0f} {q['deg']:.0f}°", fill=(200, 0, 0), font=font)
 
 
 def _run_sheet(args) -> int:
@@ -406,8 +450,10 @@ def _run_sheet(args) -> int:
                     tiles.append((f.rsplit("/", 1)[-1], Image.open(f).convert("RGB")))
                 else:
                     doc = document.load(f)
-                    tiles.append((f.rsplit("/", 1)[-1].split(".")[0],
-                                  Image.fromarray(compose.render(doc, args.layers).image)))
+                    im = Image.fromarray(compose.render(doc, args.layers).image)
+                    if args.marks is not None:
+                        _draw_marks(im, doc, compose.visible_layers(doc, args.layers), args.marks, args.merge)
+                    tiles.append((f.rsplit("/", 1)[-1].split(".")[0], im))
     except (DrawingError, OSError) as exc:
         return _fail(args, getattr(exc, "message", str(exc)), getattr(exc, "where", ""))
     if args.crop:

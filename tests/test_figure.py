@@ -65,6 +65,23 @@ class CurveMathTest(unittest.TestCase):
         sq = cv.resample(np.array([[0, 0], [100, 0], [100, 100]], float), 3)
         self.assertGreater(cv.bend(sq, 165, 3)["corner_deg"], 60)
 
+    def test_corners_circle_none(self):
+        self.assertEqual(cv.corners(circle(0, 0, 100), 15, closed=True), [])
+
+    def test_corners_square(self):
+        sq = np.array([[0, 0], [200, 0], [200, 200], [0, 200]], float)
+        found = cv.corners(sq, 15, closed=True)
+        self.assertEqual(len(found), 4)
+        for q in found:   # 모서리 한 곳의 꺾임이 다시 뽑은 점 두 개에 나뉠 수 있다
+            self.assertTrue(min(abs(q["x"]), abs(q["x"] - 200)) < 3 and min(abs(q["y"]), abs(q["y"] - 200)) < 3)
+            self.assertGreaterEqual(q["deg"], 44)
+
+    def test_corners_merge(self):
+        Z = np.array([[0, 0], [100, 0], [110, 10], [200, 10]], float)
+        self.assertEqual(len(cv.corners(Z, 15)), 1)               # 14px 떨어진 두 꺾임은 하나로
+        self.assertEqual(len(cv.corners(Z, 15, merge_px=5)), 2)
+        self.assertEqual(cv.corners(Z, 60), [])                   # 기준값은 부르는 쪽이 정한다
+
     def test_bridge_ends_on_line(self):
         S = cv.resample(np.array([[0, 0], [200, 0], [200, 200], [0, 200], [0, 0]], float), 3)
         B = cv.bridge(S, [200, 0], 30, 0.0)
@@ -122,6 +139,11 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(set(bal), {"position", "pixel", "support_x", "inside", "offset_px"})
         ids = [p["id"] for p in json.loads(polys.read_text())["polygons"]]
         self.assertEqual(ids, ["trunk", "leg", "head", "body"])
+        code, out = run("mass", self.body(), FIX / "stick.pose.json", spec, "--scale", 100,
+                        "--fit", 400, 700, "-o", self.tmp / "polys2.json", "--corners", 15, "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(set(json.loads(out)["corners"]), set(ids))
+        self.assertEqual(polys.read_text(), (self.tmp / "polys2.json").read_text())   # 표시만, 결과는 그대로
 
         run("skeleton", FIX / "stick.skeleton.json", FIX / "stick.pose.json", "--scale", 100,
             "--fit", 400, 700, "-o", self.tmp / "sk.json")
@@ -142,6 +164,12 @@ class CommandTest(unittest.TestCase):
         self.assertIn("join_deg", rep["explore/a/T"])
         self.assertIn("fair_shift", rep["line/back"])
         self.assertIn("runs", rep["line/back"])
+        self.assertNotIn("corners", rep["line/back"])
+        code, out = run("curve", curves, "-o", self.tmp / "s2.json", "--corners", 15, "--json")
+        self.assertEqual(code, 0, out)
+        rep2 = {r["id"]: r for r in json.loads(out)["report"]}
+        self.assertIsInstance(rep2["line/back"]["corners"], list)
+        self.assertEqual(strokes.read_text(), (self.tmp / "s2.json").read_text())
         made = [p["id"] for p in json.loads((self.tmp / "p2.json").read_text())["polygons"]]
         self.assertEqual(made, ["fixed", "line/body"])
         S = json.loads(strokes.read_text())
@@ -161,6 +189,8 @@ class CommandTest(unittest.TestCase):
                         "--json")
         self.assertEqual(code, 0, out)
         self.assertEqual(len(json.loads(out)["tiles"]), 4)
+        code, out = run("sheet", d, "-o", self.tmp / "marks.png", "--marks", 15, "--json")
+        self.assertEqual(code, 0, out)
 
         doc = document.load(d)
         doc2, res = batch.apply_commands(doc, [{"op": "curves.add", "spec": str(curves)}])

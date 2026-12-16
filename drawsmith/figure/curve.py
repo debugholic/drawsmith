@@ -182,6 +182,36 @@ def bend(P, scale: float, step: float = 3.0, crowd_len: float = 0.1, shelf_turn:
                 concave_px=float(concave))
 
 
+def corners(P, min_deg: float, step: float = 3.0, merge_px: float = 20.0, closed: bool = False) -> list[dict]:
+    """꼭짓점 하나(step 간격)의 꺾임이 min_deg 이상인 자리. 호 길이 merge_px 안의 자리는 하나로 묶고
+    가장 크게 꺾인 점을 남긴다. 반환: [{"x", "y", "deg"}], 선을 따라가는 순서. 기준값은 부르는 쪽이 정한다."""
+    Q = resample(P, step, closed=closed)
+    if closed and len(Q) > 2:
+        Q = np.vstack([Q, Q[:2]])
+    if len(Q) < 3:
+        return []
+    d = np.diff(Q, axis=0)
+    a = np.arctan2(d[:, 1], d[:, 0])
+    turn = np.degrees(np.abs((np.diff(a) + np.pi) % (2 * np.pi) - np.pi))
+    at = Q[1:-1]
+    n = len(turn)
+    hit = [i for i in range(n) if turn[i] >= min_deg]
+    gap = max(int(round(merge_px / step)), 1)
+    groups: list[list[int]] = []
+    for i in hit:
+        if groups and i - groups[-1][-1] <= gap:
+            groups[-1].append(i)
+        else:
+            groups.append([i])
+    if closed and len(groups) > 1 and groups[0][0] + n - groups[-1][-1] <= gap:
+        groups[0] = groups.pop() + groups[0]
+    out = []
+    for g in groups:
+        i = max(g, key=lambda j: turn[j])
+        out.append({"x": round(float(at[i, 0]), 1), "y": round(float(at[i, 1]), 1), "deg": round(float(turn[i]), 1)})
+    return out
+
+
 def reversals(P, step: float = 3.0, min_turn: float = 0.4) -> int:
     """굽음 방향이 뒤집힌 횟수. 꼭짓점마다 min_turn(도)보다 작은 굽음은 곧은 것으로 본다."""
     _, th = bend_profile(P, step)

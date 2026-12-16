@@ -21,7 +21,8 @@
   "light"의 바깥쪽: 닫힌 선은 감김 방향, "cut" 조각은 부모 닫힌 선 기준, 그 밖의 열린 선은 선 자체 감김.
   "brush", "source"(메모·근거), "clip": {"outside": [선...]} 또는 {"inside": [...]}
 측정 (자동): length, corner_deg, crowd_deg, shelf_px, concave_px, reversals, fair_shift,
-  join(이음 꺾임: "join": 선 또는 chain·bridge의 "on"), "label": [선...] 이면 가까운 선 이름 구간
+  join(이음 꺾임: "join": 선 또는 chain·bridge의 "on"), "label": [선...] 이면 가까운 선 이름 구간,
+  `curve --corners DEG`면 꺾임이 DEG 이상인 자리 corners: [{x, y, deg}]
 """
 from __future__ import annotations
 
@@ -77,8 +78,10 @@ def load_lines(refs: dict, base: Path) -> dict:
     return out
 
 
-def evaluate(spec: dict, base: Path, made: dict | None = None) -> tuple[list, list]:
-    """→ (선 목록, 리포트 목록). made를 주면 항목 ID별 {"points", "closed"}를 채운다."""
+def evaluate(spec: dict, base: Path, made: dict | None = None, corners: tuple[float, float] | None = None
+             ) -> tuple[list, list]:
+    """→ (선 목록, 리포트 목록). made를 주면 항목 ID별 {"points", "closed"}를 채운다.
+    corners=(최소 꺾임°, 묶는 거리 px)를 주면 항목마다 그 이상 꺾인 자리 목록 "corners"를 리포트에 넣는다."""
     if not isinstance(spec, dict) or spec.get("format") != FORMAT:
         raise CurveError(f"format이 {FORMAT}이어야 합니다.", "format")
     scale = float(spec.get("scale", 165))
@@ -175,7 +178,10 @@ def evaluate(spec: dict, base: Path, made: dict | None = None) -> tuple[list, li
             r["runs"] = _runs(P, {n: line(n, w + ".label")["points"] for n in c["label"]})
         if c.get("note"):
             r["note"] = c["note"]
-        report.append(_round(r))
+        r = _round(r)
+        if corners:
+            r["corners"] = cv.corners(P, corners[0], step, corners[1], closed=closed)
+        report.append(r)
 
         if c.get("emit", True) is False:
             continue
@@ -188,7 +194,7 @@ def _emit(c, P, closed, side, named, line, w, r):
     source = dict(c.get("source") or {})
     if c.get("note"):
         source.setdefault("note", c["note"])
-    source.setdefault("measures", {k: v for k, v in r.items() if k not in ("id", "note", "runs")})
+    source.setdefault("measures", {k: v for k, v in r.items() if k not in ("id", "note", "runs", "corners")})
     if "light" in c:
         lt = c["light"]
         fr = lt.get("from") if isinstance(lt, dict) else None
