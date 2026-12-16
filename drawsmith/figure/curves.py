@@ -18,7 +18,8 @@
 - "splice": {"on": 선, "with": [선...]}   닫힌 선의 구간을 고른 선들로 바꾼 닫힌 선
 뒤처리 (선택): "fair": σ(열린 선 잔 굽음 펴기), "smooth": σ(닫힌 선 평활), "step": px
 선으로 내기 (선택): "emit": 거짓이면 이름만 남김. "width", "alpha", 또는 "light": {"from": [x, y], "width": [lo, hi], "alpha": [lo, hi]}.
-  "light"의 바깥쪽: 닫힌 선은 감김 방향, "cut" 조각은 부모 닫힌 선 기준, 그 밖의 열린 선은 선 자체 감김.
+  "light"의 바깥쪽: 닫힌 선은 감김 방향, "cut" 조각은 부모 닫힌 선 기준, chain·bridge는 닿는 닫힌 선(join 또는 on) 안팎으로
+  정하고 (정할 수 없으면 선 자체 감김), 그 밖의 열린 선은 선 자체 감김.
   "brush", "source"(메모·근거), "clip": {"outside": [선...]} 또는 {"inside": [...]}
 측정 (자동): length, corner_deg, crowd_deg, shelf_px, concave_px, reversals, fair_shift,
   join(이음 꺾임: "join": 선 또는 chain·bridge의 "on"), "label": [선...] 이면 가까운 선 이름 구간,
@@ -285,6 +286,8 @@ def evaluate(spec: dict, base: Path, made: dict | None = None, corners: tuple[fl
         P = cv.as_points(P)
         if closed:
             side = cv.closed_side(P)
+        elif side is None and kind in ("chain", "bridge") and join_on in named and named[join_on]["closed"]:
+            side = cv.side_near(named[join_on]["points"], P)   # 닿는 닫힌 선 기준 바깥 (오목한 선에서 감김이 거꾸로라서)
         named[c["id"]] = {"points": P, "closed": closed, "side": side}
         if made is not None:
             made[c["id"]] = named[c["id"]]
