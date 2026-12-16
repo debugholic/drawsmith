@@ -209,6 +209,38 @@ class CommandTest(unittest.TestCase):
         # 빛은 위에서. 안쪽 호 꼭대기의 바깥(빈 곳)은 아래쪽이라 그늘, 굵어야 한다 (자체 감김으로 정하면 1.0)
         self.assertGreater(s["width"][len(s["width"]) // 2], 2.5)
 
+    def test_curve_tries(self):
+        S = cv.resample(np.vstack([horseshoe(), horseshoe()[:1]]), 3)[:-1]
+        write(self.tmp / "p.json", {"format": "drawsmith.polygons/1",
+                                    "polygons": [{"id": "shoe", "points": S.round(2).tolist()}]})
+        plan = {"format": "drawsmith.curves/1", "lines": {"shoe": "p.json#shoe"}, "curves": [
+            {"id": "c", "bridge": {"on": "shoe", "near": [300, 200], "half": 20, "bulge": 0}, "emit": False,
+             "try": {"near": [[300, 200], [296, 190]], "half": [20, 30], "bulge": [0, 0.1]}},
+            {"id": "fixed", "splice": {"on": "shoe", "with": ["c"]}}]}
+        c = write(self.tmp / "c.json", plan)
+        code, out = run("curve", c, "-o", self.tmp / "s0.json", "--json")   # 플래그가 없으면 try 무시
+        self.assertEqual(code, 0, out)
+        self.assertEqual([r["id"] for r in json.loads(out)["report"]], ["c", "fixed"])
+        code, out = run("curve", c, "-o", self.tmp / "s.json", "--tries", "--corners", 15, "--json")
+        self.assertEqual(code, 0, out)
+        rep = json.loads(out)["report"]
+        ids = [r["id"] for r in rep]
+        self.assertEqual(len(ids), 8 + 2)
+        self.assertEqual(ids[0], "explore/c/n300,200_h20_b0")
+        self.assertEqual(ids[-2:], ["c", "fixed"])   # 원래 항목은 그대로, 탐색 선은 바로 앞
+        self.assertTrue(all("join_deg" in r and "corners" in r for r in rep[:8]))
+        S2 = json.loads((self.tmp / "s.json").read_text())
+        self.assertEqual(S2[-1], json.loads((self.tmp / "s0.json").read_text())[-1])   # 최종 선은 같음
+        e = next(s for s in S2 if s["id"] == "explore/c/n296,190_h30_b0.1")
+        self.assertEqual(e["layer"], "explore")
+        self.assertEqual(e["source"]["try"], {"near": [296, 190], "half": 30, "bulge": 0.1})
+        for bad, where in (({"id": "x", "chain": [[0, 0], [9, 9]], "try": {"half": [1]}}, "bridge 항목"),
+                           ({**plan["curves"][0], "try": {"width": [1]}}, "모르는 키"),
+                           ({**plan["curves"][0], "try": {"half": []}}, "비어 있지")):
+            code, out = run("curve", write(self.tmp / "b.json", {**plan, "curves": [bad]}), "--tries")
+            self.assertEqual(code, 1, out)
+            self.assertIn(where, out)
+
     def test_bad_light(self):
         c = write(self.tmp / "c.json", {"format": "drawsmith.curves/1", "curves": [
             {"id": "a", "chain": [[0, 0], [10, 5], [20, 0]], "light": {"from": [0, 0]}}]})
