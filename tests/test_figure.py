@@ -1,4 +1,4 @@
-"""인물 계산 명령: skeleton --fit, mass, curve, sheet, 측정식 bend·reversals·join (ARCHITECTURE.md D-17), 관절 이음 (D-21)."""
+"""인물 계산 명령: skeleton --fit, mass, curve, sheet, 측정식 bend·reversals·join (ARCHITECTURE.md D-17), 관절 이음 (D-21), 화풍 체형 변형 (D-20)."""
 from __future__ import annotations
 
 import contextlib
@@ -18,6 +18,7 @@ from drawsmith.figure import curves
 from drawsmith.figure import mass as fm
 from drawsmith.figure.outline import union_outline
 from drawsmith.io import batch
+from drawsmith.io import style as st
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -484,6 +485,75 @@ class JointTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertAlmostEqual(json.loads(out)["joints"]["el"]["bend_deg"], 40, delta=1)
         self.assertEqual([p["id"] for p in json.loads((tmp / "p.json").read_text())["polygons"]], ["up", "lo", "el"])
+
+
+class StyleTest(unittest.TestCase):
+    """화풍 파일 체형 변형 (D-20). 배율 값은 시험용이다."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.body = {"skeleton": json.loads((FIX / "stick.skeleton.json").read_text()),
+                     "sections": {"limb": [[0, .1, .1, .1, .1], [1, .06, .06, .06, .06]], "radii": [0.2, 0.3, 0.2]},
+                     "landmarks": {"top": 6.0}}
+
+    def style(self, body, **extra):
+        return {"format": "drawsmith.style/1", "body": body, "line": {"ignored": True}, **extra}
+
+    def test_apply_lengths_sections_values(self):
+        before = json.dumps(self.body)
+        out, n = st.apply(self.body, self.style({
+            "lengths": {"leg.*.b": 1.5, "top": 2},
+            "sections": {"limb": [2, 1, 1, 0.5], "radii": 1.5},
+            "values": [{"path": ["skeleton", "joints", {"name": "root"}, "position", 1], "set": 5},
+                       {"path": ["landmarks", "top"], "mul": 0.5}]}))
+        self.assertEqual(json.dumps(self.body), before)   # 원본은 그대로
+        J = {j["name"]: j for j in out["skeleton"]["joints"]}
+        self.assertEqual(J["leg.left.b"]["length"], 3.0)
+        self.assertEqual(J["top"]["length"], 2)
+        self.assertEqual(J["spine"]["length"], 1)
+        self.assertEqual(out["sections"]["limb"][0], [0, .2, .1, .1, .05])
+        self.assertEqual(out["sections"]["radii"], [0.2 * 1.5, 0.3 * 1.5, 0.2 * 1.5])
+        self.assertEqual(J["root"]["position"], [0, 5, 0])
+        self.assertEqual(out["landmarks"]["top"], 3.0)
+        self.assertEqual(n, {"lengths": 2, "sections": 2, "values": 2})
+
+    def test_errors(self):
+        bad = [({"lengths": {"nope*": 2}}, "body.lengths.nope*"), ({"lengths": {"top": 0}}, "body.lengths.top"),
+               ({"sections": {"limb": [1, 2]}}, "body.sections.limb"), ({"sections": {"radii": [1, 2, 1, 1]}}, "body.sections.radii"),
+               ({"values": [{"path": ["landmarks", "chin"], "mul": 2}]}, "body.values[0].path[1]"),
+               ({"values": [{"path": ["skeleton", "joints", {"name": "x"}, "length"], "mul": 2}]}, "body.values[0].path[2]"),
+               ({"values": [{"path": ["landmarks"], "mul": 2}]}, "body.values[0]"),
+               ({"colors": {}}, "body")]
+        for body, where in bad:
+            with self.assertRaises(st.StyleError, msg=body) as cm:
+                st.apply(self.body, self.style(body))
+            self.assertEqual(cm.exception.where, where)
+        with self.assertRaises(st.StyleError):
+            st.apply(self.body, {"format": "x", "body": {}})
+
+    def test_cli_skeleton_and_mass_follow_style(self):
+        body = write(self.tmp / "b.json", self.body)
+        sty = write(self.tmp / "s.json", self.style({"lengths": {"leg.*.b": 1.5}, "sections": {"limb": 2}}))
+        args = ("skeleton", body, FIX / "stick.pose.json", "--scale", 100, "--json")
+        _, a = run(*args)
+        code, b = run(*args, "--style", sty)
+        self.assertEqual(code, 0, b)
+        bl = lambda o: {(x["from"], x["to"]): x["length"] for x in json.loads(o)["bones"]}
+        self.assertAlmostEqual(bl(b)[("leg.left.a", "leg.left.b")], 3.0, places=4)
+        self.assertEqual(bl(a)[("root", "spine")], bl(b)[("root", "spine")])
+        self.assertEqual(json.loads(b)["style"], {"lengths": 1, "sections": 1, "values": 0})
+        spec = write(self.tmp / "m.json", {"format": "drawsmith.masses/1", "masses": [
+            {"name": "trunk", "axis": ["root", "top"], "front": [0, 0, 1], "out": [1, 0, 0], "section": "limb"}]})
+        margs = ("mass", body, FIX / "stick.pose.json", spec, "--scale", 100, "--origin", 300, 800, "--json")
+        run(*margs, "-o", self.tmp / "p1.json")
+        code, out = run(*margs, "-o", self.tmp / "p2.json", "--style", sty)
+        self.assertEqual(code, 0, out)
+        width = lambda f: (lambda p: max(x for x, _ in p) - min(x for x, _ in p))(
+            json.loads((self.tmp / f).read_text())["polygons"][0]["points"])
+        self.assertAlmostEqual(width("p2.json") / width("p1.json"), 2, delta=0.15)
+        code, out = run(*args, "--style", write(self.tmp / "bad.json", self.style({"lengths": {"zz": 2}})))
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["where"], "body.lengths.zz")
 
 
 class MeasureOpsTest(unittest.TestCase):
