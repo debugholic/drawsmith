@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from drawsmith import cli, regress
+from drawsmith import cli, env, regress
 from drawsmith.drawing import document, edit
 from drawsmith.regress import Case
 from drawsmith.render import compose
@@ -249,6 +249,25 @@ class DrawingFolderTest(unittest.TestCase):
         code, _, err = self.run_cli(self.drawings)
         self.assertEqual(code, 1)
         self.assertIn("그림 파일 오류", err)
+
+
+class FixedEnvironmentTest(unittest.TestCase):
+    """고정 렌더 환경 검사. platform은 두 환경 중 하나면 일치 (기록 20261216-2236)."""
+
+    def test_lock_allows_both_mac_platforms(self):
+        want = env.read_lock()["platform"]
+        self.assertEqual(env.allowed(want), ["Darwin arm64", "Darwin x86_64"])
+
+    def test_either_platform_matches_and_others_do_not(self):
+        pins = {"python": "3.14.6", "platform": "Darwin arm64 | Darwin x86_64"}
+        for machine in ("Darwin arm64", "Darwin x86_64"):
+            self.assertEqual(env.mismatches(pins, {"python": "3.14.6", "platform": machine}), [])
+        diff = env.mismatches(pins, {"python": "3.14.6", "platform": "Linux x86_64"})
+        self.assertEqual(diff, ["platform: 고정 Darwin arm64 | Darwin x86_64, 현재 Linux x86_64"])
+
+    def test_single_value_pin_still_exact(self):
+        pins = {"python": "3.14.6"}
+        self.assertEqual(len(env.mismatches(pins, {"python": "3.14.10"})), 1)
 
 
 class BaselineRegressionTest(unittest.TestCase):

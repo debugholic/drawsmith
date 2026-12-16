@@ -2,6 +2,7 @@
 
 실행: python3 -m drawsmith.env
 종료 코드: 0 = 일치, 1 = 불일치. 불일치 항목은 표준 오류로 출력한다.
+고정값 하나에 ` | `로 여러 값을 적으면 그중 하나와 같으면 일치다 (예: platform, 기록 20261216-2236).
 """
 from __future__ import annotations
 
@@ -18,9 +19,9 @@ def read_lock(path: Path = LOCK_PATH) -> dict[str, str]:
     pins: dict[str, str] = {}
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.lstrip("#").strip()
-        m = re.fullmatch(r"([A-Za-z0-9_.\-]+)\s*==\s*([^\s(]+(?:\s[^\s(]+)?)(?:\s+\(.*\))?", line)
+        m = re.fullmatch(r"([A-Za-z0-9_.\-]+)\s*==\s*([^\s(|]+(?:\s[^\s(|]+)?(?:\s*\|\s*[^\s(|]+(?:\s[^\s(|]+)?)*)(?:\s+\(.*\))?", line)
         if m:
-            pins[m.group(1).lower()] = m.group(2).strip()
+            pins[m.group(1).lower()] = " | ".join(v.strip() for v in m.group(2).split("|"))
     return pins
 
 
@@ -46,12 +47,17 @@ def current() -> dict[str, str]:
     return found
 
 
+def allowed(want: str) -> list[str]:
+    """고정값 문자열에서 허용하는 값 목록. ` | `로 나눈다."""
+    return [v.strip() for v in want.split("|")]
+
+
 def mismatches(pins: dict[str, str] | None = None, found: dict[str, str] | None = None) -> list[str]:
     """고정 버전과 다른 항목 목록. 비어 있으면 일치."""
     pins = read_lock() if pins is None else pins
     found = current() if found is None else found
     return [f"{name}: 고정 {want}, 현재 {found.get(name, '없음')}"
-            for name, want in pins.items() if found.get(name) != want]
+            for name, want in pins.items() if found.get(name) not in allowed(want)]
 
 
 def main() -> int:

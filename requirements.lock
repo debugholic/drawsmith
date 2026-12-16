@@ -1,9 +1,10 @@
 # Drawsmith 고정 렌더 환경 (ARCHITECTURE.md D-06)
 # 이 버전이 아니면 픽셀 단위 결정성을 보장하지 않는다.
+# platform은 두 환경 중 하나면 된다. 두 환경의 픽셀이 같은지는 CI(arm64) 회귀 검사로 계속 대조한다 (기록 20261216-2236).
 # 확인: python3 -m drawsmith.env
 #
 # python == 3.14.6
-# platform == Darwin arm64
+# platform == Darwin arm64 | Darwin x86_64
 # freetype2 == 2.14.3   (Pillow에 포함, 글자 렌더링 결과에 영향)
 numpy==2.4.6
 Pillow==12.2.0
