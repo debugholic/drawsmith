@@ -10,7 +10,7 @@ permissions:
   pull-requests: read
 
 env:
-  ALLOWED_PREFIXES: feature/ fix/ hotfix/ refactor/ perf/ test/ docs/ chore/ ci/ spike/
+  ALLOWED_PREFIXES: feature/ fix/ hotfix/ refactor/ perf/ test/ docs/ chore/ ci/ spike/ claude/
 
 jobs:
   check:
