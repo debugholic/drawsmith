@@ -22,6 +22,8 @@
   → 무게중심 픽셀과 지지점 화면 x 범위, 범위 안인지 (`mass --json`의 balance).
 - `marks` (선택): `{"이름": 식}`. 이름 붙은 점. `mass --corners`가 꺾인 자리마다 가장 가까운 점(관절과 marks)을 알린다.
   어디에 어떤 이름을 둘지는 파일을 쓰는 쪽이 정한다.
+
+시험 (`mass --set 덩어리.키 JSON`, `mass --section-mul 덩어리 면 배율`): 파일을 고치지 않고 값을 바꾼 사본으로 돌린다.
 """
 from __future__ import annotations
 
@@ -198,6 +200,59 @@ def _frames_and_lets(ev: "Evaluator", spec: dict) -> None:
             ev.frames[fr["name"]] = {"x": np.cross(up, f), "up": up, "front": f}
     for k, e in spec.get("let", {}).items():
         ev.vars[k] = ev(e, f"let.{k}")
+
+
+def override(spec, body: dict, sets=(), section_muls=()):
+    """덩어리 파일을 바꾸지 않고 값을 바꾼 사본을 돌려준다 (`mass --set`, `--section-mul`).
+
+    sets: [("덩어리.키", "JSON 글자"), ...]. 키는 점으로 더 들어갈 수 있다 (예: `pelvis.ellipsoid.radii`).
+    section_muls: [("덩어리", "면", "배율"), ...]. 단면표가 키 글자면 체형 파일 sections에서 표를 꺼내 곱한다.
+    """
+    import copy
+    import json
+
+    if not sets and not section_muls:
+        return spec
+    if not isinstance(spec, dict):
+        raise MassError(f"format이 {FORMAT}이어야 합니다.", "format")
+    out = copy.deepcopy(spec)
+    by_name = {m.get("name"): m for m in out.get("masses", []) if isinstance(m, dict)}
+
+    def mass_of(name, where):
+        if name not in by_name:
+            raise MassError(f"덩어리가 없습니다: {name!r}", where)
+        return by_name[name]
+
+    for path, text in sets:
+        name, _, rest = path.partition(".")
+        if not rest:
+            raise MassError(f"덩어리.키 꼴이어야 합니다: {path!r}", "--set")
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise MassError(f"JSON 값이 아닙니다: {text!r} ({exc.msg})", "--set") from None
+        node, keys = mass_of(name, "--set"), rest.split(".")
+        for k in keys[:-1]:
+            if not isinstance(node.get(k), dict):
+                raise MassError(f"들어갈 수 없는 키입니다: {path!r}", "--set")
+            node = node[k]
+        node[keys[-1]] = value
+    for name, face, factor in section_muls:
+        if face not in FACE:
+            raise MassError(f"면은 {', '.join(FACE)} 중 하나여야 합니다: {face!r}", "--section-mul")
+        try:
+            k = float(factor)
+        except ValueError:
+            raise MassError(f"배율은 숫자여야 합니다: {factor!r}", "--section-mul") from None
+        m = mass_of(name, "--section-mul")
+        table = m.get("section")
+        if isinstance(table, str):
+            table = _get(body, ["sections", table], "--section-mul")
+        if not isinstance(table, list):
+            raise MassError(f"단면표가 없는 덩어리입니다: {name!r}", "--section-mul")
+        col = FACE[face] + 1
+        m["section"] = [[*r[:col], r[col] * k, *r[col + 1:]] for r in table]
+    return out
 
 
 def build(spec: dict, positions: dict, body: dict, px, side: str = "left") -> dict:

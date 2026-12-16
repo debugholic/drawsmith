@@ -266,6 +266,28 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("light.from", out)
 
+    def test_mass_override(self):
+        spec = write(self.tmp / "mo.json", {
+            "format": "drawsmith.masses/1",
+            "masses": [{"name": "leg", "axis": ["leg.{side}.a", "leg.{side}.c"], "front": [0, 0, 1],
+                        "out": [1, 0, 0], "section": "limb"}]})
+        before = Path(spec).read_text()
+        args = ("mass", self.body(), FIX / "stick.pose.json", spec, "--scale", 100, "--fit", 400, 700)
+        code, out = run(*args, "-o", self.tmp / "a.json", "--json")
+        self.assertEqual(code, 0, out)
+        code, out = run(*args, "-o", self.tmp / "b.json", "--section-mul", "leg", "out", 2, "--json")
+        self.assertEqual(code, 0, out)
+        width = lambda f: (lambda p: max(x for x, _ in p) - min(x for x, _ in p))(
+            json.loads((self.tmp / f).read_text())["polygons"][0]["points"])
+        self.assertGreater(width("b.json"), width("a.json"))
+        code, out = run(*args, "-o", self.tmp / "c.json", "--set", "leg.section", "[[0,0.1,0.1,0.1,0.1],[1,0.1,0.1,0.1,0.1]]",
+                        "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(Path(spec).read_text(), before)   # 파일은 그대로
+        for bad in (("--set", "nope.section", "1"), ("--set", "leg.section", "{x"), ("--section-mul", "leg", "up", "2")):
+            code, _ = run(*args, "-o", self.tmp / "d.json", *bad)
+            self.assertEqual(code, 1)
+
     def test_bad_mass_spec(self):
         spec = write(self.tmp / "m.json", {"format": "drawsmith.masses/1",
                                             "masses": [{"name": "x", "axis": ["nope", "top"], "front": [0, 0, 1],

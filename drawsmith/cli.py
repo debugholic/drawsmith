@@ -92,6 +92,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--corners", type=float, metavar="DEG", help="바깥선마다 꺾임이 DEG 이상인 자리 (이음매 찾기)")
     s.add_argument("--merge", type=float, default=20.0, metavar="PX",
                    help="--corners·--marks에서 호 길이 PX 안의 꺾인 자리를 하나로 묶음 (기본 20)")
+    s.add_argument("--set", nargs=2, action="append", default=[], metavar=("덩어리.키", "JSON"),
+                   help="덩어리 하나의 키를 JSON 값으로 바꿔 돌림 (파일은 그대로, 여러 번 가능)")
+    s.add_argument("--section-mul", nargs=3, action="append", default=[], metavar=("덩어리", "면", "배율"),
+                   help="덩어리 단면표의 한 면(front back out in)에 배율을 곱해 돌림 (여러 번 가능)")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("curve", help="선 파일(drawsmith.curves/1) → 선 + 측정 리포트")
@@ -310,6 +314,7 @@ def _run_mass(args) -> int:
         with open(args.body, encoding="utf-8") as fh:
             body = json.load(fh)
         data = _read_json(args.spec, mass.MassError, "덩어리 파일")
+        data = mass.override(data, body, args.set, args.section_mul)
         named = {n: P[i] for i, n in enumerate(sk.names)}
         out = mass.build(data, named, body, px, args.side)
         balance = mass.balance(data, named, body, px, args.side) if "balance" in data else None
