@@ -148,17 +148,38 @@ def bend_profile(P, step: float = 3.0):
 
 
 def bend(P, scale: float, step: float = 3.0, crowd_len: float = 0.1, shelf_turn: float = 25.0,
-         shelf_edge: float = 0.05) -> dict:
+         shelf_edge: float = 0.05, skip: tuple[float, float] | None = None) -> dict:
     """- corner_deg: 꼭짓점 하나(step 간격)의 최대 꺾임
     - crowd_deg: crowd_len(H) 길이 안의 최대 꺾임
     - shelf_px: 거의 곧은 구간(꼭짓점마다 5° 미만) 중 양 끝 shelf_edge(H) 안에서 각각 shelf_turn° 넘게 꺾이는 것의 최대 길이
-    - concave_px: 볼록 껍질에서 안으로 들어간 최대 깊이"""
+    - concave_px: 볼록 껍질에서 안으로 들어간 최대 깊이
+    skip=(앞 px, 뒤 px)를 주면 열린 선 양 끝 그 호 길이 안의 꺾임은 corner_deg·crowd_deg에서 빼고,
+    대신 끝마다 그 안의 최대 꺾임을 end_corner_deg [앞, 뒤]로 낸다 (빼지 않은 끝은 null)."""
     Q, th = bend_profile(P, step)
     if len(th) < 3:
-        return dict(corner_deg=0.0, crowd_deg=0.0, shelf_px=0.0, concave_px=0.0)
+        out = dict(corner_deg=0.0, crowd_deg=0.0, shelf_px=0.0, concave_px=0.0)
+        if skip is not None:
+            out["end_corner_deg"] = [0.0 if s > 0 else None for s in skip]
+        return out
     turn = np.degrees(np.abs(np.diff(th)))
     k = max(int(crowd_len * scale / step), 1)
     crowd = np.degrees(np.abs(th[k:] - th[:-k])) if len(th) > k else np.array([0.0])
+    ends = None
+    if skip is not None:
+        L = (len(Q) - 1) * step
+        s0, s1 = (max(float(s), 0.0) for s in skip)
+        at = (np.arange(len(turn)) + 1) * step              # turn[i]는 점 Q[i+1]에 있다
+        head, tail = at < s0, at > L - s1
+        ends = [float(turn[head].max()) if s0 > 0 and head.any() else (0.0 if s0 > 0 else None),
+                float(turn[tail].max()) if s1 > 0 and tail.any() else (0.0 if s1 > 0 else None)]
+        keep = ~(head | tail)
+        turn_kept = turn[keep] if keep.any() else np.array([0.0])
+        if len(th) > k:
+            lo = (np.arange(len(crowd)) + 0.5) * step         # crowd[i]는 th[i]..th[i+k] 구간
+            ok = (lo >= s0) & (lo + k * step <= L - s1)
+            crowd = crowd[ok] if ok.any() else np.array([0.0])
+    else:
+        turn_kept = turn
     e = max(int(shelf_edge * scale / step), 1)
     shelf, i = 0.0, 0
     while i < len(turn):
@@ -178,13 +199,17 @@ def bend(P, scale: float, step: float = 3.0, crowd_len: float = 0.1, shelf_turn:
         concave = max(dist_to_poly(q, hull) for q in Q)
     except ValueError:
         concave = 0.0
-    return dict(corner_deg=float(turn.max()), crowd_deg=float(crowd.max()), shelf_px=float(shelf),
-                concave_px=float(concave))
+    out = dict(corner_deg=float(turn_kept.max()), crowd_deg=float(crowd.max()), shelf_px=float(shelf),
+               concave_px=float(concave))
+    if ends is not None:
+        out["end_corner_deg"] = ends
+    return out
 
 
 def corners(P, min_deg: float, step: float = 3.0, merge_px: float = 20.0, closed: bool = False) -> list[dict]:
     """꼭짓점 하나(step 간격)의 꺾임이 min_deg 이상인 자리. 호 길이 merge_px 안의 자리는 하나로 묶고
-    가장 크게 꺾인 점을 남긴다. 반환: [{"x", "y", "deg"}], 선을 따라가는 순서. 기준값은 부르는 쪽이 정한다."""
+    가장 크게 꺾인 점을 남긴다. 반환: [{"x", "y", "deg"}], 선을 따라가는 순서. 열린 선이면 가까운 끝까지 호 길이
+    "from_end"(px)를 더한다. 기준값은 부르는 쪽이 정한다."""
     Q = resample(P, step, closed=closed)
     if closed and len(Q) > 2:
         Q = np.vstack([Q, Q[:2]])
@@ -206,9 +231,13 @@ def corners(P, min_deg: float, step: float = 3.0, merge_px: float = 20.0, closed
     if closed and len(groups) > 1 and groups[0][0] + n - groups[-1][-1] <= gap:
         groups[0] = groups.pop() + groups[0]
     out = []
+    total = (len(Q) - 1) * step
     for g in groups:
         i = max(g, key=lambda j: turn[j])
-        out.append({"x": round(float(at[i, 0]), 1), "y": round(float(at[i, 1]), 1), "deg": round(float(turn[i]), 1)})
+        q = {"x": round(float(at[i, 0]), 1), "y": round(float(at[i, 1]), 1), "deg": round(float(turn[i]), 1)}
+        if not closed:   # 가까운 끝까지 호 길이. 끝에서 몇 px인지 보고 끝 모양인지 가운데 꺾임인지 가른다
+            q["from_end"] = round(float(min((i + 1) * step, total - (i + 1) * step)), 1)
+        out.append(q)
     return out
 
 

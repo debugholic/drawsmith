@@ -14,6 +14,7 @@ from drawsmith import cli
 from drawsmith.check import expr
 from drawsmith.drawing import document
 from drawsmith.figure import curve as cv
+from drawsmith.figure import curves
 from drawsmith.figure.outline import union_outline
 from drawsmith.io import batch
 
@@ -272,6 +273,73 @@ class CommandTest(unittest.TestCase):
                                                         "out": [1, 0, 0], "section": "limb"}]})
         code, _ = run("mass", self.body(), FIX / "stick.pose.json", spec, "-o", self.tmp / "o.json")
         self.assertEqual(code, 1)
+
+
+    def test_curve_ends(self):
+        # 긴 가로선 끝에 짧은 갈고리: 가운데는 곧고 꺾임은 끝에서 6px 안에만 있다
+        hook = cv.resample(np.array([[0, 0], [200, 0], [204, 6]], float), 3)
+        box = np.array([[190, -20], [260, -20], [260, 40], [190, 40]], float)
+        write(self.tmp / "p.json", {"format": "drawsmith.polygons/1", "polygons": [
+            {"id": "box", "points": box.tolist()}]})
+        item = {"id": "h", "chain": hook.round(2).tolist(), "step": 3}
+        plan = {"format": "drawsmith.curves/1", "lines": {"box": "p.json#box"}, "curves": [item]}
+        code, out = run("curve", write(self.tmp / "c0.json", plan), "--corners", 15, "--json")
+        self.assertEqual(code, 0, out)
+        (r0,) = json.loads(out)["report"]
+        self.assertGreater(r0["corner_deg"], 30)
+        self.assertNotIn("ends", r0)
+        self.assertTrue(all(q["from_end"] < 15 for q in r0["corners"]))   # 꺾인 자리가 끝 가까이라는 것이 보인다
+
+        plan["curves"] = [{**item, "ends": ["open", {"type": "T", "on": "box"}], "end_px": 15}]
+        code, out = run("curve", write(self.tmp / "c1.json", plan), "--json")
+        self.assertEqual(code, 0, out)
+        (r,) = json.loads(out)["report"]
+        self.assertEqual(r["ends"], ["open", "T"])
+        self.assertLess(r["corner_deg"], 5)                     # 끝 구간은 가운데 꺾임으로 세지 않는다
+        self.assertLess(r["end_corner_deg"][0], 1)              # open 끝도 끝 구간으로 따로 잰다
+        self.assertGreater(r["end_corner_deg"][1], 30)          # 대신 끝 꺾임으로 따로 나온다
+        self.assertIsNone(r["end_gap_px"][0])
+        self.assertGreater(r["end_gap_px"][1], 10)              # 상자 안쪽에 떨어져 끝남: 선에 닿지 않음
+        self.assertEqual(r["end_inside"], [None, True])
+        self.assertNotIn("join_deg", r)
+
+        bans = {"end_gap_px": 2}
+        plan["bans"] = bans
+        plan["curves"] = [{"id": "s", "line": "box", "cut": [[190, -20], [260, 40]], "emit": False}]
+        self.assertTrue(curves.passes({"end_gap_px": [None, 1.0], "join_deg": [None]}, bans))
+        self.assertFalse(curves.passes({"end_gap_px": [None, 3.0]}, bans))
+
+        for bad, where in (({**item, "ends": ["T"]}, "두 개"),
+                           ({**item, "ends": ["T", "bend"], "end_px": 9}, "끝은"),
+                           ({**item, "ends": ["T", "join"]}, "end_px"),
+                           ({**item, "ends": [{"type": "open", "on": "box"}, "join"], "end_px": 9}, "open 끝"),
+                           ({**item, "end_px": 9}, "ends가 있을 때만"),
+                           ({"id": "b", "line": "box", "ends": ["T", "T"], "end_px": 9}, "열린 선 전용")):
+            code, out = run("curve", write(self.tmp / "b.json", {**plan, "curves": [bad]}))
+            self.assertEqual(code, 1, out)
+            self.assertIn(where, out)
+
+    def test_curve_tries_on_line(self):
+        S = cv.resample(np.vstack([horseshoe(), horseshoe()[:1]]), 3)[:-1]
+        write(self.tmp / "p.json", {"format": "drawsmith.polygons/1",
+                                    "polygons": [{"id": "shoe", "points": S.round(2).tolist()}]})
+        plan = {"format": "drawsmith.curves/1", "lines": {"shoe": "p.json#shoe"}, "curves": [
+            {"id": "piece", "line": "shoe", "cut": [[100, 200], [300, 200]], "longer": True,
+             "try": {"from": [[100, 200], [110, 190]], "fair": [1, 3]}}]}
+        code, out = run("curve", write(self.tmp / "c.json", plan), "--tries", "--json")
+        self.assertEqual(code, 0, out)
+        rep = json.loads(out)["report"]
+        self.assertEqual([r["id"] for r in rep], ["explore/piece/a100,200_f1", "explore/piece/a100,200_f3",
+                                                   "explore/piece/a110,190_f1", "explore/piece/a110,190_f3",
+                                                   "piece"])
+        self.assertTrue(all("fair_shift" in r for r in rep[:4]))
+        self.assertNotIn("fair_shift", rep[-1])
+        for bad, where in (({"id": "x", "line": "shoe", "try": {"from": [[0, 0]]}}, "cut이 있는"),
+                           ({**plan["curves"][0], "try": {"half": [1]}}, "line 항목에 가능"),
+                           ({"id": "x", "chain": [[0, 0], [9, 9]], "try": {"fair": [1]}}, "bridge 항목이나 line")):
+            code, out = run("curve", write(self.tmp / "b.json", {**plan, "curves": [bad]}), "--tries")
+            self.assertEqual(code, 1, out)
+            self.assertIn(where, out)
 
 
 class MeasureOpsTest(unittest.TestCase):
