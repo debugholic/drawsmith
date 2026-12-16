@@ -155,6 +155,16 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         names = {q["near"]["name"] for qs in json.loads(out)["corners"].values() for q in qs}
         self.assertTrue(names)   # 관절 이름 또는 marks 이름
+        d = self.tmp / "lm.drawing.json"
+        run("new", d, "--size", 400, 700)
+        code, out = run("mass", self.body(), FIX / "stick.pose.json", spec2, "--scale", 100,
+                        "--fit", 400, 700, "-o", self.tmp / "polys4.json", "--landmarks", d, "--json")
+        self.assertEqual(code, 0, out)
+        lms = json.loads(d.read_text())["landmarks"]
+        self.assertIn("here", lms)                                     # marks
+        self.assertIn("root", lms)                                     # 관절
+        self.assertEqual(sorted(json.loads(out)["landmarks"]), sorted(lms))
+        self.assertEqual((self.tmp / "polys4.json").read_text(), (self.tmp / "polys3.json").read_text())
 
         run("skeleton", FIX / "stick.skeleton.json", FIX / "stick.pose.json", "--scale", 100,
             "--fit", 400, 700, "-o", self.tmp / "sk.json")
@@ -586,6 +596,82 @@ class BothSidesTest(unittest.TestCase):
         self.assertGreater(w("body"), w("body.left") + 30)          # 두 팔을 다 품은 바깥선
         self.assertAlmostEqual(w("body.left"), w("body.right"), delta=2)
         self.assertTrue(np.array_equal(out["body"], fm.build(spec, P, {}, _px, side="both")["body"]))
+
+
+class BlendTest(unittest.TestCase):
+    """그룹 blend (매끈한 합침)와 관 caps (D-23). 반지름 값은 시험용이다."""
+
+    def setUp(self):
+        self.P = {"a0": np.array([0, 0, 0.0]), "a1": np.array([0, 1.0, 0]), "b1": np.array([1.0, 1.0, 0]),
+                  "c0": np.array([2.0, 0, 0]), "c1": np.array([2.0, 1.0, 0])}
+        sec = [[0, .1, .1, .1, .1], [1, .1, .1, .1, .1]]
+        self.spec = {"format": "drawsmith.masses/1", "masses": [
+            {"name": "up", "axis": ["a0", "a1"], "front": [0, 0, 1], "out": [1, 0, 0], "section": sec},
+            {"name": "side", "axis": ["a1", "b1"], "front": [0, 0, 1], "out": [0, 1, 0], "section": sec},
+            {"name": "far", "axis": ["c0", "c1"], "front": [0, 0, 1], "out": [1, 0, 0], "section": sec}],
+            "groups": {"plain": ["up", "side"],
+                       "soft": {"members": ["up", "side"], "blend": {"r": 0.2, "pairs": [["up", "side"]]}}}}
+
+    def area(self, poly):
+        x, y = poly[:, 0], poly[:, 1]
+        return 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+    def test_blend_fills_inner_corner_only(self):
+        info: dict = {}
+        out = fm.build(self.spec, self.P, {}, _px, info=info, scale=100)
+        self.assertGreater(info["blend"]["soft"], 50)                    # 안쪽 모서리를 메움
+        self.assertGreater(self.area(out["soft"]), self.area(out["plain"]) + 50)
+        # 안쪽 모서리(관 둘 다 가까운 곳)는 메워지고, 관 하나의 바깥 둘레는 그대로
+        inner = np.array(_px(np.array([0.13, 0.87, 0])))
+        d = lambda k: float(np.min(np.linalg.norm(out[k] - inner, axis=1)))
+        self.assertLess(d("soft"), d("plain") - 3)
+        tip = np.array(_px(np.array([0, 0, 0.0])))
+        e = lambda k: float(np.min(np.linalg.norm(out[k] - tip, axis=1)))
+        self.assertAlmostEqual(e("soft"), e("plain"), delta=1.5)
+
+    def test_far_pair_fills_nothing_and_errors(self):
+        spec = json.loads(json.dumps(self.spec))
+        spec["groups"]["gap"] = {"members": ["up", "far"], "blend": {"r": 0.2, "pairs": [["up", "far"]]}}
+        info: dict = {}
+        fm.build(spec, self.P, {}, _px, info=info, scale=100)
+        self.assertEqual(info["blend"]["gap"], 0)                         # r보다 멀면 안 메움
+        with self.assertRaises(fm.MassError):
+            fm.build(self.spec, self.P, {}, _px)                          # scale 없음
+        bad = [({"members": ["up", "side"], "blend": {"r": 0.2, "pairs": [["up", "far"]]}}, "pairs"),
+               ({"members": ["up", "side"], "blend": {"r": -1, "pairs": [["up", "side"]]}}, "blend"),
+               ({"members": ["up", "side"], "blend": {"r": 0.2, "pairs": [["up"]]}}, "pairs"),
+               ({"items": ["up"]}, "groups.x")]
+        for g, where in bad:
+            spec = json.loads(json.dumps(self.spec))
+            spec["groups"]["x"] = g
+            with self.assertRaises(fm.MassError, msg=g) as cm:
+                fm.build(spec, self.P, {}, _px, scale=100)
+            self.assertIn(where, cm.exception.where)
+
+    def test_both_sides_suffix(self):
+        P = dict(self.P, **{"a1": np.array([0, 1.0, 0])})
+        P["b1.left"], P["b1.right"] = np.array([1.0, 1.0, 0]), np.array([-1.0, 1.0, 0])
+        spec = json.loads(json.dumps(self.spec))
+        spec["masses"][1]["axis"] = ["a1", "b1.{side}"]
+        info: dict = {}
+        out = fm.build(spec, P, {}, _px, side="both", info=info, scale=100)
+        self.assertGreater(info["blend"]["soft.left"], 50)
+        self.assertGreaterEqual(info["blend"]["soft"], info["blend"]["soft.left"])   # 두 쪽 쌍을 모두 씀 (메움이 겹칠 수 있음)
+        self.assertGreater(info["blend"]["soft.right"], 50)
+        self.assertIn("soft", out)
+
+    def test_caps_round_end(self):
+        spec = json.loads(json.dumps(self.spec))
+        flat = fm.build(spec, self.P, {}, _px, scale=100)["far"]
+        spec["masses"][2]["caps"] = [0, 1]
+        dome = fm.build(spec, self.P, {}, _px, scale=100)["far"]
+        top = lambda o: float(o[:, 1].min())                              # 화면 y가 작을수록 위
+        self.assertLess(top(dome), top(flat) - 5)                         # 끝(c1) 쪽으로 돔이 나옴
+        self.assertAlmostEqual(float(flat[:, 1].max()), float(dome[:, 1].max()), delta=1.5)   # 시작은 그대로
+        spec["masses"][2]["caps"] = [0, -1]
+        with self.assertRaises(fm.MassError) as cm:
+            fm.build(spec, self.P, {}, _px, scale=100)
+        self.assertIn("caps", cm.exception.where)
 
 
 class StyleTest(unittest.TestCase):
