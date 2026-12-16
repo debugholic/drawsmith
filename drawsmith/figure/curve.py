@@ -117,8 +117,10 @@ def shift(before, after) -> float:
     return max(dist_to_poly(a, B, closed=False) for a in as_points(after))
 
 
-def light_weight(P, light, width, alpha=None, closed: bool = True, sigma: float = 6.0):
+def light_weight(P, light, width, alpha=None, closed: bool = True, sigma: float = 6.0, side: float | None = None):
     """빛 반대쪽일수록 굵고 진하게. light는 빛이 오는 쪽 화면 방향 (예: [-0.6, -0.8], 왼쪽 위).
+    side는 바깥쪽 부호 (+1이면 진행 방향 오른쪽 법선 [ty, -tx]가 바깥). 없으면 선 자체의 감김 방향으로 정한다.
+    닫힌 선에서 자른 조각은 자체 감김이 부모와 반대일 수 있으니 부모 기준 부호를 넘긴다 (piece_side).
     돌려주는 값: (점, 굵기 목록, 농도 목록). 닫힌 선이면 처음 점을 끝에 한 번 더 붙인다."""
     Q = as_points(P)
     if closed:
@@ -127,7 +129,9 @@ def light_weight(P, light, width, alpha=None, closed: bool = True, sigma: float 
     L = L / np.linalg.norm(L)
     T = np.gradient(Q, axis=0)
     T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-9
-    sign = 1.0 if measure2d.signed_area(Q[:-1] if closed else Q) > 0 else -1.0
+    if side is None:
+        side = 1.0 if measure2d.signed_area(Q[:-1] if closed else Q) > 0 else -1.0
+    sign = 1.0 if side > 0 else -1.0
     N = np.stack([T[:, 1], -T[:, 0]], 1) * sign
     s = gsmooth(np.clip(-(N @ L), 0, 1), sigma)
     lo, hi = width
@@ -222,6 +226,22 @@ def cut_open(S, start, end, longer: bool = False) -> np.ndarray:
     back = S[[(i - k) % n for k in range(((i - j) % n) + 1)]]
     short, long_ = (fwd, back) if length(fwd) <= length(back) else (back, fwd)
     return long_ if longer else short
+
+
+def closed_side(S) -> float:
+    """닫힌 선의 바깥쪽 부호 (light_weight의 side)."""
+    return 1.0 if measure2d.signed_area(as_points(S)) > 0 else -1.0
+
+
+def piece_side(S, piece) -> float:
+    """닫힌 선 S에서 자른 조각(cut_open 결과)의 바깥쪽 부호. 조각이 S를 거꾸로 따라가면 부호를 뒤집는다."""
+    S, C = as_points(S), as_points(piece)
+    side = closed_side(S)
+    if len(C) < 2:
+        return side
+    n = len(S)
+    forward = (nearest(S, C[1]) - nearest(S, C[0])) % n == 1
+    return side if forward else -side
 
 
 def splice(S, curve, step: float = 3.0, sigma: float = 0.0) -> np.ndarray:
