@@ -1,5 +1,5 @@
 # Architecture Index
-> Last updated: 2026-12-16 | Spec version: v3.0.0 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인). D-18 ~ D-19는 예정 (v3.0.0 채색 일러스트, 설계 전), D-20·D-21은 확정
+> Last updated: 2026-12-16 | Spec version: v3.0.0 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인). D-18 ~ D-19는 예정 (v3.0.0 채색 일러스트, 설계 전), D-20·D-21·D-23은 확정
 
 ## Overview
 Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도구다. 사람 화가의 프로크리에이트처럼 도구 기능만 갖고, 무엇을 어떤 순서로 그릴지는 쓰는 쪽(아트 담당 스킬)이 정한다. 도구가 하는 일은 골격 계산(순운동학, 곡선 위 배치, 두 마디 IK)과 카메라 투영, 2D 윤곽 도형과 폴리곤 클리핑, 브러시 선과 지우개, 레이어와 종이, 측정과 규칙 파일 평가, 출처 조회, 이미지 회귀다. 그림은 "선 + 지우개 획 + 기준점 + 레이어"로 된 그림 파일로 남고, 도구는 이 파일을 고정 렌더 환경에서 언제든 같은 픽셀로 다시 그린다. 체형, 자세, 인체 규칙, 그리는 순서는 도구에 넣지 않는다. 3D 표면 모델(메시, SDF)은 만들지 않는다. 기술 스택은 Python 3.14, numpy, Pillow이고, Pillow는 이미지 입출력과 글자 렌더링에만 쓴다.
@@ -274,6 +274,23 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - `mass --json`은 이음마다 `joints: {이름: {"bend_deg"}}`를 낸다. "두 덩어리" 금지 측정은 새 측정을 만들지 않고 `mass --corners`(꺾인 자리와 `near`)와 `slice`로 잰다. 기준값은 스킬.
 - 국소성·결정성: 이음은 두 관의 고리만 쓰는 계산이라 같은 입력이면 같은 바깥선이다. 스펙: Must 관절 이음 덩어리, 단계 I1 (이슈 #57).
 
+#### D-23 덩어리 매끈한 합침과 둥근 관 끝 (2026-12-17 확정, t55)
+포효 그림 진단(기록 2026-12-17)에서 이음새 10곳 중 8곳이 꺾였다 (목–가슴 34~42°, 가슴–허리 42°, 골반–허벅지 59~74°, 발목 51~72°). 그룹 바깥선이 구성원 볼록 껍질의 합집합이라 이웃 덩어리 사이가 이어지지 않고, 관 끝 고리가 평평해 덩어리 밖으로 나온 끝이 선반이 된다. 관절 이음(D-21)은 굽힘이 있는 팔꿈치·무릎·어깨만 다룬다.
+
+| 선택지 | 장점 | 단점 |
+|---|---|---|
+| A. 이음새마다 `joint` 덩어리 | 이미 있음 | 목·허리·고관절은 굽힘 축이 하나가 아니고, 고리를 돌려 잇는 계산이 맞지 않음. 덩어리 수가 배로 늚 |
+| **B. 그룹의 `blend`: 지정한 덩어리 쌍 사이만 2D 거리장으로 매끈하게 합침 + 관 `caps` (채택)** | 쌍과 반지름을 파일이 정함, 겨드랑이·샅·머리와 팔 사이처럼 붙으면 안 되는 곳은 그대로, 계산이 바깥선 합치기 안에서 끝남 | 3D가 아니라 화면 거리라 시점마다 메움 모양이 조금 다름 |
+| C. 3D 거리장(SDF)으로 몸 전체를 다시 계산 | 가장 정확 | 덩어리 계산 전체를 바꿔야 함, 느림 |
+
+- 그룹 형식: `{"이름": [구성원...]}`(그대로) 또는 `{"이름": {"members": [...], "blend": {"r": 반지름, "pairs": [[a, b], ...]}}}`. `r`은 체형 단위(H)이고 도구가 `--scale`로 픽셀로 바꾼다. `a`·`b`는 덩어리 또는 그룹 이름이고 그 그룹의 구성원(하위 그룹 안 포함)이어야 한다.
+- 계산: 그룹 마스크(구성원 껍질 합집합)를 만든 뒤 쌍마다 두 구성원 마스크에서 바깥 거리 dA·dB(반지름 r 안에서 정확한 유클리드 거리)를 구하고, 다항 smooth-min `min(dA, dB) − h²·r/4 < 0`(h = max(r − |dA − dB|, 0)/r)인 칸을 채운다. 두 덩어리가 모두 r 안에 있는 오목한 자리만 메워지고, 한 덩어리 둘레는 바뀌지 않는다. 그다음은 지금과 같다(흐림, 0.5 등고선, 가장 긴 선).
+- `--side both`: 쌍 이름에 그룹과 같은 `.left`·`.right`를 붙인다. 두 쪽을 합친 그룹은 두 쪽 쌍을 모두 쓴다.
+- 관 끝 `caps: [시작, 끝]`: 끝 고리 밖으로 둥근 끝(돔)을 붙인다. 값은 돔 깊이 ÷ 끝 고리 평균 반지름(0이면 평평, 1이면 반구). 축 접선 방향으로 고리 4개(각 22.5°·45°·67.5°·85°)를 줄여 가며 더한다. 기본값은 0(지금과 같음).
+- 반지름, 쌍, 돔 깊이는 모두 파일 몫이다. 도구는 어느 덩어리를 이을지 모른다. `blend`가 있는 그룹을 쓰는데 배율(`scale`)이 없으면 오류.
+- `mass --json`의 `blend`: 그룹마다 채운 칸 수(픽셀). 메움이 0이면 쌍이 r보다 멀리 떨어져 있다는 뜻이다.
+- 스펙: Must 관절 이음 덩어리의 확장(이음새 전반), 단계 I2 (진단 2026-12-17, 총사령관 ①안).
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -415,8 +432,8 @@ graph TD
 | document.py | `drawsmith/drawing/` | 그림 파일 형식 `drawsmith.drawing/1` (D-04). 검사(오류에 JSON 경로), 읽기, 원자적 쓰기, 같은 내용 같은 바이트, 바운딩 박스(닿는 범위 포함), 다음 `order` | json, core.reach |
 | edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 지우개 획 넣기(`add_erasers`), ID·접두어로 선·지우개 획 빼기(`erase_items`), 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add`, 선 계획 `curves.add` (D-17) | drawing, figure.curves |
-| mass.py | `drawsmith/figure/` | 덩어리 파일 `drawsmith.masses/1` (D-17). 식 평가기, 관 덩어리(축 베지어, 단면표, 볼록), 타원체, 관절 이음 `joint`(D-21), 그룹 바깥선, `fit`, `balance` | numpy, figure.outline, geometry.measure2d |
-| outline.py | `drawsmith/figure/` | 다각형 여러 개를 마스크로 합쳐 가장 큰 등고선 (marching squares) | numpy, Pillow |
+| mass.py | `drawsmith/figure/` | 덩어리 파일 `drawsmith.masses/1` (D-17). 식 평가기, 관 덩어리(축 베지어, 단면표, 볼록), 타원체, 관절 이음 `joint`(D-21), 그룹 바깥선(`blend` 매끈한 합침, D-23), 관 `caps`, `fit`, `balance` | numpy, figure.outline, geometry.measure2d |
+| outline.py | `drawsmith/figure/` | 다각형 여러 개를 마스크로 합쳐 가장 큰 등고선 (marching squares). `band_distance`·`smooth_fill`: 쌍별 매끈한 합침 (D-23) | numpy, Pillow |
 | curve.py | `drawsmith/figure/` | 곡선 도우미: 다시 표본, 평활, 에르미트 잇기, 펴기(`fair`), 빛 방향 굵기, 굽음 측정(`bend`, `reversals`, `join_deg`), 꺾인 자리(`corners`), 닫힌 선 자르기·바꾸기·모서리 다리(`bridge`) | numpy, geometry.measure2d |
 | curves.py | `drawsmith/figure/` | 선 계획 `drawsmith.curves/1` 평가와 리포트, 탐색 후보 펼치기 `expand_tries` (D-17) | figure.curve, geometry.clip |
 | test_figure.py | `tests/` | 인물 계산 명령 검사. 합집합 바깥선, 굽음 측정, 모서리 다리, `skeleton --fit`, `mass`·`balance`, `curve` 모양·리포트·`--add` 바꿈·`--polygons`, `sheet --try`, 꺾인 자리(`corners`, `--corners`, `--marks`), 탐색 후보(`--tries`), `curves.add`, 측정식 `bend`·`reversals`·`join`, 오류 | unittest, cli, figure, check.expr, io.batch |
@@ -478,3 +495,4 @@ graph TD
 | 2026-12-16 | 개발 | t49 반영. D-20 화풍 입력 확정 (B안 `drawsmith.style/1`의 `body`: lengths·sections·values, `skeleton`·`mass --style`). File Role Index `io/style.py` |
 | 2026-12-16 | 개발 | t50 반영. D-17 `curve` `light` 바깥쪽: chain·bridge는 닿는 닫힌 선 기준 (`curve.side_near`). 안쪽으로 휜 열린 선에서 선 자체 감김이 바깥을 거꾸로 잡아 빛 쪽이 굵어지던 문제 |
 | 2026-12-16 | 개발 | t51 반영. `mass --side both`, `mass` 식 `turn: [관절, 식]` (관절 월드 회전으로 기준 자세 방향을 돌림)과 `side: [왼쪽 식, 오른쪽 식]`. 덩어리 앞 방향이 자세에 따라 0 벡터가 되던 문제 |
+| 2026-12-17 | 설계 | D-23 덩어리 매끈한 합침 확정 (B안: 그룹 `blend` 쌍별 2D smooth-min, 관 `caps` 둥근 끝). 포효 그림 이음새 진단 후속 (t55) |

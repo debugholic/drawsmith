@@ -22,6 +22,9 @@
   또는 `{"name", "ellipsoid": {"center", "radii": 키 또는 [rx, ry, rz], "frame"}}`
   또는 `{"name", "joint": {"from": 관 덩어리, "to": 관 덩어리, "rings", "stretch", "fold", "bones"}}` (관절 이음, 아래)
 - `groups`: `{"이름": [덩어리·그룹 이름...]}`. 그룹 바깥선은 구성원을 합친 바깥선이다.
+  또는 `{"이름": {"members": [...], "blend": {"r": 반지름(H), "pairs": [[a, b], ...]}}}` (D-23): 쌍마다 두 구성원이
+  모두 r 안에 있는 오목한 자리를 화면 거리장 smooth-min으로 메워 매끈하게 잇는다. 쌍이 아닌 곳(겨드랑이, 샅)은 그대로.
+- 관 덩어리 `caps: [시작, 끝]` (선택, D-23): 끝 고리 밖 둥근 끝. 값은 돔 깊이 ÷ 끝 고리 평균 반지름 (0 평평, 1 반구).
 - `balance` (선택): `{"segments": [{"at": 식, "mass": 숫자 또는 {"segment_mass": 키}, "both": 참}...],
   "support": [식 또는 {"at": 식, "both": 참}...]}`. both면 `{side}`를 left·right로 두 번 센다.
   → 무게중심 픽셀과 지지점 화면 x 범위, 범위 안인지 (`mass --json`의 balance).
@@ -112,12 +115,35 @@ def tube(axis, front, out, table, bulges=(), n: int = 161) -> dict:
     rl = np.where(c[None] > 0, R[:, 2:3], R[:, 3:4])
     rf = np.where(sn[None] > 0, R[:, 0:1], R[:, 1:2])
     ring = (rl * c)[..., None] * l[:, None] + (rf * sn)[..., None] * f[:, None]
-    return {"A3": A3, "ring": ring}
+    return {"A3": A3, "ring": ring, "T": T}
 
 
-def tube_hulls(g: dict, px, every: int = 4) -> list:
-    """단면 고리를 every개마다 투영하고 이웃 고리 쌍마다 화면 볼록 껍질을 잡는다."""
-    rings = [px(g["A3"][i] + g["ring"][i]) for i in range(0, len(g["A3"]), every)]
+CAP_ANGLES = (22.5, 45.0, 67.5, 85.0)
+
+
+def cap_rings(g: dict, caps) -> tuple[list, list]:
+    """관 끝 둥근 돔 고리 (D-23). → (시작 쪽 고리 목록 [(중심, 고리)], 끝 쪽). 시작 쪽은 바깥에서 끝 고리 쪽 순서."""
+    out = []
+    for end, depth in ((0, caps[0]), (-1, caps[1])):
+        rings = []
+        if depth > 0:
+            ring = g["ring"][end]
+            rm = float(np.mean(np.linalg.norm(ring, axis=1)))
+            t = g["T"][end] * (-1.0 if end == 0 else 1.0)
+            for ang in CAP_ANGLES:
+                a = np.radians(ang)
+                rings.append((g["A3"][end] + t * depth * rm * np.sin(a), ring * np.cos(a)))
+            if end == 0:
+                rings.reverse()
+        out.append(rings)
+    return out[0], out[1]
+
+
+def tube_hulls(g: dict, px, every: int = 4, caps=(0.0, 0.0)) -> list:
+    """단면 고리를 every개마다 투영하고 이웃 고리 쌍마다 화면 볼록 껍질을 잡는다. caps면 양 끝에 돔 고리를 붙인다."""
+    head, tail = cap_rings(g, caps)
+    rings = ([px(c + r) for c, r in head] + [px(g["A3"][i] + g["ring"][i]) for i in range(0, len(g["A3"]), every)]
+             + [px(c + r) for c, r in tail])
     return [measure2d.hull(np.vstack([a, b])) for a, b in zip(rings[:-1], rings[1:])]
 
 
@@ -368,13 +394,17 @@ def joint_rings(ga: dict, gb: dict, j: dict, ev: "Evaluator", where: str):
 
 
 def build(spec: dict, positions: dict, body: dict, px, side: str = "left", info: dict | None = None,
-          rotations: dict | None = None) -> dict:
+          rotations: dict | None = None, scale: float | None = None) -> dict:
     """덩어리 파일 → {이름: 화면 바깥선 (닫힌 선, 픽셀)}. 덩어리 하나하나와 그룹 모두.
     info를 주면 관절 이음마다 {"bend_deg"}를 info["joints"]에 채운다. rotations는 관절 이름 → 월드 회전 (3, 3) (`turn` 식).
 
     side가 "both"면 left·right로 한 번씩 계산한다. 덩어리와 그룹은 `이름.left`·`이름.right`로 따로 내고,
     그룹은 두 쪽 덩어리를 모두 합친 바깥선(가장 긴 등고선)을 `이름`으로도 낸다. 이음 이름도 `.left`·`.right`가 붙는다.
-    정면처럼 두 팔다리가 다 보이는 그림의 한 윤곽(몸통과 두 팔)을 얻는 데 쓴다."""
+    정면처럼 두 팔다리가 다 보이는 그림의 한 윤곽(몸통과 두 팔)을 얻는 데 쓴다.
+    scale은 1H당 픽셀로, 그룹 `blend` 반지름을 픽셀로 바꾸는 데 쓴다 (D-23). info["blend"]에 그룹마다 메운 칸 수."""
+    members, blends = _groups(spec.get("groups", {}))
+    if blends and not scale:
+        raise MassError("blend가 있는 그룹을 쓰려면 배율(scale)이 필요합니다.", "groups")
     if side == "both":
         parts: dict = {}
         joints: dict = {}
@@ -382,16 +412,47 @@ def build(spec: dict, positions: dict, body: dict, px, side: str = "left", info:
             p, j = _parts(spec, positions, body, px, sd, rotations)
             parts.update({f"{k}.{sd}": v for k, v in p.items()})
             joints.update({f"{k}.{sd}": v for k, v in j.items()})
-        groups = spec.get("groups", {})
-        both = {f"{g}.{sd}": [f"{m}.{sd}" for m in ms] for g, ms in groups.items() for sd in ("left", "right")}
-        both.update({g: [f"{m}.{sd}" for m in ms for sd in ("left", "right")] for g, ms in groups.items()})
-        out = _outlines(parts, both)
+        sds = ("left", "right")
+        both = {f"{g}.{sd}": [f"{m}.{sd}" for m in ms] for g, ms in members.items() for sd in sds}
+        both.update({g: [f"{m}.{sd}" for m in ms for sd in sds] for g, ms in members.items()})
+        bb = {f"{g}.{sd}": (r, [(f"{a}.{sd}", f"{b}.{sd}") for a, b in ps]) for g, (r, ps) in blends.items() for sd in sds}
+        bb.update({g: (r, [(f"{a}.{sd}", f"{b}.{sd}") for a, b in ps for sd in sds]) for g, (r, ps) in blends.items()})
+        members, blends = both, bb
     else:
         parts, joints = _parts(spec, positions, body, px, side, rotations)
-        out = _outlines(parts, spec.get("groups", {}))
+    filled: dict = {}
+    out = _outlines(parts, members, blends, scale, filled)
     if info is not None:
         info["joints"] = joints
+        info["blend"] = filled
     return out
+
+
+def _groups(groups) -> tuple[dict, dict]:
+    """그룹 → (구성원 {이름: [...]}, 매끈한 합침 {이름: (반지름 H, [(a, b)...])})."""
+    if not isinstance(groups, dict):
+        raise MassError("groups는 객체여야 합니다.", "groups")
+    members, blends = {}, {}
+    for g, v in groups.items():
+        w = f"groups.{g}"
+        if isinstance(v, list):
+            members[g] = v
+            continue
+        if not isinstance(v, dict) or not isinstance(v.get("members"), list) or set(v) - {"members", "blend", "note"}:
+            raise MassError("그룹은 목록 또는 {members, blend}여야 합니다.", w)
+        members[g] = v["members"]
+        if "blend" in v:
+            b = v["blend"]
+            r = b.get("r") if isinstance(b, dict) else None
+            if (not isinstance(b, dict) or set(b) - {"r", "pairs", "note"} or isinstance(r, bool)
+                    or not isinstance(r, (int, float)) or r <= 0):
+                raise MassError("blend는 {r: 양수, pairs: [[a, b]...]}여야 합니다.", w + ".blend")
+            ps = b.get("pairs")
+            if (not isinstance(ps, list) or not ps
+                    or any(not isinstance(q, list) or len(q) != 2 or not all(isinstance(x, str) for x in q) for q in ps)):
+                raise MassError("pairs는 [덩어리, 덩어리] 쌍 목록이어야 합니다.", w + ".blend.pairs")
+            blends[g] = (float(r), [tuple(q) for q in ps])
+    return members, blends
 
 
 def _parts(spec, positions, body, px, side, rotations):
@@ -452,15 +513,34 @@ def _parts(spec, positions, body, px, side, rotations):
             if isinstance(bul, str):
                 bul = body.get("muscle_bulges", {}).get("masses", {}).get(bul, [])
             g = tube(axis, ev.vec(m["front"], w + ".front"), ev.vec(m["out"], w + ".out"), table, bul)
+            caps = m.get("caps", [0, 0])
+            if (not isinstance(caps, list) or len(caps) != 2
+                    or any(isinstance(c, bool) or not isinstance(c, (int, float)) or c < 0 for c in caps)):
+                raise MassError("caps는 0 이상 숫자 [시작, 끝]이어야 합니다.", w + ".caps")
             tubes[name] = g
-            parts[name] = tube_hulls(g, px)
+            parts[name] = tube_hulls(g, px, caps=caps)
     except KeyError as exc:
         raise MassError(f"필요한 키가 없습니다: {exc.args[0]}", "masses") from None
     return parts, joints
 
 
-def _outlines(parts: dict, groups: dict) -> dict:
+def _outlines(parts: dict, groups: dict, blends: dict | None = None, scale: float | None = None,
+              filled: dict | None = None) -> dict:
     out: dict = {}
+    blends = blends or {}
+
+    def polys_of(name, stack):
+        """덩어리면 껍질 목록, 그룹이면 그 바깥선 하나."""
+        if name in groups:
+            return [outline(name, stack)]
+        if name in parts:
+            return parts[name]
+        raise MassError(f"없는 덩어리·그룹입니다: {name!r}", "groups")
+
+    def flat(name, seen=()):
+        if name in groups and name not in seen:
+            return {name}.union(*[flat(m, seen + (name,)) for m in groups[name]])
+        return {name}
 
     def outline(name, stack=()):
         if name in out:
@@ -478,7 +558,19 @@ def _outlines(parts: dict, groups: dict) -> dict:
                     raise MassError(f"없는 덩어리·그룹입니다: {member!r}", f"groups.{name}")
         else:
             polys = parts[name]
-        out[name] = union_outline(polys)
+        bl = []
+        if name in blends:
+            r, pairs = blends[name]
+            inside = flat(name) - {name}
+            for a, b in pairs:
+                for x in (a, b):
+                    if x not in inside:
+                        raise MassError(f"blend 쌍은 그룹 구성원이어야 합니다: {x!r}", f"groups.{name}.blend.pairs")
+                bl.append((polys_of(a, stack + (name,)), polys_of(b, stack + (name,)), r * scale))
+        info: dict = {}
+        out[name] = union_outline(polys, blends=bl, info=info)
+        if bl and filled is not None:
+            filled[name] = info.get("filled", 0)
         return out[name]
 
     for name in list(parts) + list(groups):

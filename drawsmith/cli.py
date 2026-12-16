@@ -343,7 +343,7 @@ def _run_mass(args) -> int:
         named = {n: P[i] for i, n in enumerate(sk.names)}
         turns = {n: solved.rotations[i] for i, n in enumerate(sk.names)}
         info: dict = {}
-        out = mass.build(data, named, body, px, args.side, info, turns)
+        out = mass.build(data, named, body, px, args.side, info, turns, args.scale)
         balance = mass.balance(data, named, body, px, args.side, turns) if "balance" in data else None
     except (SkeletonError, mass.MassError) as exc:
         return _fail(args, exc.message, exc.where)
@@ -373,6 +373,7 @@ def _run_mass(args) -> int:
         print(json.dumps({"ok": True, "command": "mass", "camera": cam, "out": args.out,
                           "polygons": {k: len(v) for k, v in out.items()}, "balance": balance,
                           **({"joints": info["joints"]} if info.get("joints") else {}),
+                          **({"blend": info["blend"]} if info.get("blend") else {}),
                           **({"style": style_counts} if style_counts is not None else {}),
                           **({"corners": found} if found is not None else {}),
                           "seconds": round(dt, 3),
