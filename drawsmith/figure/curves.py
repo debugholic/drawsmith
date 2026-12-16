@@ -23,9 +23,14 @@
 측정 (자동): length, corner_deg, crowd_deg, shelf_px, concave_px, reversals, fair_shift,
   join(이음 꺾임: "join": 선 또는 chain·bridge의 "on"), "label": [선...] 이면 가까운 선 이름 구간,
   `curve --corners DEG`면 꺾임이 DEG 이상인 자리 corners: [{x, y, deg}]
+시도 목록 (선택, bridge 전용): "try": {"near": [점...], "half": [...], "bulge": [...], "sigma": [...]}
+  `curve --tries`면 조합마다 탐색 선 `explore/<id>/<값>`을 그 항목 바로 앞에 만들어 측정한다.
+  값을 안 준 키는 bridge 값 그대로. 원래 항목은 그대로 평가한다. 플래그가 없으면 "try"는 무시한다.
+  고르기는 부르는 쪽 몫이다. 탐색 선의 source.try에 그 조합 값이 있다.
 """
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 
@@ -36,7 +41,9 @@ from drawsmith.figure import curve as cv
 FORMAT = "drawsmith.curves/1"
 SHAPES = ("chain", "bridge", "line", "splice")
 KEYS = set(SHAPES) | {"id", "layer", "cut", "longer", "fair", "smooth", "step", "emit", "width", "alpha", "light",
-                      "brush", "source", "clip", "join", "label", "closed", "note"}
+                      "brush", "source", "clip", "join", "label", "closed", "note", "try"}
+TRY_KEYS = {"near": "n", "half": "h", "bulge": "b", "sigma": "s"}
+TRY_DROP = ("try", "emit", "source", "layer", "light")
 
 
 class CurveError(Exception):
@@ -78,10 +85,49 @@ def load_lines(refs: dict, base: Path) -> dict:
     return out
 
 
-def evaluate(spec: dict, base: Path, made: dict | None = None, corners: tuple[float, float] | None = None
-             ) -> tuple[list, list]:
+def _tag(vals: dict) -> str:
+    """조합 값 → ID 조각. 예: {"half": 40, "bulge": 0.1} → "h40_b0.1", near [978, 1218] → "n978,1218"."""
+    def text(v):
+        if isinstance(v, list):
+            return ",".join(text(x) for x in v)
+        return v if isinstance(v, str) else f"{float(v):g}"
+    return "_".join(TRY_KEYS[k] + text(v) for k, v in vals.items())
+
+
+def expand_tries(items: list) -> list:
+    """bridge 항목의 "try" 조합마다 탐색 항목을 그 항목 바로 앞에 넣은 목록. 원래 항목은 그대로 둔다."""
+    out = []
+    for i, c in enumerate(items):
+        w = f"curves[{i}].try"
+        t = c.get("try") if isinstance(c, dict) else None
+        if t is not None:
+            if "bridge" not in c or not isinstance(c["bridge"], dict):
+                raise CurveError("try는 bridge 항목에만 씁니다.", w)
+            if not isinstance(t, dict) or not t:
+                raise CurveError(f"try는 {', '.join(TRY_KEYS)} 중 키가 있는 객체여야 합니다.", w)
+            bad = set(t) - set(TRY_KEYS)
+            if bad:
+                raise CurveError(f"모르는 키입니다: {', '.join(sorted(bad))} (가능: {', '.join(TRY_KEYS)})", w)
+            keys = [k for k in TRY_KEYS if k in t]
+            for k in keys:
+                if not isinstance(t[k], list) or not t[k]:
+                    raise CurveError("값 목록은 비어 있지 않은 배열이어야 합니다.", f"{w}.{k}")
+            for combo in itertools.product(*(t[k] for k in keys)):
+                vals = dict(zip(keys, combo))
+                e = {k: v for k, v in c.items() if k not in TRY_DROP}
+                e["id"] = f"explore/{c['id']}/{_tag(vals)}"
+                e["bridge"] = {**c["bridge"], **vals}
+                e["source"] = {"try": vals, "of": c["id"]}
+                out.append(e)
+        out.append(c)
+    return out
+
+
+def evaluate(spec: dict, base: Path, made: dict | None = None, corners: tuple[float, float] | None = None,
+             tries: bool = False) -> tuple[list, list]:
     """→ (선 목록, 리포트 목록). made를 주면 항목 ID별 {"points", "closed"}를 채운다.
-    corners=(최소 꺾임°, 묶는 거리 px)를 주면 항목마다 그 이상 꺾인 자리 목록 "corners"를 리포트에 넣는다."""
+    corners=(최소 꺾임°, 묶는 거리 px)를 주면 항목마다 그 이상 꺾인 자리 목록 "corners"를 리포트에 넣는다.
+    tries가 참이면 bridge 항목의 "try" 조합을 탐색 선으로 펼친다 (expand_tries)."""
     if not isinstance(spec, dict) or spec.get("format") != FORMAT:
         raise CurveError(f"format이 {FORMAT}이어야 합니다.", "format")
     scale = float(spec.get("scale", 165))
@@ -109,8 +155,13 @@ def evaluate(spec: dict, base: Path, made: dict | None = None, corners: tuple[fl
             return np.asarray(q, dtype=np.float64)
         raise CurveError("점은 [x, y], \"j:관절\", {\"on\": 선, \"near\": 점} 중 하나여야 합니다.", w)
 
+    items = spec.get("curves", [])
+    if tries:
+        if not isinstance(items, list):
+            raise CurveError("curves는 배열이어야 합니다.", "curves")
+        items = expand_tries(items)
     strokes, report = [], []
-    for i, c in enumerate(spec.get("curves", [])):
+    for i, c in enumerate(items):
         w = f"curves[{i}]"
         if not isinstance(c, dict) or not isinstance(c.get("id"), str):
             raise CurveError("id가 있는 객체여야 합니다.", w)

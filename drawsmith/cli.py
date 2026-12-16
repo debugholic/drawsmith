@@ -103,6 +103,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--corners", type=float, metavar="DEG", help="선마다 꺾임이 DEG 이상인 자리를 리포트에 넣음")
     s.add_argument("--merge", type=float, default=20.0, metavar="PX",
                    help="--corners·--marks에서 호 길이 PX 안의 꺾인 자리를 하나로 묶음 (기본 20)")
+    s.add_argument("--tries", action="store_true",
+                   help="bridge 항목의 try 조합마다 탐색 선 explore/<id>/<값>을 만들어 측정")
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("project", help="임의 3D 점 투영")
@@ -351,7 +353,8 @@ def _run_curve(args) -> int:
         base = Path(".") if args.spec == "-" else Path(args.spec).resolve().parent
         made: dict = {}
         strokes, report = curves.evaluate(data, base, made,
-                                          (args.corners, args.merge) if args.corners is not None else None)
+                                          (args.corners, args.merge) if args.corners is not None else None,
+                                          tries=args.tries)
         if args.polygons:
             from drawsmith.geometry.clip import POLYGONS_FORMAT
             polys = [{"id": k, "points": [[round(float(x), 2), round(float(y), 2)] for x, y in v["points"]]}
