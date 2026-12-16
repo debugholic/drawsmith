@@ -16,12 +16,22 @@
 - `let`: `{"이름": 식}`, 순서대로 계산
 - `masses`: `[{"name", "axis": [식...], "front", "out", "section": 키 또는 표, "bulges": 키 또는 목록}]`
   또는 `{"name", "ellipsoid": {"center", "radii": 키 또는 [rx, ry, rz], "frame"}}`
+  또는 `{"name", "joint": {"from": 관 덩어리, "to": 관 덩어리, "rings", "stretch", "fold", "bones"}}` (관절 이음, 아래)
 - `groups`: `{"이름": [덩어리·그룹 이름...]}`. 그룹 바깥선은 구성원을 합친 바깥선이다.
 - `balance` (선택): `{"segments": [{"at": 식, "mass": 숫자 또는 {"segment_mass": 키}, "both": 참}...],
   "support": [식 또는 {"at": 식, "both": 참}...]}`. both면 `{side}`를 left·right로 두 번 센다.
   → 무게중심 픽셀과 지지점 화면 x 범위, 범위 안인지 (`mass --json`의 balance).
 - `marks` (선택): `{"이름": 식}`. 이름 붙은 점. `mass --corners`가 꺾인 자리마다 가장 가까운 점(관절과 marks)을 알린다.
   어디에 어떤 이름을 둘지는 파일을 쓰는 쪽이 정한다.
+
+관절 이음 (D-21): 앞 관 덩어리(`from`)의 끝 고리에서 뒤 관 덩어리(`to`)의 첫 고리까지, 두 축이 꺾인 각만큼
+관절 둘레로 돌리며 고리를 `rings`개(기본 9) 잇는다. 편 쪽(굽힘 바깥)은 돌린 고리가 메우고, 굽힌 쪽(안쪽)은 두 관이 겹친다.
+- `stretch`: 편 쪽 고리를 바깥으로 더 미는 양 (체형 단위), `fold`: 굽힌 쪽 고리를 바깥으로 미는 양 (눌린 살).
+  가운데 고리에서 가장 크고 양 끝 고리에서 0이다.
+- `bones`: `[{"dir": 식, "dist": 값, "radius": 값}]`. 관절 중심에서 dir(두 축 평균 방향에 수직인 성분) 쪽 dist 자리에
+  반지름 radius인 공. 팔꿈치머리·무릎뼈 자리를 파일 쪽이 정한다.
+- 값은 숫자 또는 굽힘 각 표 `[[도, 값], ...]` (사이는 선형, 범위 밖은 끝값). 굽힘 각은 두 축 접선 사이 각(0 = 폄).
+  모양 값의 기본값은 도구에 없다. `from`·`to`는 joint보다 앞에 있어야 한다.
 
 시험 (`mass --set 덩어리.키 JSON`, `mass --section-mul 덩어리 면 배율`): 파일을 고치지 않고 값을 바꾼 사본으로 돌린다.
 """
@@ -255,14 +265,97 @@ def override(spec, body: dict, sets=(), section_muls=()):
     return out
 
 
-def build(spec: dict, positions: dict, body: dict, px, side: str = "left") -> dict:
-    """덩어리 파일 → {이름: 화면 바깥선 (닫힌 선, 픽셀)}. 덩어리 하나하나와 그룹 모두."""
+def by_bend(v, deg: float, where: str) -> float:
+    """숫자 또는 굽힘 각 표 [[도, 값], ...] → 값. 표 사이는 선형, 범위 밖은 끝값."""
+    if isinstance(v, bool):
+        raise MassError("값은 숫자 또는 [[도, 값], ...] 표여야 합니다.", where)
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        tb = np.asarray(v, dtype=np.float64)
+    except (TypeError, ValueError):
+        tb = None
+    if tb is None or tb.ndim != 2 or tb.shape[1] != 2 or len(tb) < 1 or np.any(np.diff(tb[:, 0]) <= 0):
+        raise MassError("값은 숫자 또는 각도가 커지는 [[도, 값], ...] 표여야 합니다.", where)
+    return float(np.interp(deg, tb[:, 0], tb[:, 1]))
+
+
+def _rotate(v, axis, ang):
+    """로드리게스 회전. v: (..., 3), axis: 단위 벡터."""
+    v = np.asarray(v, dtype=np.float64)
+    c, s = math.cos(ang), math.sin(ang)
+    return v * c + np.cross(axis, v) * s + np.outer(v @ axis, axis).reshape(v.shape) * (1 - c)
+
+
+def joint_rings(ga: dict, gb: dict, j: dict, ev: "Evaluator", where: str):
+    """관절 이음 고리. → (축 표본 (k, 3), 고리 (k, NT, 3), 공 목록 [(중심, 반지름)], 굽힘 각(도))."""
+    ta = ga["A3"][-1] - ga["A3"][-2]
+    tb = gb["A3"][1] - gb["A3"][0]
+    ta, tb = _unit(ta), _unit(tb)
+    ang = math.acos(max(-1.0, min(1.0, float(ta @ tb))))
+    deg = math.degrees(ang)
+    n = np.cross(ta, tb)
+    bent = float(np.linalg.norm(n)) > 1e-9
+    n = n / np.linalg.norm(n) if bent else np.zeros(3)
+    d = _unit(_rej(tb, ta)) if bent else None   # 굽힌 쪽 (안쪽)
+    k = j.get("rings", 9)
+    if isinstance(k, bool) or not isinstance(k, int) or k < 2:
+        raise MassError("rings는 2 이상의 정수여야 합니다.", where + ".rings")
+    stretch = by_bend(j.get("stretch", 0), deg, where + ".stretch")
+    fold = by_bend(j.get("fold", 0), deg, where + ".fold")
+    ra, rb = ga["ring"][-1], gb["ring"][0]
+    if bent:   # 두 고리의 점 번호를 맞춘다 (앞 방향이 달라 번호가 어긋나면 섞을 때 고리가 줄어듦)
+        back = _rotate(rb, n, -ang)
+        cands = [np.roll(back[::sgn], sh, 0) for sgn in (1, -1) for sh in range(NT)]
+        best = int(np.argmin([float(np.sum((c - ra) ** 2)) for c in cands]))
+        rb = np.roll(rb[::(1, -1)[best // NT]], best % NT, 0)
+    ca, cb = ga["A3"][-1], gb["A3"][0]
+    axis, rings = [], []
+    for i in range(k + 1):
+        u = i / k
+        phi = ang * u
+        o = (1 - u) * (_rotate(ra, n, phi) if bent else ra) + u * (_rotate(rb, n, phi - ang) if bent else rb)
+        if bent and (stretch or fold):
+            r = np.linalg.norm(o, axis=1, keepdims=True)
+            oh = o / np.maximum(r, 1e-12)
+            side = oh @ _rotate(d, n, phi)
+            amt = np.where(side < 0, stretch, fold) * side ** 2 * math.sin(math.pi * u)
+            o = o + oh * amt[:, None]
+        axis.append((1 - u) * ca + u * cb)
+        rings.append(o)
+    mid = ta + tb
+    mid = _unit(mid) if np.linalg.norm(mid) > 1e-9 else ta
+    centre = (ca + cb) / 2
+    bones = []
+    for b_i, b in enumerate(j.get("bones", [])):
+        w = f"{where}.bones[{b_i}]"
+        if not isinstance(b, dict):
+            raise MassError("bones 항목은 {dir, dist, radius} 객체여야 합니다.", w)
+        missing = [x for x in ("dir", "dist", "radius") if x not in b]
+        if missing:
+            raise MassError(f"필요한 키가 없습니다: {', '.join(missing)}", w)
+        try:
+            u = _unit(_rej(ev.vec(b["dir"], w + ".dir"), mid))
+        except MassError as exc:
+            raise MassError("dir가 두 축 평균 방향과 나란해 쓸 수 없습니다.", w + ".dir") if not exc.where else exc
+        rad = by_bend(b["radius"], deg, w + ".radius")
+        if rad <= 0:
+            raise MassError("radius는 0보다 커야 합니다.", w + ".radius")
+        bones.append((centre + u * by_bend(b["dist"], deg, w + ".dist"), rad))
+    return np.array(axis), np.array(rings), bones, deg
+
+
+def build(spec: dict, positions: dict, body: dict, px, side: str = "left", info: dict | None = None) -> dict:
+    """덩어리 파일 → {이름: 화면 바깥선 (닫힌 선, 픽셀)}. 덩어리 하나하나와 그룹 모두.
+    info를 주면 관절 이음마다 {"bend_deg"}를 info["joints"]에 채운다."""
     if not isinstance(spec, dict) or spec.get("format") != FORMAT:
         raise MassError(f"format이 {FORMAT}이어야 합니다.", "format")
     ev = Evaluator(positions, body, side)
     try:
         _frames_and_lets(ev, spec)
         parts: dict = {}
+        tubes: dict = {}
+        joints: dict = {}
         for i, m in enumerate(spec.get("masses", [])):
             w = f"masses[{i}]"
             name = m.get("name")
@@ -278,6 +371,31 @@ def build(spec: dict, positions: dict, body: dict, px, side: str = "left") -> di
                 parts[name] = [ellipsoid_hull(ev.vec(el["center"], w + ".center"), radii,
                                               [fr["x"], fr["up"], fr["front"]], px)]
                 continue
+            if "joint" in m:
+                jt = m["joint"]
+                if not isinstance(jt, dict):
+                    raise MassError("joint는 객체여야 합니다.", w + ".joint")
+                ends = []
+                for key in ("from", "to"):
+                    ref = jt.get(key)
+                    if ref not in tubes:
+                        raise MassError(f"joint 앞에 있는 관 덩어리 이름이어야 합니다: {ref!r}", f"{w}.joint.{key}")
+                    ends.append(tubes[ref])
+                A3, R3, bones, deg = joint_rings(ends[0], ends[1], jt, ev, w + ".joint")
+                hulls = []
+                ga, gb = ends
+                rings = ([px(ga["A3"][-2] + ga["ring"][-2])] + [px(a + r) for a, r in zip(A3, R3)]
+                         + [px(gb["A3"][1] + gb["ring"][1])])   # 양 끝에 두 관의 이웃 고리를 붙여 이음 자리를 잡음
+                for ra_, rb_ in zip(rings[:-1], rings[1:]):
+                    try:
+                        hulls.append(measure2d.hull(np.vstack([ra_, rb_])))
+                    except ValueError:   # 고리가 화면에서 한 줄로 겹침 (편 관절을 옆에서 본 고리면)
+                        pass
+                for c, r in bones:
+                    hulls.append(ellipsoid_hull(c, [r, r, r], [np.eye(3)[0], np.eye(3)[1], np.eye(3)[2]], px))
+                parts[name] = hulls
+                joints[name] = {"bend_deg": round(deg, 2)}
+                continue
             axis = [ev.vec(a, f"{w}.axis[{j}]") for j, a in enumerate(m["axis"])]
             table = m["section"]
             if isinstance(table, str):
@@ -286,6 +404,7 @@ def build(spec: dict, positions: dict, body: dict, px, side: str = "left") -> di
             if isinstance(bul, str):
                 bul = body.get("muscle_bulges", {}).get("masses", {}).get(bul, [])
             g = tube(axis, ev.vec(m["front"], w + ".front"), ev.vec(m["out"], w + ".out"), table, bul)
+            tubes[name] = g
             parts[name] = tube_hulls(g, px)
     except KeyError as exc:
         raise MassError(f"필요한 키가 없습니다: {exc.args[0]}", "masses") from None
@@ -313,6 +432,8 @@ def build(spec: dict, positions: dict, body: dict, px, side: str = "left") -> di
 
     for name in list(parts) + list(groups):
         outline(name)
+    if info is not None:
+        info["joints"] = joints
     return out
 
 

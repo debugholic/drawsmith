@@ -1,4 +1,4 @@
-"""인물 계산 명령: skeleton --fit, mass, curve, sheet, 측정식 bend·reversals·join (ARCHITECTURE.md D-17)."""
+"""인물 계산 명령: skeleton --fit, mass, curve, sheet, 측정식 bend·reversals·join (ARCHITECTURE.md D-17), 관절 이음 (D-21)."""
 from __future__ import annotations
 
 import contextlib
@@ -15,6 +15,7 @@ from drawsmith.check import expr
 from drawsmith.drawing import document
 from drawsmith.figure import curve as cv
 from drawsmith.figure import curves
+from drawsmith.figure import mass as fm
 from drawsmith.figure.outline import union_outline
 from drawsmith.io import batch
 
@@ -362,6 +363,127 @@ class CommandTest(unittest.TestCase):
             code, out = run("curve", write(self.tmp / "b.json", {**plan, "curves": [bad]}), "--tries")
             self.assertEqual(code, 1, out)
             self.assertIn(where, out)
+
+
+def _arm(deg):
+    a = np.radians(deg)
+    return {"shoulder": np.array([0, 1.0, 0]), "elbow": np.zeros(3),
+            "wrist": np.array([np.sin(a), -np.cos(a), 0]) * 0.9}
+
+
+def _px(X):
+    return np.asarray(X)[..., :2] * np.array([200, -200]) + np.array([300, 300])
+
+
+def _arm_spec(joint=None):
+    m = [{"name": "upper", "axis": ["shoulder", "elbow"], "front": [1, 0, 0], "out": [0, 0, 1],
+          "section": [[0, .1, .1, .1, .1], [1, .08, .08, .08, .08]]},
+         {"name": "fore", "axis": ["elbow", "wrist"], "front": [0, 0, 1], "out": [1, 0, 0],
+          "section": [[0, .08, .08, .08, .08], [1, .06, .06, .06, .06]]}]
+    if joint is not None:
+        m.append({"name": "ej", "joint": {"from": "upper", "to": "fore", **joint}})
+    return {"format": "drawsmith.masses/1", "masses": m, "groups": {"arm": [x["name"] for x in m]}}
+
+
+def _inside(p, P):
+    x, y = p
+    hit = False
+    for (x1, y1), (x2, y2) in zip(P, np.roll(P, -1, 0)):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            hit = not hit
+    return hit
+
+
+def _reach(P, deg, toward=None):
+    """팔꿈치 픽셀에서 편 쪽(굽힘 바깥 이등분) 또는 toward 방향으로 바깥선까지 거리."""
+    a = np.radians(deg)
+    if toward is None:
+        ta, tb = np.array([0, -1.0]), np.array([np.sin(a), -np.cos(a)])
+        toward = -(tb - ta) / np.linalg.norm(tb - ta)
+    v = np.asarray(toward, float) * np.array([1, -1])
+    c, t = _px(np.zeros(3)), 0.0
+    while _inside(c + v * t, P):
+        t += 0.25
+    return t
+
+
+class JointTest(unittest.TestCase):
+    """관절 이음 덩어리 (D-21). 모양 값은 시험용이고 도구 기본값이 아니다."""
+
+    def test_joint_fills_notch_on_stretch_side(self):
+        for deg in (90, 140):
+            bare = fm.build(_arm_spec(), _arm(deg), {}, _px)["arm"]
+            joined = fm.build(_arm_spec({}), _arm(deg), {}, _px)["arm"]
+            self.assertLess(_reach(bare, deg), 3)          # 두 관만: 편 쪽이 팔꿈치 중심까지 파임
+            self.assertGreater(_reach(joined, deg), 15)    # 이음: 고리 반지름(0.08~0.1 × 200px)만큼 메움
+
+    def test_bend_reported(self):
+        for deg in (0, 90, 140):
+            info = {}
+            fm.build(_arm_spec({}), _arm(deg), {}, _px, info=info)
+            self.assertAlmostEqual(info["joints"]["ej"]["bend_deg"], deg, delta=0.5)
+
+    def test_stretch_by_bend_table(self):
+        base = _reach(fm.build(_arm_spec({}), _arm(90), {}, _px)["arm"], 90)
+        st = {"stretch": [[0, 0], [90, 0.05], [140, 0.05]]}
+        more = _reach(fm.build(_arm_spec(st), _arm(90), {}, _px)["arm"], 90)
+        self.assertGreater(more, base + 6)                 # 0.05 × 200px = 10px 근처
+        info = {}
+        straight = fm.build(_arm_spec(st), _arm(0), {}, _px, info=info)["arm"]
+        plain = fm.build(_arm_spec({}), _arm(0), {}, _px)["arm"]
+        self.assertTrue(np.allclose(straight, plain))      # 표 값 0°에서 0 → 폄에서는 그대로
+
+    def test_fold_pushes_inner_side(self):
+        deg = 90
+        a, b = (fm.build(_arm_spec(j), _arm(deg), {}, _px)["arm"] for j in ({}, {"fold": 0.1}))
+        inner = np.array([1.0, 1.0]) / np.sqrt(2)   # 굽힌 쪽 이등분 (안쪽: 어깨 쪽 +y와 손목 쪽 +x 사이)
+        self.assertGreater(abs(float(np.sum(b[:, 0] * np.roll(b[:, 1], -1) - np.roll(b[:, 0], -1) * b[:, 1]))),
+                           abs(float(np.sum(a[:, 0] * np.roll(a[:, 1], -1) - np.roll(a[:, 0], -1) * a[:, 1]))))
+        self.assertGreater(_reach(b, deg, inner), _reach(a, deg, inner))
+
+    def test_bone_bump(self):
+        j = {"bones": [{"dir": [-1, 0, 0], "dist": 0.08, "radius": 0.04}]}
+        a = fm.build(_arm_spec({}), _arm(0), {}, _px)["arm"]
+        b = fm.build(_arm_spec(j), _arm(0), {}, _px)["arm"]
+        self.assertGreater(_reach(b, 0, [-1, 0]), _reach(a, 0, [-1, 0]) + 3)   # 뒤쪽으로 돌기
+        self.assertAlmostEqual(_reach(b, 0, [1, 0]), _reach(a, 0, [1, 0]), delta=1)
+
+    def test_deterministic(self):
+        j = {"stretch": 0.02, "fold": 0.01, "bones": [{"dir": [-1, 0, 0], "dist": 0.07, "radius": 0.03}]}
+        x = fm.build(_arm_spec(j), _arm(120), {}, _px)["arm"]
+        y = fm.build(_arm_spec(j), _arm(120), {}, _px)["arm"]
+        self.assertTrue(np.array_equal(x, y))
+
+    def test_errors(self):
+        bad = [({"from": "nope"}, "joint.from"), ({"rings": 1}, "rings"), ({"stretch": [[90, 1], [0, 0]]}, "stretch"),
+               ({"stretch": True}, "stretch"), ({"bones": [{"dir": [0, -1, 0], "dist": 0.1, "radius": 0.02}]}, "dir"),
+               ({"bones": [{"dir": [-1, 0, 0], "dist": 0.1}]}, "bones[0]"),
+               ({"bones": [{"dir": [-1, 0, 0], "dist": 0.1, "radius": 0}]}, "radius")]
+        for joint, where in bad:
+            spec = _arm_spec({k: v for k, v in joint.items() if k != "from"})
+            if "from" in joint:
+                spec["masses"][-1]["joint"]["from"] = joint["from"]
+            with self.assertRaises(fm.MassError, msg=joint) as cm:
+                fm.build(spec, _arm(0), {}, _px)
+            self.assertIn(where, cm.exception.where)
+        late = _arm_spec({})
+        late["masses"].insert(0, late["masses"].pop())   # joint가 관보다 앞
+        with self.assertRaises(fm.MassError):
+            fm.build(late, _arm(90), {}, _px)
+
+    def test_cli_reports_joints(self):
+        tmp = Path(tempfile.mkdtemp())
+        body = write(tmp / "b.json", {"skeleton": json.loads((FIX / "stick.skeleton.json").read_text()),
+                                      "sections": {"limb": [[0, .1, .1, .1, .1], [1, .06, .06, .06, .06]]}})
+        spec = write(tmp / "m.json", {"format": "drawsmith.masses/1", "masses": [
+            {"name": "up", "axis": ["arm.{side}.a", "arm.{side}.b"], "front": [0, 0, 1], "out": [1, 0, 0], "section": "limb"},
+            {"name": "lo", "axis": ["arm.{side}.b", "arm.{side}.c"], "front": [0, 0, 1], "out": [1, 0, 0], "section": "limb"},
+            {"name": "el", "joint": {"from": "up", "to": "lo", "stretch": 0.01}}]})
+        code, out = run("mass", body, FIX / "stick.pose.json", spec, "--scale", 100, "--fit", 400, 700,
+                        "-o", tmp / "p.json", "--json")
+        self.assertEqual(code, 0, out)
+        self.assertAlmostEqual(json.loads(out)["joints"]["el"]["bend_deg"], 40, delta=1)
+        self.assertEqual([p["id"] for p in json.loads((tmp / "p.json").read_text())["polygons"]], ["up", "lo", "el"])
 
 
 class MeasureOpsTest(unittest.TestCase):
