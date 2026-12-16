@@ -1,5 +1,5 @@
 # Architecture Index
-> Last updated: 2026-12-16 | Spec version: v3.0.0 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인). D-18 ~ D-19는 예정 (v3.0.0 채색 일러스트, 설계 전), D-20·D-21·D-23은 확정
+> Last updated: 2026-12-16 | Spec version: v3.0.0 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인). D-18 ~ D-19는 예정 (v3.0.0 채색 일러스트, 설계 전), D-20·D-21·D-22·D-23은 확정
 
 ## Overview
 Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도구다. 사람 화가의 프로크리에이트처럼 도구 기능만 갖고, 무엇을 어떤 순서로 그릴지는 쓰는 쪽(아트 담당 스킬)이 정한다. 도구가 하는 일은 골격 계산(순운동학, 곡선 위 배치, 두 마디 IK)과 카메라 투영, 2D 윤곽 도형과 폴리곤 클리핑, 브러시 선과 지우개, 레이어와 종이, 측정과 규칙 파일 평가, 출처 조회, 이미지 회귀다. 그림은 "선 + 지우개 획 + 기준점 + 레이어"로 된 그림 파일로 남고, 도구는 이 파일을 고정 렌더 환경에서 언제든 같은 픽셀로 다시 그린다. 체형, 자세, 인체 규칙, 그리는 순서는 도구에 넣지 않는다. 3D 표면 모델(메시, SDF)은 만들지 않는다. 기술 스택은 Python 3.14, numpy, Pillow이고, Pillow는 이미지 입출력과 글자 렌더링에만 쓴다.
@@ -245,6 +245,21 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 정할 것: 빛 입력 형식, 단면 고리마다 그림자 경계를 구하는 방식, 덩어리끼리 드리우는 그림자를 다룰지, 그림자 단계 수(S2 셀 그림자)를 도구가 받을지.
 - 스펙: Must 명암 도형. 단계 I3.
 
+#### D-22 부위 템플릿 배치 (2026-12-17 확정, t53)
+| 선택지 | 장점 | 단점 |
+|---|---|---|
+| A. 2D 도안을 화면에서 관절 두 점에 맞춰 늘이고 돌림 | 단순 | 고개 돌림·젖힘, 3/4 시점, 단축을 표현 못함. 측면 머리 4개가 같은 모양이 됨 (템플릿 반복) |
+| **B. 도안을 부위 3D 틀(관절 위치와 회전으로 만든 원점·축) 위에 두고 카메라로 투영 (채택)** | 시점·단축·기울기가 자동, 덩어리 계산(`mass` 식)을 그대로 씀, 겉면 법선으로 안 보이는 쪽을 뺄 수 있음 | 도안 점이 3D라 스킬 쪽 작성이 조금 더 듦 |
+| C. 부위마다 3D 모델 | 가장 정확 | 범위 밖 (3D 모델링은 다른 도구) |
+
+- 형식 `drawsmith.template/1` (스킬 파일): `frames`·`let`(덩어리 파일과 같은 식, `turn`·`side` 포함), `parts: [{"id", "frame": {"origin": 식, "x": 식, "up": 식} 또는 틀 이름, "scale": 수 또는 [sx, sy, sz], "surface": {"radii": [rx, ry, rz]}(선택), "strokes": [...]}]`.
+  - 선 `{"id", "points": [점...], "closed", "width", "alpha", "cull", "brush"}`. 점은 틀 좌표 `[x, y, z]`(x 틀 x, y 위, z 앞, scale 곱함), 법선 있는 점 `{"p": [x, y, z], "n": [x, y, z]}`(타원체가 아닌 겉면, 신발 밑창 둘레 같은 것) 또는 겉면 위 `{"lon": 도, "lat": 도, "lift": 수}`(타원체 겉면, lon 0이 앞, + 쪽이 틀 x, lift는 겉면에서 바깥으로 띄울 거리). 점 사이는 겉면 점이면 경위도로 촘촘히 보간해 곡면을 따른다.
+  - `cull: true`면 겉면 법선(겉면 점), `n`(법선 있는 점) 또는 틀 앞(`[x,y,z]` 점)이 카메라를 등진 점을 빼고 남은 구간마다 선을 나눈다. 고개를 돌리면 먼 쪽 눈·귀가 사라지는 것이 이것이다.
+  - `width`·`alpha`는 값 또는 점마다 목록. 그 밖의 브러시·출처 키는 그대로 옮긴다.
+- 명령 `place <체형> <자세> <템플릿> [--view --scale --origin|--fit --pad --style --side left|right|both] (-o 선파일 | --add 그림)`. `skeleton`·`mass`와 같은 투영. `--side both`면 `{side}` 부위를 두 번 놓고 ID에 `.left`·`.right`를 붙인다. 선 ID는 `<부위 id>/<선 id>`, 잘리면 `/<번호>`.
+- 무엇을 그릴지(이목구비 비례, 손 모양, 표정)는 모두 스킬 템플릿 파일이 정한다. 도구는 틀 계산, 투영, 가리기만 한다. 다른 덩어리에 가려지는 것(머리 뒤로 간 손)은 `clip`으로 스킬이 정한다.
+- 모듈 `drawsmith/figure/template.py`. 단계 I2 (이슈 #68).
+
 #### D-20 화풍 입력: 체형 변형 (2026-12-16 확정, t49)
 | 선택지 | 장점 | 단점 |
 |---|---|---|
@@ -318,7 +333,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
-| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17) | `mass.py`, `outline.py`, `curve.py`, `curves.py` |
+| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
@@ -434,6 +449,7 @@ graph TD
 | edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 지우개 획 넣기(`add_erasers`), ID·접두어로 선·지우개 획 빼기(`erase_items`), 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add`, 선 계획 `curves.add` (D-17) | drawing, figure.curves |
 | mass.py | `drawsmith/figure/` | 덩어리 파일 `drawsmith.masses/1` (D-17). 식 평가기, 관 덩어리(축 베지어, 단면표, 볼록), 타원체, 관절 이음 `joint`(D-21), 그룹 바깥선(`blend` 매끈한 합침, D-23), 관 `caps`, `fit`, `balance` | numpy, figure.outline, geometry.measure2d |
+| template.py | `drawsmith/figure/` | 부위 템플릿 `drawsmith.template/1` (D-22, t53). 부위 3D 틀(덩어리 파일 식), 타원체 겉면 점 보간, 투영, 등진 쪽 빼기 → 그림 선 | numpy, figure.mass |
 | outline.py | `drawsmith/figure/` | 다각형 여러 개를 마스크로 합쳐 가장 큰 등고선 (marching squares). `band_distance`·`smooth_fill`: 쌍별 매끈한 합침 (D-23) | numpy, Pillow |
 | curve.py | `drawsmith/figure/` | 곡선 도우미: 다시 표본, 평활, 에르미트 잇기, 펴기(`fair`), 빛 방향 굵기, 굽음 측정(`bend`, `reversals`, `join_deg`), 꺾인 자리(`corners`), 닫힌 선 자르기·바꾸기·모서리 다리(`bridge`) | numpy, geometry.measure2d |
 | curves.py | `drawsmith/figure/` | 선 계획 `drawsmith.curves/1` 평가와 리포트, 탐색 후보 펼치기 `expand_tries` (D-17) | figure.curve, geometry.clip |
@@ -496,4 +512,5 @@ graph TD
 | 2026-12-16 | 개발 | t49 반영. D-20 화풍 입력 확정 (B안 `drawsmith.style/1`의 `body`: lengths·sections·values, `skeleton`·`mass --style`). File Role Index `io/style.py` |
 | 2026-12-16 | 개발 | t50 반영. D-17 `curve` `light` 바깥쪽: chain·bridge는 닿는 닫힌 선 기준 (`curve.side_near`). 안쪽으로 휜 열린 선에서 선 자체 감김이 바깥을 거꾸로 잡아 빛 쪽이 굵어지던 문제 |
 | 2026-12-16 | 개발 | t51 반영. `mass --side both`, `mass` 식 `turn: [관절, 식]` (관절 월드 회전으로 기준 자세 방향을 돌림)과 `side: [왼쪽 식, 오른쪽 식]`. 덩어리 앞 방향이 자세에 따라 0 벡터가 되던 문제 |
+| 2026-12-17 | 설계 | D-22 부위 템플릿 배치 확정 (B: 부위 3D 틀 위 도안을 투영, 겉면 법선으로 안 보이는 쪽 뺌). `place` 명령, `drawsmith.template/1` (t53, 이슈 #68) |
 | 2026-12-17 | 설계 | D-23 덩어리 매끈한 합침 확정 (B안: 그룹 `blend` 쌍별 2D smooth-min, 관 `caps` 둥근 끝). 포효 그림 이음새 진단 후속 (t55) |
