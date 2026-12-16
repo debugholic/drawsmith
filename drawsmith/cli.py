@@ -92,6 +92,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="식의 {side} 값 (기본 left). both면 두 쪽을 계산해 이름에 .left·.right를 붙이고 그룹은 두 쪽을 합친 것도 냄")
     s.add_argument("--style", metavar="화풍파일", help="화풍 파일의 체형 변형(body)을 적용 (D-20)")
     s.add_argument("-o", "--out", required=True, metavar="폴리곤파일")
+    s.add_argument("--landmarks", metavar="그림파일",
+                   help="관절과 덩어리 파일 marks의 픽셀을 그림 파일 기준점으로 넣음 (같은 이름은 옮김, 규칙 check용)")
     s.add_argument("--corners", type=float, metavar="DEG", help="바깥선마다 꺾임이 DEG 이상인 자리 (이음매 찾기)")
     s.add_argument("--merge", type=float, default=20.0, metavar="PX",
                    help="--corners·--marks에서 호 길이 PX 안의 꺾인 자리를 하나로 묶음 (기본 20)")
@@ -354,6 +356,21 @@ def _run_mass(args) -> int:
                           for k, v in out.items()]}
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(polys, fh, ensure_ascii=False)
+    landmarked = []
+    if args.landmarks:
+        from drawsmith.drawing import document, edit
+        from drawsmith.drawing.document import DrawingError
+        try:
+            pts = mass.marks(data, named, body, px, args.side, turns)
+            doc = document.load(args.landmarks)
+            for k in sorted(pts):
+                edit.set_landmark(doc, k, [round(float(pts[k][0]), 2), round(float(pts[k][1]), 2)], f"landmarks.{k}")
+                landmarked.append(k)
+            document.save(doc, args.landmarks)
+        except mass.MassError as exc:
+            return _fail(args, exc.message, exc.where)
+        except DrawingError as exc:
+            return _fail(args, exc.message, exc.where)
     found = None
     if args.corners is not None:
         from drawsmith.figure import curve as cv
@@ -374,6 +391,7 @@ def _run_mass(args) -> int:
                           "polygons": {k: len(v) for k, v in out.items()}, "balance": balance,
                           **({"joints": info["joints"]} if info.get("joints") else {}),
                           **({"blend": info["blend"]} if info.get("blend") else {}),
+                          **({"landmarks": landmarked} if args.landmarks else {}),
                           **({"style": style_counts} if style_counts is not None else {}),
                           **({"corners": found} if found is not None else {}),
                           "seconds": round(dt, 3),

@@ -155,6 +155,16 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         names = {q["near"]["name"] for qs in json.loads(out)["corners"].values() for q in qs}
         self.assertTrue(names)   # 관절 이름 또는 marks 이름
+        d = self.tmp / "lm.drawing.json"
+        run("new", d, "--size", 400, 700)
+        code, out = run("mass", self.body(), FIX / "stick.pose.json", spec2, "--scale", 100,
+                        "--fit", 400, 700, "-o", self.tmp / "polys4.json", "--landmarks", d, "--json")
+        self.assertEqual(code, 0, out)
+        lms = json.loads(d.read_text())["landmarks"]
+        self.assertIn("here", lms)                                     # marks
+        self.assertIn("root", lms)                                     # 관절
+        self.assertEqual(sorted(json.loads(out)["landmarks"]), sorted(lms))
+        self.assertEqual((self.tmp / "polys4.json").read_text(), (self.tmp / "polys3.json").read_text())
 
         run("skeleton", FIX / "stick.skeleton.json", FIX / "stick.pose.json", "--scale", 100,
             "--fit", 400, 700, "-o", self.tmp / "sk.json")
