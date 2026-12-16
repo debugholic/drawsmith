@@ -88,7 +88,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--origin", nargs=2, type=float, default=SKELETON_ORIGIN, metavar=("X", "Y"))
     s.add_argument("--fit", nargs=2, type=int, metavar=("W", "H"))
     s.add_argument("--pad", type=float, default=0.75, metavar="H")
-    s.add_argument("--side", default="left", help="식의 {side} 값 (기본 left)")
+    s.add_argument("--side", default="left", choices=("left", "right", "both"),
+                   help="식의 {side} 값 (기본 left). both면 두 쪽을 계산해 이름에 .left·.right를 붙이고 그룹은 두 쪽을 합친 것도 냄")
     s.add_argument("--style", metavar="화풍파일", help="화풍 파일의 체형 변형(body)을 적용 (D-20)")
     s.add_argument("-o", "--out", required=True, metavar="폴리곤파일")
     s.add_argument("--corners", type=float, metavar="DEG", help="바깥선마다 꺾임이 DEG 이상인 자리 (이음매 찾기)")
@@ -340,9 +341,10 @@ def _run_mass(args) -> int:
         data = _read_json(args.spec, mass.MassError, "덩어리 파일")
         data = mass.override(data, body, args.set, args.section_mul)
         named = {n: P[i] for i, n in enumerate(sk.names)}
+        turns = {n: solved.rotations[i] for i, n in enumerate(sk.names)}
         info: dict = {}
-        out = mass.build(data, named, body, px, args.side, info)
-        balance = mass.balance(data, named, body, px, args.side) if "balance" in data else None
+        out = mass.build(data, named, body, px, args.side, info, turns)
+        balance = mass.balance(data, named, body, px, args.side, turns) if "balance" in data else None
     except (SkeletonError, mass.MassError) as exc:
         return _fail(args, exc.message, exc.where)
     except ValueError as exc:
@@ -357,7 +359,7 @@ def _run_mass(args) -> int:
         from drawsmith.figure import curve as cv
         found = {k: cv.corners(v, args.corners, merge_px=args.merge, closed=True) for k, v in out.items()}
         try:
-            pts = mass.marks(data, named, body, px, args.side)
+            pts = mass.marks(data, named, body, px, args.side, turns)
         except mass.MassError as exc:
             return _fail(args, exc.message, exc.where)
         for qs in found.values():
