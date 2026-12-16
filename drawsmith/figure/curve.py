@@ -303,6 +303,31 @@ def piece_side(S, piece) -> float:
     return side if forward else -side
 
 
+def side_near(S, P, probe: float = 6.0) -> float | None:
+    """닫힌 선 S 위나 근처를 지나는 열린 선 P의 바깥쪽 부호 (light_weight의 side).
+
+    P의 점마다 진행 방향 오른쪽 법선 [ty, -tx]으로 probe px 떨어진 두 점(오른쪽, 왼쪽)이 S 안인지 보고,
+    한쪽만 안이면 안이 아닌 쪽을 바깥으로 센다. 많이 나온 쪽을 돌려준다. 두 쪽 모두 안이거나 밖인 점은 세지 않는다.
+    셀 점이 없으면 None (부르는 쪽이 선 자체 감김으로 정함).
+    선 자체 감김은 S 안쪽으로 휜(오목한) 선에서 바깥을 거꾸로 잡는다 (t50)."""
+    from drawsmith.geometry import clip as _clip
+
+    Q = as_points(P)
+    if len(Q) < 2:
+        return None
+    T = np.gradient(Q, axis=0)
+    T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-9
+    R = np.stack([T[:, 1], -T[:, 0]], 1)
+    S = as_points(S)
+    right = _clip.contains(S, Q + R * probe)
+    left = _clip.contains(S, Q - R * probe)
+    out_right = int(np.sum(left & ~right))
+    out_left = int(np.sum(right & ~left))
+    if out_right == out_left:
+        return None
+    return 1.0 if out_right > out_left else -1.0
+
+
 def splice(S, curve, step: float = 3.0, sigma: float = 0.0) -> np.ndarray:
     """닫힌 선 S에서 curve 양 끝에 가장 가까운 두 점 사이 짧은 구간을 curve로 바꾼 닫힌 선."""
     S, C = as_points(S), as_points(curve)

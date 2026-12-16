@@ -262,6 +262,34 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(code, 1, out)
             self.assertIn(where, out)
 
+    def test_light_on_concave_open_line_uses_closed_line(self):
+        """안쪽으로 휜 chain·bridge도 닿는 닫힌 선 기준으로 바깥을 정한다 (t50). 전에는 선 자체 감김으로 거꾸로 잡혔다."""
+        for rev in (False, True):
+            C = circle(200, 200, 100)[::-1 if rev else 1]
+            write(self.tmp / "pc.json", {"format": "drawsmith.polygons/1",
+                                          "polygons": [{"id": "body", "points": C.round(2).tolist()}]})
+            items = {"chain": {"chain": [{"on": "body", "near": [110, 150]}, [135, 200], {"on": "body", "near": [110, 250]}]},
+                     "bridge": {"bridge": {"on": "body", "near": [100, 200], "half": 40, "bulge": -0.3}}}
+            for name, item in items.items():
+                mean = {}
+                for key, fr in (("lit", [-1, 0]), ("shade", [1, 0])):
+                    plan = write(self.tmp / "cc.json", {"format": "drawsmith.curves/1", "scale": 100,
+                                                         "lines": {"body": "pc.json#body"},
+                                                         "curves": [{"id": "line/a", **item, "light": {"from": fr}}]})
+                    code, out = run("curve", plan, "-o", self.tmp / "cs.json")
+                    self.assertEqual(code, 0, out)
+                    mean[key] = float(np.mean(json.loads((self.tmp / "cs.json").read_text())[0]["width"]))
+                self.assertLess(mean["lit"], mean["shade"], (name, rev))
+
+    def test_side_near(self):
+        C = circle(200, 200, 100)
+        a = np.radians(np.linspace(150, 210, 41))
+        depth = 25 * np.sin(np.linspace(0, np.pi, 41))   # 원 안쪽으로 휜 선, 양 끝은 원 위
+        concave = np.stack([200 + (100 - depth) * np.cos(a), 200 + (100 - depth) * np.sin(a)], 1)
+        self.assertEqual(cv.side_near(C, concave), cv.side_near(C[::-1], concave))
+        self.assertEqual(cv.side_near(C, concave), -cv.side_near(C, concave[::-1]))
+        self.assertIsNone(cv.side_near(C, np.array([[190, 200], [210, 200]], float)))   # 깊숙한 안쪽: 정할 수 없음
+
     def test_bad_light(self):
         c = write(self.tmp / "c.json", {"format": "drawsmith.curves/1", "curves": [
             {"id": "a", "chain": [[0, 0], [10, 5], [20, 0]], "light": {"from": [0, 0]}}]})
