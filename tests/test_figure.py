@@ -144,6 +144,14 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(set(json.loads(out)["corners"]), set(ids))
         self.assertEqual(polys.read_text(), (self.tmp / "polys2.json").read_text())   # 표시만, 결과는 그대로
+        cs = [q for qs in json.loads(out)["corners"].values() for q in qs]
+        self.assertTrue(cs and all(set(q["near"]) == {"name", "px"} for q in cs))
+        spec2 = write(self.tmp / "m2.json", {**json.loads(Path(spec).read_text()), "marks": {"here": [0, 3, 0]}})
+        code, out = run("mass", self.body(), FIX / "stick.pose.json", spec2, "--scale", 100,
+                        "--fit", 400, 700, "-o", self.tmp / "polys3.json", "--corners", 15, "--json")
+        self.assertEqual(code, 0, out)
+        names = {q["near"]["name"] for qs in json.loads(out)["corners"].values() for q in qs}
+        self.assertTrue(names)   # 관절 이름 또는 marks 이름
 
         run("skeleton", FIX / "stick.skeleton.json", FIX / "stick.pose.json", "--scale", 100,
             "--fit", 400, 700, "-o", self.tmp / "sk.json")
@@ -234,6 +242,16 @@ class CommandTest(unittest.TestCase):
         e = next(s for s in S2 if s["id"] == "explore/c/n296,190_h30_b0.1")
         self.assertEqual(e["layer"], "explore")
         self.assertEqual(e["source"]["try"], {"near": [296, 190], "half": 30, "bulge": 0.1})
+        self.assertEqual(json.loads(out)["warnings"], ["bans가 없어 탐색 선이 금지를 통과했는지 보지 않았습니다."])
+        code, out = run("curve", write(self.tmp / "c2.json", {**plan, "bans": {"join_deg": 0}}), "--tries", "--json")
+        self.assertEqual(code, 0, out)
+        (w,) = json.loads(out)["warnings"]
+        self.assertIn("c: 탐색 선 8개 중 금지를 통과한 것이 없습니다", w)
+        code, out = run("curve", write(self.tmp / "c3.json", {**plan, "bans": {"join_deg": 360}}), "--tries", "--json")
+        self.assertEqual(json.loads(out)["warnings"], [])
+        code, out = run("curve", write(self.tmp / "c4.json", {**plan, "bans": {"width": 1}}), "--tries")
+        self.assertEqual(code, 1, out)
+        self.assertIn("모르는 키", out)
         for bad, where in (({"id": "x", "chain": [[0, 0], [9, 9]], "try": {"half": [1]}}, "bridge 항목"),
                            ({**plan["curves"][0], "try": {"width": [1]}}, "모르는 키"),
                            ({**plan["curves"][0], "try": {"half": []}}, "비어 있지")):

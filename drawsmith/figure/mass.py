@@ -20,6 +20,8 @@
 - `balance` (선택): `{"segments": [{"at": 식, "mass": 숫자 또는 {"segment_mass": 키}, "both": 참}...],
   "support": [식 또는 {"at": 식, "both": 참}...]}`. both면 `{side}`를 left·right로 두 번 센다.
   → 무게중심 픽셀과 지지점 화면 x 범위, 범위 안인지 (`mass --json`의 balance).
+- `marks` (선택): `{"이름": 식}`. 이름 붙은 점. `mass --corners`가 꺾인 자리마다 가장 가까운 점(관절과 marks)을 알린다.
+  어디에 어떤 이름을 둘지는 파일을 쓰는 쪽이 정한다.
 """
 from __future__ import annotations
 
@@ -257,6 +259,26 @@ def build(spec: dict, positions: dict, body: dict, px, side: str = "left") -> di
     for name in list(parts) + list(groups):
         outline(name)
     return out
+
+
+def marks(spec: dict, positions: dict, body: dict, px, side: str = "left") -> dict:
+    """관절과 `marks`의 픽셀 → {이름: [x, y]}. 같은 이름이면 marks가 덮는다."""
+    out = {n: [float(v) for v in px(q)] for n, q in positions.items()}
+    if "marks" not in spec:
+        return out
+    if not isinstance(spec["marks"], dict):
+        raise MassError("marks는 {이름: 식} 객체여야 합니다.", "marks")
+    ev = Evaluator(positions, body, side)
+    _frames_and_lets(ev, spec)
+    for k, e in spec["marks"].items():
+        out[k.replace("{side}", side)] = [float(v) for v in px(ev.vec(e, f"marks.{k}"))]
+    return out
+
+
+def nearest_mark(x: float, y: float, named: dict) -> dict:
+    """(x, y)에서 가장 가까운 이름 붙은 점 → {"name", "px"(거리)}."""
+    k = min(named, key=lambda n: (named[n][0] - x) ** 2 + (named[n][1] - y) ** 2)
+    return {"name": k, "px": round(math.hypot(named[k][0] - x, named[k][1] - y), 1)}
 
 
 def fit(uv, size, scale: float, pad: float = 0.75):
