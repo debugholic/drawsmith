@@ -515,6 +515,79 @@ class JointTest(unittest.TestCase):
         self.assertEqual([p["id"] for p in json.loads((tmp / "p.json").read_text())["polygons"]], ["up", "lo", "el"])
 
 
+class TurnTest(unittest.TestCase):
+    """mass 식 turn: 기준 자세 방향을 관절 월드 회전으로 돌림."""
+
+    def _solved(self, flex):
+        from drawsmith.skeleton.schema import parse_pose, parse_skeleton
+        from drawsmith.skeleton.solve import solve
+        sk = parse_skeleton(json.loads((FIX / "stick.skeleton.json").read_text()))
+        pose = json.loads((FIX / "stick.pose.json").read_text())
+        pose["overrides"] = {"arm.left.b": {"flex": flex}}
+        sv = solve(sk, parse_pose(pose, sk))
+        return ({n: sv.positions[i] for i, n in enumerate(sk.names)},
+                {n: sv.rotations[i] for i, n in enumerate(sk.names)})
+
+    def test_front_stays_perpendicular_at_any_bend(self):
+        for flex in (0, 45, 90, 135):
+            P, R = self._solved(flex)
+            ev = fm.Evaluator(P, {}, "left", R)
+            f = ev({"turn": ["arm.{side}.b", [0, 0, 1]]})
+            d = P["arm.left.c"] - P["arm.left.b"]
+            self.assertAlmostEqual(float(np.linalg.norm(f)), 1.0, places=6)
+            self.assertLess(abs(float(f @ d)) / float(np.linalg.norm(d)), 1e-6, flex)
+            self.assertTrue(np.allclose(f, R["arm.left.b"] @ [0, 0, 1]))
+
+    def test_errors(self):
+        P, R = self._solved(30)
+        for e, where in (({"turn": ["nope", [0, 0, 1]]}, "turn[0]"), ({"turn": ["arm.left.b"]}, "turn"),
+                         ({"turn": ["arm.left.b", 2]}, "turn[1]")):
+            with self.assertRaises(fm.MassError) as cm:
+                fm.Evaluator(P, {}, "left", R)(e, "x")
+            self.assertIn(where, cm.exception.where)
+        with self.assertRaises(fm.MassError):          # 회전을 안 넘기면 쓸 수 없음
+            fm.Evaluator(P, {}, "left")({"turn": ["arm.left.b", [0, 0, 1]]})
+
+    def test_side_pick(self):
+        P, R = self._solved(0)
+        e = {"side": [[1, 0, 0], [-1, 0, 0]]}
+        self.assertEqual(fm.Evaluator(P, {}, "left", R)(e).tolist(), [1, 0, 0])
+        self.assertEqual(fm.Evaluator(P, {}, "right", R)(e).tolist(), [-1, 0, 0])
+        for bad, side in (({"side": [[1, 0, 0]]}, "left"), (e, "both")):
+            with self.assertRaises(fm.MassError):
+                fm.Evaluator(P, {}, side, R)(bad, "x")
+
+    def test_cli_uses_turn(self):
+        tmp = Path(tempfile.mkdtemp())
+        body = write(tmp / "b.json", {"skeleton": json.loads((FIX / "stick.skeleton.json").read_text()),
+                                      "sections": {"limb": [[0, .1, .1, .1, .1], [1, .06, .06, .06, .06]]}})
+        spec = write(tmp / "m.json", {"format": "drawsmith.masses/1", "masses": [
+            {"name": "lo", "axis": ["arm.{side}.b", "arm.{side}.c"], "front": {"turn": ["arm.{side}.b", [0, 0, 1]]},
+             "out": [1, 0, 0], "section": "limb"}]})
+        code, out = run("mass", body, FIX / "stick.pose.json", spec, "--scale", 100, "--fit", 400, 700,
+                        "-o", tmp / "p.json", "--json")
+        self.assertEqual(code, 0, out)
+
+
+class BothSidesTest(unittest.TestCase):
+    """mass --side both: 두 쪽 덩어리와 합친 그룹."""
+
+    def test_both(self):
+        P = {"top": np.array([0, 1.0, 0]), "bot": np.zeros(3),
+             "hand.left": np.array([0.3, 1.0, 0]), "hand.right": np.array([-0.3, 1.0, 0])}
+        sec = [[0, .1, .1, .1, .1], [1, .1, .1, .1, .1]]
+        spec = {"format": "drawsmith.masses/1", "masses": [
+            {"name": "trunk", "axis": ["bot", "top"], "front": [0, 0, 1], "out": [1, 0, 0], "section": sec},
+            {"name": "arm", "axis": ["top", "hand.{side}"], "front": [0, 0, 1], "out": [0, 1, 0], "section": sec}],
+            "groups": {"body": ["trunk", "arm"]}}
+        out = fm.build(spec, P, {}, _px, side="both")
+        self.assertTrue({"arm.left", "arm.right", "body.left", "body.right", "body"} <= set(out))
+        w = lambda k: float(np.ptp(out[k][:, 0]))
+        self.assertGreater(w("body"), w("body.left") + 30)          # 두 팔을 다 품은 바깥선
+        self.assertAlmostEqual(w("body.left"), w("body.right"), delta=2)
+        self.assertTrue(np.array_equal(out["body"], fm.build(spec, P, {}, _px, side="both")["body"]))
+
+
 class StyleTest(unittest.TestCase):
     """화풍 파일 체형 변형 (D-20). 배율 값은 시험용이다."""
 

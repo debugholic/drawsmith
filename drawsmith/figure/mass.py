@@ -10,6 +10,10 @@
   `{"reject": [v, a]}` (v에서 a 방향 성분 빼기), `{"cross": [a, b]}`
 - `{"landmark": 이름}` (체형 파일 landmarks 높이), `{"rest": 관절}` (체형 파일 skeleton 관절 position의 y),
   `{"section": [키, 번호...]}` (체형 파일 sections 값)
+- `{"turn": [관절, 식]}`: 기준 자세(체형 파일 골격) 방향 벡터를 그 관절의 월드 회전으로 돌린 것. 관절에서 나가는 뼈(자식 쪽)가
+  그 회전을 따른다. 예: `{"turn": ["elbow.{side}", [0, 0, 1]]}`은 아래팔의 앞. 위치만으로는 굽힘·벌림·돌림을 구분할 수 없어서
+  (편 팔꿈치, 앞으로 든 팔, 위로 든 팔) 덩어리 앞 방향은 이것으로 정하면 어느 자세에서도 0 벡터가 나오지 않는다.
+- `{"side": [왼쪽 식, 오른쪽 식]}`: `{side}` 값에 따라 하나를 고름. 예: 바깥 방향 `{"turn": ["shoulder.{side}", {"side": [[1, 0, 0], [-1, 0, 0]]}]}`.
 
 파일
 - `frames`: `[{"name", "x", "up"}]` (front = x × up) 또는 `[{"name", "up", "front"}]` (x = up × front)
@@ -135,8 +139,9 @@ def _get(obj, keys, where):
 
 
 class Evaluator:
-    def __init__(self, positions: dict, body: dict, side: str):
+    def __init__(self, positions: dict, body: dict, side: str, rotations: dict | None = None):
         self.P, self.body, self.side = positions, body, side
+        self.R = rotations or {}
         self.rest = {j["name"]: j["position"] for j in body.get("skeleton", {}).get("joints", [])
                      if "position" in j}
         self.vars: dict = {}
@@ -175,6 +180,23 @@ class Evaluator:
             if op == "section":
                 v = _get(self.body, ["sections", *(a if isinstance(a, list) else [a])], w)
                 return float(v) if isinstance(v, (int, float)) else np.asarray(v, dtype=np.float64)
+            if op == "turn":
+                if not (isinstance(a, list) and len(a) == 2 and isinstance(a[0], str)):
+                    raise MassError("turn은 [관절 이름, 식]이어야 합니다.", w)
+                j = a[0].replace("{side}", self.side)
+                if j not in self.R:
+                    raise MassError(f"회전을 아는 관절이 아닙니다: {j!r}", w + "[0]")
+                v = self(a[1], w + "[1]")
+                if not (isinstance(v, np.ndarray) and v.shape == (3,)):
+                    raise MassError("3D 벡터가 나와야 합니다.", w + "[1]")
+                return np.asarray(self.R[j], dtype=np.float64) @ v
+            if op == "side":
+                if not (isinstance(a, list) and len(a) == 2):
+                    raise MassError("side는 [왼쪽 식, 오른쪽 식]이어야 합니다.", w)
+                if self.side not in ("left", "right"):
+                    raise MassError(f"side 식은 --side가 left나 right일 때만 씁니다: {self.side!r}", w)
+                k = 0 if self.side == "left" else 1
+                return self(a[k], f"{w}[{k}]")
             if op == "unit":
                 return _unit(self(a, w))
             if op == "neg":
@@ -345,12 +367,38 @@ def joint_rings(ga: dict, gb: dict, j: dict, ev: "Evaluator", where: str):
     return np.array(axis), np.array(rings), bones, deg
 
 
-def build(spec: dict, positions: dict, body: dict, px, side: str = "left", info: dict | None = None) -> dict:
+def build(spec: dict, positions: dict, body: dict, px, side: str = "left", info: dict | None = None,
+          rotations: dict | None = None) -> dict:
     """덩어리 파일 → {이름: 화면 바깥선 (닫힌 선, 픽셀)}. 덩어리 하나하나와 그룹 모두.
-    info를 주면 관절 이음마다 {"bend_deg"}를 info["joints"]에 채운다."""
+    info를 주면 관절 이음마다 {"bend_deg"}를 info["joints"]에 채운다. rotations는 관절 이름 → 월드 회전 (3, 3) (`turn` 식).
+
+    side가 "both"면 left·right로 한 번씩 계산한다. 덩어리와 그룹은 `이름.left`·`이름.right`로 따로 내고,
+    그룹은 두 쪽 덩어리를 모두 합친 바깥선(가장 긴 등고선)을 `이름`으로도 낸다. 이음 이름도 `.left`·`.right`가 붙는다.
+    정면처럼 두 팔다리가 다 보이는 그림의 한 윤곽(몸통과 두 팔)을 얻는 데 쓴다."""
+    if side == "both":
+        parts: dict = {}
+        joints: dict = {}
+        for sd in ("left", "right"):
+            p, j = _parts(spec, positions, body, px, sd, rotations)
+            parts.update({f"{k}.{sd}": v for k, v in p.items()})
+            joints.update({f"{k}.{sd}": v for k, v in j.items()})
+        groups = spec.get("groups", {})
+        both = {f"{g}.{sd}": [f"{m}.{sd}" for m in ms] for g, ms in groups.items() for sd in ("left", "right")}
+        both.update({g: [f"{m}.{sd}" for m in ms for sd in ("left", "right")] for g, ms in groups.items()})
+        out = _outlines(parts, both)
+    else:
+        parts, joints = _parts(spec, positions, body, px, side, rotations)
+        out = _outlines(parts, spec.get("groups", {}))
+    if info is not None:
+        info["joints"] = joints
+    return out
+
+
+def _parts(spec, positions, body, px, side, rotations):
+    """덩어리마다 화면 볼록 껍질 목록과 이음 정보."""
     if not isinstance(spec, dict) or spec.get("format") != FORMAT:
         raise MassError(f"format이 {FORMAT}이어야 합니다.", "format")
-    ev = Evaluator(positions, body, side)
+    ev = Evaluator(positions, body, side, rotations)
     try:
         _frames_and_lets(ev, spec)
         parts: dict = {}
@@ -408,7 +456,10 @@ def build(spec: dict, positions: dict, body: dict, px, side: str = "left", info:
             parts[name] = tube_hulls(g, px)
     except KeyError as exc:
         raise MassError(f"필요한 키가 없습니다: {exc.args[0]}", "masses") from None
-    groups = spec.get("groups", {})
+    return parts, joints
+
+
+def _outlines(parts: dict, groups: dict) -> dict:
     out: dict = {}
 
     def outline(name, stack=()):
@@ -432,19 +483,21 @@ def build(spec: dict, positions: dict, body: dict, px, side: str = "left", info:
 
     for name in list(parts) + list(groups):
         outline(name)
-    if info is not None:
-        info["joints"] = joints
     return out
 
 
-def marks(spec: dict, positions: dict, body: dict, px, side: str = "left") -> dict:
-    """관절과 `marks`의 픽셀 → {이름: [x, y]}. 같은 이름이면 marks가 덮는다."""
+def marks(spec: dict, positions: dict, body: dict, px, side: str = "left", rotations: dict | None = None) -> dict:
+    """관절과 `marks`의 픽셀 → {이름: [x, y]}. 같은 이름이면 marks가 덮는다. side가 both면 두 쪽 marks를 모두 낸다."""
+    if side == "both":
+        out = marks(spec, positions, body, px, "left", rotations)
+        out.update(marks(spec, positions, body, px, "right", rotations))
+        return out
     out = {n: [float(v) for v in px(q)] for n, q in positions.items()}
     if "marks" not in spec:
         return out
     if not isinstance(spec["marks"], dict):
         raise MassError("marks는 {이름: 식} 객체여야 합니다.", "marks")
-    ev = Evaluator(positions, body, side)
+    ev = Evaluator(positions, body, side, rotations)
     _frames_and_lets(ev, spec)
     for k, e in spec["marks"].items():
         out[k.replace("{side}", side)] = [float(v) for v in px(ev.vec(e, f"marks.{k}"))]
@@ -467,10 +520,13 @@ def fit(uv, size, scale: float, pad: float = 0.75):
     return W, H, (W / 2 - cx * scale, H / 2 + cy * scale)
 
 
-def balance(spec: dict, positions: dict, body: dict, px, side: str = "left") -> dict:
+def balance(spec: dict, positions: dict, body: dict, px, side: str = "left", rotations: dict | None = None) -> dict:
     """`balance`: {"segments": [{"at": 식, "mass": 숫자 또는 {"segment_mass": 키}}...], "support": [식...]}
-    → 무게중심(3D, 픽셀)과 지지점들의 화면 x 범위. inside면 무게중심이 지지 범위 위, offset_px는 범위 밖으로 나간 거리."""
-    ev = Evaluator(positions, body, side)
+    → 무게중심(3D, 픽셀)과 지지점들의 화면 x 범위. inside면 무게중심이 지지 범위 위, offset_px는 범위 밖으로 나간 거리.
+    side가 both면 left로 계산한다 (both 표시가 없는 {side} 항목은 왼쪽)."""
+    if side == "both":
+        side = "left"
+    ev = Evaluator(positions, body, side, rotations)
     b = spec["balance"]
     _frames_and_lets(ev, spec)
     pts, ws = [], []

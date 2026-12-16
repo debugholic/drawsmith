@@ -212,7 +212,7 @@ STRING_ALLOW = {
     "drawsmith/render/fixture.py": "M0 결정성·회귀 검사용 고정 선 묶음의 선 ID 부위 이름",
     "drawsmith/core/ids.py": "선 ID 형식 오류 메시지의 예시",
 }
-DATA_ALLOW_DIRS = {"tests", "archive", "spikes", "docs", ".github", ".git", ".venv"}
+DATA_ALLOW_DIRS = {"tests", "archive", "spikes", "docs", ".github", ".git", ".venv", "out"}  # out/은 gitignore된 그림 결과 폴더
 """데이터 파일 검사에서 빼는 폴더. 테스트용 고정 데이터와 기록, git에 안 들어가는 가상환경(.venv)이다."""
 DATA_SUFFIXES = {".json", ".yaml", ".yml", ".csv", ".toml", ".npy", ".npz"}
 
