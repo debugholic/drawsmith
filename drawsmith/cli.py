@@ -75,6 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fit", nargs=2, type=int, metavar=("W", "H"),
                    help="인물을 W×H 종이 가운데 두는 origin을 계산 (--origin 무시, 인물이 크면 종이를 늘림)")
     s.add_argument("--pad", type=float, default=0.75, metavar="H", help="--fit 여백 (기본 0.75H)")
+    s.add_argument("--style", metavar="화풍파일", help="화풍 파일의 체형 변형(body)을 적용 (D-20)")
     s.add_argument("-o", "--out", metavar="JSON", help="--json 결과를 파일로도 저장 (curve의 joints로 씀)")
     s.add_argument("--json", action="store_true")
 
@@ -88,6 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fit", nargs=2, type=int, metavar=("W", "H"))
     s.add_argument("--pad", type=float, default=0.75, metavar="H")
     s.add_argument("--side", default="left", help="식의 {side} 값 (기본 left)")
+    s.add_argument("--style", metavar="화풍파일", help="화풍 파일의 체형 변형(body)을 적용 (D-20)")
     s.add_argument("-o", "--out", required=True, metavar="폴리곤파일")
     s.add_argument("--corners", type=float, metavar="DEG", help="바깥선마다 꺾임이 DEG 이상인 자리 (이음매 찾기)")
     s.add_argument("--merge", type=float, default=20.0, metavar="PX",
@@ -205,18 +207,37 @@ DIGITS = 6
 """계산 명령 JSON의 3D·화면 좌표, 깊이, 단축 비율 소수 자릿수 (D-06)."""
 
 
+def _load_body(args):
+    """체형(골격) 파일을 읽고 --style이 있으면 체형 변형을 적용한다. → (Skeleton, 체형 dict, 적용 수 또는 None)."""
+    from drawsmith.io import style as st
+    from drawsmith.io.files import read_json, skeleton_from_data
+
+    data = read_json(args.body, "골격 파일")
+    counts = None
+    if getattr(args, "style", None):
+        if not (isinstance(data, dict) and "skeleton" in data):
+            raise st.StyleError("--style은 체형 파일(skeleton 키가 있는 객체)에만 씁니다.", "--style")
+        data, counts = st.apply(data, st.load(args.style))
+    return skeleton_from_data(data), data, counts
+
+
 def _run_skeleton(args) -> int:
     """골격 계산과 투영. 성공하면 0, 골격·자세 파일·카메라 오류면 1. 파일을 쓰지 않는다."""
     import numpy as np
 
     from drawsmith.core.quant import quantize
     from drawsmith.geometry.camera import Camera
-    from drawsmith.io.files import load_pose, load_skeleton
+    from drawsmith.io.files import load_pose
     from drawsmith.skeleton.schema import SkeletonError
     from drawsmith.skeleton.solve import solve
 
+    from drawsmith.io.style import StyleError
+
     try:
-        sk = load_skeleton(args.body)
+        try:
+            sk, _, style_counts = _load_body(args)
+        except StyleError as exc:
+            raise SkeletonError(exc.message, exc.where) from None
         pose = load_pose(args.pose, sk)
         spec = dict(pose.camera or {})
         if args.view is not None:
@@ -264,7 +285,7 @@ def _run_skeleton(args) -> int:
         view["size"] = size
     warnings = list(solved.warnings)
     out = {"ok": True, "command": "skeleton", "camera": view, "joints": joints, "bones": bones,
-           "ik": ik, "warnings": warnings}
+           "ik": ik, **({"style": style_counts} if style_counts is not None else {}), "warnings": warnings}
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:
             json.dump(out, fh, ensure_ascii=False)
@@ -291,13 +312,18 @@ def _run_mass(args) -> int:
     from drawsmith.figure import mass
     from drawsmith.geometry.camera import Camera
     from drawsmith.geometry.clip import POLYGONS_FORMAT
-    from drawsmith.io.files import load_pose, load_skeleton
+    from drawsmith.io.files import load_pose
     from drawsmith.skeleton.schema import SkeletonError
     from drawsmith.skeleton.solve import solve
 
+    from drawsmith.io.style import StyleError
+
     t0 = time.perf_counter()
     try:
-        sk = load_skeleton(args.body)
+        try:
+            sk, body, style_counts = _load_body(args)
+        except StyleError as exc:
+            raise SkeletonError(exc.message, exc.where) from None
         pose = load_pose(args.pose, sk)
         spec = dict(pose.camera or {})
         if args.view is not None:
@@ -311,8 +337,6 @@ def _run_mass(args) -> int:
             W, H, args.origin = mass.fit(uv0, args.fit, args.scale, args.pad)
             size = [W, H]
         px = lambda X: camera.to_pixels(np.asarray(X, dtype=np.float64), args.scale, args.origin)[0]
-        with open(args.body, encoding="utf-8") as fh:
-            body = json.load(fh)
         data = _read_json(args.spec, mass.MassError, "덩어리 파일")
         data = mass.override(data, body, args.set, args.section_mul)
         named = {n: P[i] for i, n in enumerate(sk.names)}
@@ -347,6 +371,7 @@ def _run_mass(args) -> int:
         print(json.dumps({"ok": True, "command": "mass", "camera": cam, "out": args.out,
                           "polygons": {k: len(v) for k, v in out.items()}, "balance": balance,
                           **({"joints": info["joints"]} if info.get("joints") else {}),
+                          **({"style": style_counts} if style_counts is not None else {}),
                           **({"corners": found} if found is not None else {}),
                           "seconds": round(dt, 3),
                           "warnings": list(solved.warnings)}, ensure_ascii=False))

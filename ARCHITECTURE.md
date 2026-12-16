@@ -1,5 +1,5 @@
 # Architecture Index
-> Last updated: 2026-12-16 | Spec version: v3.0.0 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인). D-18 ~ D-20은 예정 (v3.0.0 채색 일러스트, 설계 전), D-21은 확정
+> Last updated: 2026-12-16 | Spec version: v3.0.0 | 상태: 확정 (도구와 아트 담당 스킬 경계, 2026-12-14 승인). D-18 ~ D-19는 예정 (v3.0.0 채색 일러스트, 설계 전), D-20·D-21은 확정
 
 ## Overview
 Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도구다. 사람 화가의 프로크리에이트처럼 도구 기능만 갖고, 무엇을 어떤 순서로 그릴지는 쓰는 쪽(아트 담당 스킬)이 정한다. 도구가 하는 일은 골격 계산(순운동학, 곡선 위 배치, 두 마디 IK)과 카메라 투영, 2D 윤곽 도형과 폴리곤 클리핑, 브러시 선과 지우개, 레이어와 종이, 측정과 규칙 파일 평가, 출처 조회, 이미지 회귀다. 그림은 "선 + 지우개 획 + 기준점 + 레이어"로 된 그림 파일로 남고, 도구는 이 파일을 고정 렌더 환경에서 언제든 같은 픽셀로 다시 그린다. 체형, 자세, 인체 규칙, 그리는 순서는 도구에 넣지 않는다. 3D 표면 모델(메시, SDF)은 만들지 않는다. 기술 스택은 Python 3.14, numpy, Pillow이고, Pillow는 이미지 입출력과 글자 렌더링에만 쓴다.
@@ -245,10 +245,20 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 정할 것: 빛 입력 형식, 단면 고리마다 그림자 경계를 구하는 방식, 덩어리끼리 드리우는 그림자를 다룰지, 그림자 단계 수(S2 셀 그림자)를 도구가 받을지.
 - 스펙: Must 명암 도형. 단계 I3.
 
-#### D-20 화풍 입력: 체형 변형 (예정)
-- 범위: 화풍 파일의 체형 변형 값(등신, 부위 비율, 부위별 단면 배율)을 받아 `skeleton`과 `mass` 계산에 적용하는 입력 형식과 옵션. 지금 `mass --section-mul`을 그림마다 쓰던 것을 파일 하나로.
-- 정할 것: 형식 이름과 버전, 뼈 길이 배율과 단면 배율을 적용하는 순서, 체형 파일 값과의 관계(덮어쓰기인지 곱하기인지), 선 규칙·채색 규칙처럼 도구가 읽지 않는 화풍 값은 파일에 두되 도구가 무시하는지.
-- 스펙: Must 화풍 입력. 단계 I1 (이슈 #58).
+#### D-20 화풍 입력: 체형 변형 (2026-12-16 확정, t49)
+| 선택지 | 장점 | 단점 |
+|---|---|---|
+| A. `mass --section-mul`·`--set`을 그림마다 여러 번 | 이미 있음 | 길고, 골격 뼈 길이는 못 바꿈, 화풍 하나를 파일로 남길 수 없음 |
+| **B. 화풍 파일 `drawsmith.style/1`의 `body`를 체형 파일 사본에 적용 (채택)** | 화풍 하나가 파일 하나, `skeleton`·`mass`가 같은 변형을 씀, 체형 파일은 그대로 | 체형 파일 구조(키 이름)를 화풍 파일이 알아야 함 |
+| C. 등신·머리 비율 같은 이름 있는 값을 도구가 해석 | 파일이 짧음 | 어느 관절이 머리·다리인지 도구가 알아야 함 (경계 위반) |
+
+- 형식: `{"format": "drawsmith.style/1", "body": {"lengths", "sections", "values"}, ...}`. 도구는 `body`만 읽고 선·채색·팔레트 같은 다른 키는 보지 않는다 (스킬 몫).
+  - `lengths`: `{관절 이름 또는 glob: 배율}` → 골격 관절 `length`(부모에서 그 관절까지)에 곱함. 뿌리는 length가 없어 고르지 않음.
+  - `sections`: `{단면 키 또는 glob: 배율 또는 [front, back, out, in]}` → 단면표는 t를 빼고 면마다 곱함. 숫자 목록·숫자 값은 배율 하나만.
+  - `values`: `[{"path": [...], "mul" 또는 "set"}]` → 체형 파일 안 아무 값. 경로의 `{"name": X}`는 목록에서 name이 X인 항목 (관절 이름에 점이 있어 점 경로를 쓰지 않음). 뿌리 높이, landmarks처럼 위 둘로 못 고르는 값.
+- 적용 순서 lengths → sections → values. 고른 것이 없는 이름·경로는 오류(오타 잡기). 원본 체형 파일은 바꾸지 않는다.
+- 명령: `skeleton`·`mass`에 `--style <화풍 파일>`. `--json`에 적용 수 `style: {lengths, sections, values}`. 오류는 화풍 파일 안 경로(`body.lengths.<패턴>` 등)와 종료 코드 1.
+- 등신·부위 비율을 배율로 바꾸는 계산, 다리가 길어질 때 뿌리 높이를 얼마나 올릴지는 스킬이 정해 파일에 적는다. 모듈 `drawsmith/io/style.py`. 단계 I1 (이슈 #58).
 
 #### D-21 관절 이음 덩어리 (2026-12-16 확정, t48)
 | 선택지 | 장점 | 단점 |
@@ -291,7 +301,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
 | figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17) | `mass.py`, `outline.py`, `curve.py`, `curves.py` |
-| io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음 | `files.py`, `bvh.py`, `batch.py` |
+| io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
 | data | `data/` | 번들 폰트 | `fonts/` |
@@ -419,6 +429,7 @@ graph TD
 | solve.py | `drawsmith/skeleton/` | 골격 계산 (D-03 계산 규칙, t16). 부모부터 한 번 훑으며 곡선 위 배치(뼈 길이 유지, SP-4) → IK → 로컬 회전 → overrides. 결과 `Solved`(3D 위치, 월드 회전, IK 거리, 경고). `solve`, `place_on_curve`, `local_angles` | numpy, core.quat, core.spline, skeleton.ik, skeleton.schema |
 | ik.py | `drawsmith/skeleton/` | 두 마디 해석적 IK (t16). 뿌리·목표·뼈 길이·pole → 가운데·끝 자리. 닿지 않음, 너무 가까움, pole 나란함을 알림 | numpy |
 | files.py | `drawsmith/io/` | 골격 파일(체형 파일 또는 골격 객체)과 자세 파일 읽기 (t15). `load_skeleton`, `load_pose` | json, skeleton.schema |
+| style.py | `drawsmith/io/` | 화풍 파일 `drawsmith.style/1`의 `body`(lengths·sections·values)를 체형 파일 사본에 적용 (D-20, t49). `load`, `apply` | json, fnmatch |
 | stick.skeleton.json, stick.pose.json | `tests/fixtures/` | 형식 검사용 막대 골격과 자세 (t15). 체형 값이 아님 | — |
 | test_skeleton_solve.py | `tests/` | 골격 계산 검사 (t16, AC "동세 곡선", AC "시점별 단축"). 빈 자세는 기준 자세, 뼈 길이 유지, 곡선 바꾸면 관절이 새 곡선 위, 곡선 짧음·김 경고, 두 갈래 곡선, 곡선 관절은 twist만, IK 목표·pole 쪽·닿지 않음, overrides 축 하나만, 로컬 각도 왕복, CLI JSON·시점별 단축·scale/origin·오류 위치, 별도 프로세스 같은 출력 | unittest, numpy, cli, core.spline, skeleton |
 | test_skeleton_schema.py | `tests/` | 골격·자세 입력 검사 (t15). 고정 데이터 읽기, 기준 자세 위치, 관절 로컬 축 직교·기본값, 체형 파일의 나머지 키 무시, 골격·자세 오류 위치, 가동 범위 안 막음, 파일 읽기 오류 | unittest, numpy, io.files, skeleton.schema |
@@ -464,3 +475,4 @@ graph TD
 | 2026-12-16 | 설계 | 스펙 v3.0.0 반영 (기록 20261216-2047, 채색 일러스트). 예정 결정 D-18 채움과 색, D-19 명암 도형, D-20 화풍 입력, D-21 관절 이음 덩어리 자리만 추가. 설계는 각 작업 착수 때. 도구·스킬 경계 그대로 |
 | 2026-12-16 | 개발 | D-06 고정 렌더 환경에 macOS x86_64(인텔 맥) 추가 (기록 20261216-2236). `requirements.lock` platform을 `Darwin arm64 \| Darwin x86_64`로, `drawsmith.env`가 ` \| `로 나눈 값 중 하나면 일치로 봄 |
 | 2026-12-16 | 개발 | t48 반영. D-21 관절 이음 덩어리 확정 (B안 별도 덩어리 `joint`, 고리 돌려 잇기, `stretch`·`fold`·`bones`, 굽힘 각 표, `mass --json` `joints`). File Role Index `mass.py` |
+| 2026-12-16 | 개발 | t49 반영. D-20 화풍 입력 확정 (B안 `drawsmith.style/1`의 `body`: lengths·sections·values, `skeleton`·`mass --style`). File Role Index `io/style.py` |
