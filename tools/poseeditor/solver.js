@@ -78,7 +78,11 @@ function twoBone(root, target, l1, l2, pole, fb) {
   if (norm(w) < 1e-6) { w = reject(fb, u); if (norm(w) < 1e-6) w = reject(Math.abs(u[0]) < 0.9 ? [1,0,0] : [0,0,1], u); }
   w = unit(w);
   const a = (l1*l1 + d*d - l2*l2) / (2*d), h = Math.sqrt(Math.max(l1*l1 - a*a, 0));
-  return {mid: add(add(root, mul(u, a)), mul(w, h)), end: add(root, mul(u, d)), reach: dist <= (l1 + l2) * 0.9995};
+  return {mid: add(add(root, mul(u, a)), mul(w, h)), end: add(root, mul(u, d)), normal: unit(cross(w, u)), reach: dist <= (l1 + l2) * 0.9995};
+}
+function hingeFrame(bone, axis, d, n) {   // 경첩 사슬 뿌리: 뼈 방향 → d, 가운데 관절 굽힘 축 → 굽힘 평면 법선 n
+  const o = unit(bone), a = unit(reject(axis, o)), L = [o, a, cross(o, a)], Wd = [d, n, cross(d, n)];
+  return [0,1,2].map(r => [0,1,2].map(c => Wd[0][r]*L[0][c] + Wd[1][r]*L[1][c] + Wd[2][r]*L[2][c]));
 }
 function aim(Wp, cons, twist, F) {
   const [c1, d1] = cons[0];
@@ -110,6 +114,7 @@ function solve(pose) {
       const nm = ikRoots[i], [, m, e] = CH[nm], spec = pose.ik[nm];
       const s = twoBone(P[i], spec.target, norm(OFF[m]), norm(OFF[e]), spec.pole, mv(Wp, OFF[m]));
       cons = [[m, unit(sub(s.mid, P[i]))]]; ikAims[m] = [e, unit(sub(s.end, s.mid))]; reach[nm] = s.reach;
+      if (spec.hinge) { W[i] = hingeFrame(OFF[m], [FR[m][0][0], FR[m][1][0], FR[m][2][0]], cons[0][1], s.normal); continue; }
     } else if (i in ikAims) cons = [ikAims[i]];
     W[i] = cons ? aim(Wp, cons, g.twist || 0, FR[i]) : mm(Wp, localMatrix(FR[i], g));
   }

@@ -39,7 +39,7 @@ def convert(path, label):
     P0, W0 = s0.positions, s0.rotations
     ik = {}
     for c, (r, m, e) in sk.chains.items():
-        ik[c] = {"target": P0[e].round(5).tolist(), "pole": (P0[m] - P0[r]).round(5).tolist()}
+        ik[c] = {"target": P0[e].round(5).tolist(), "pole": (P0[m] - P0[r]).round(5).tolist(), "hinge": True}
     rots = {}
     curve_j = {j for cv in src.get("curves", []) for j in cv["joints"]}
     ikj = {N[i] for ch in sk.chains.values() for i in ch[:2]}
@@ -52,9 +52,9 @@ def convert(path, label):
     pose = {"format": "drawsmith.pose/1", "camera": src.get("camera", {"view": "three_quarter_left"}),
             "curves": src["curves"], "ik": ik, "rotations": rots,
             "reference": {"subject": label, "source": "자세 편집기 미리 넣은 자세", "license": "own"}}
-    # IK 뿌리·가운데 비틀림을 원래 손 방향에 맞춤
+    # 경첩 사슬: 뿌리 비틀림은 굽힘 평면이 정하므로, 가운데 비틀림만 원래 손·발 방향에 맞춤
     for c, (r, m, e) in sk.chains.items():
-        for j in (r, m):
+        for j in (m,):
             s1 = solve(sk, parse_pose(pose, sk))
             d = s1.positions[[k for k in range(len(N)) if sk.parents[k] == j][0]] - s1.positions[j]
             d = d / np.linalg.norm(d)
@@ -73,7 +73,7 @@ if not ARGS.preset:   # 자세 파일을 안 주면 골격 쉬는 자리로 선 
     curve = [j for j in ("pelvis", "waist", "chest", "neck", "head", "head_top") if j in J]
     # 곧게 편 팔다리는 닿음 경계: 팔은 손을 조금 안쪽으로, 다리는 몸통을 조금 내려 무릎을 살짝 굽힘
     ik = {c: {"target": (s0.positions[r] + (0.98 if c.startswith("arm") else 1.0) * (s0.positions[e] - s0.positions[r])).round(5).tolist(),
-               "pole": (s0.positions[m] - s0.positions[r] + [0, 0, -0.3 if c.startswith("arm") else 0.3]).round(5).tolist()}
+               "pole": (s0.positions[m] - s0.positions[r] + [0, 0, -0.3 if c.startswith("arm") else 0.3]).round(5).tolist(), "hinge": True}
           for c, (r, m, e) in sk.chains.items()}   # 팔꿈치는 뒤, 무릎은 앞
     out["presets"].append({"name": "선 자세", "pose": {"format": "drawsmith.pose/1", "camera": {"view": "three_quarter_left"},
                            "curves": [{"id": "gesture", "points": [[x, round(y - 0.02, 5), z] for x, y, z in (J[j] for j in curve)], "joints": curve}], "ik": ik, "rotations": {}}})
