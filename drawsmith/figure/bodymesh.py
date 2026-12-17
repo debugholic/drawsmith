@@ -30,6 +30,10 @@ helpers: 골격 파일에 없는 도움 뼈를 더한다. `{"bone": 이름, "par
 가중치는 처음에 없고 reweight로 옮겨 받으며, aim으로 움직인다. 예: 광배근 자리 정점을 위팔과 따로 움직이는 뼈
 (팔을 옆에 내렸을 때는 몸통을 따르고, 들 때만 위팔 쪽으로 돈다).
 
+aim에 stretch가 있으면 `volume`(0~2)과 `girth`(0.5~2)로 근육 굵기를 정한다: 뼈 방향 길이가 k배일 때
+뼈 둘레 굵기는 girth × k^(-volume/2)배 (volume 1 = 부피 지킴, 짧아지면 두툼해짐). 예: 목 뒤→견봉 도움 뼈로
+팔을 들 때 상부승모근이 짧고 두툼해지게, 가슴→어깨 도움 뼈(girth > 1)로 소흉근 볼륨을 받치고 팔 들면 늘어나며 얇아지게.
+
 경로는 몸 파일 기준. 메시 좌표는 x 몸 왼쪽, y 위, z 앞이라고 본다 (drawsmith 골격과 같음).
 """
 from __future__ import annotations
@@ -388,7 +392,13 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         tj = it.get("tail")
         if tj is not None and tj not in joints:
             raise BodyMeshError(f"메시 관절이 없습니다: {tj!r}", w + ".tail")
-        aims[it["bone"]] = (d, r, at, to, joints[tj] if tj is not None else None)
+        vol = it.get("volume", 0)
+        if not isinstance(vol, (int, float)) or isinstance(vol, bool) or not 0 <= vol <= 2 or (vol and to is None):
+            raise BodyMeshError("volume은 0~2 숫자이고 stretch와 함께 씁니다.", w + ".volume")
+        gir = it.get("girth", 1)
+        if not isinstance(gir, (int, float)) or isinstance(gir, bool) or not 0.5 <= gir <= 2 or (gir != 1 and to is None):
+            raise BodyMeshError("girth는 0.5~2 숫자이고 stretch와 함께 씁니다.", w + ".girth")
+        aims[it["bone"]] = (d, r, at, to, joints[tj] if tj is not None else None, float(vol), float(gir))
 
     bends = {}
     for it, w in _expand(spec.get("bend", []), sides, "bend"):
@@ -438,7 +448,8 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
                 if L0 > 1e-12:
                     a0 = (tb - head[b]) / L0
                     k = float(np.linalg.norm(to - (T[:3, :3] @ head[b] + T[:3, 3]))) / L0
-                    S = _about(np.eye(3) + (k - 1.0) * np.outer(a0, a0), head[b])
+                    q = aims[b][6] * (k ** (-aims[b][5] / 2) if k > 1e-9 else 1.0)   # 굵기: girth × k^(-volume/2)
+                    S = _about(q * np.eye(3) + (k - q) * np.outer(a0, a0), head[b])
         for ax, ang in bends.get(b, ()):   # 같은 뼈에 여럿이면 적힌 순서대로 (예: 벌림 다음 굽힘)
             if ang:
                 ph = T[:3, :3] @ head[b] + T[:3, 3]
