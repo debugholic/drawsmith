@@ -163,6 +163,25 @@ class SolveTest(unittest.TestCase):
                 self.assertGreater(float(np.dot(side, pole)), 0.0)
                 self.assertEqual(s.warnings, ())
 
+    def test_ik_hinge_bends_mid_joint_on_its_flex_axis_only(self):
+        a, b, c = (self.i[n] for n in ("leg.left.a", "leg.left.b", "leg.left.c"))
+        for pole in ([0, 0, 1], [0, 0, -1], [1, 0, 0.3]):
+            for twist in (0, 40):
+                with self.subTest(pole=pole, twist=twist):
+                    plain = self.run_pose(pose(ik={"leg.left": {"target": [0.6, 1.0, 0.5], "pole": pole}},
+                                               rotations={"leg.left.a": {"twist": twist}}))
+                    s = self.run_pose(pose(ik={"leg.left": {"target": [0.6, 1.0, 0.5], "pole": pole, "hinge": True}},
+                                           rotations={"leg.left.a": {"twist": twist}}))
+                    np.testing.assert_allclose(s.positions, plain.positions, atol=1e-9)
+                    for W in s.rotations:
+                        np.testing.assert_allclose(W @ W.T, np.eye(3), atol=1e-9)
+                    g = local_angles(s.rotations[a].T @ s.rotations[b], self.sk.frames[b])
+                    self.assertAlmostEqual(g["abduct"], 0.0, places=6)
+                    self.assertAlmostEqual(g["twist"], 0.0, places=6)
+                    self.assertGreater(g["flex"], 0.0)
+                    self.assert_rigid_child(s, b)
+                    self.assertEqual(any("경첩" in w for w in s.warnings), twist != 0)
+
     def test_ik_unreachable_warns_and_points_at_target(self):
         target = np.array([0.5, -5.0, 0.0])
         s = self.run_pose(pose(ik={"leg.left": {"target": target.tolist(), "pole": [0, 0, 1]}}))

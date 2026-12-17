@@ -29,6 +29,8 @@
 
 - `curves[].joints`: 이웃한 두 관절이 부모·자식 사이인 관절 사슬. 한 관절은 곡선 하나에만 놓인다.
 - `ik`: 골격의 `chains` 이름 → 목표점과 굽힘 방향 힌트(`pole`, 가운데 관절이 나갈 방향).
+  `"hinge": true`면 가운데 관절을 경첩으로 푼다: 뿌리의 비틀림을 굽힘 평면에서 정해, 가운데 관절은
+  굽힘 축(골격 frames의 x)으로만 접힌다 (옆 꺾임 0). 그때 뿌리의 `rotations` twist는 쓰지 않는다.
   사슬의 가운데·끝 관절은 곡선에 놓이거나 다른 사슬과 겹칠 수 없다. 사슬 뿌리는 곡선에 놓여도 되지만,
   곡선에서 자식 쪽 이웃을 가지면 안 된다 (그 관절의 방향을 곡선과 IK가 함께 정하게 되므로).
 - `rotations`, `overrides`: 관절 이름 → `flex`/`abduct`/`twist`(도) 중 하나 이상.
@@ -61,7 +63,8 @@ JOINT_KEYS = ("name", "parent", "length", "direction", "bone", "flex_axis")
 SKELETON_KEYS = ("format", "joints", "chains")
 POSE_KEYS = ("format", "curves", "ik", "rotations", "overrides", "camera", "reference")
 CURVE_KEYS = ("id", "points", "joints")
-IK_KEYS = ("target", "pole")
+IK_KEYS = ("target", "pole", "hinge")
+IK_REQUIRED = ("target", "pole")
 ROTATION_KEYS = ("flex", "abduct", "twist")
 CAMERA_KEYS = ("view", "pitch", "target")
 REFERENCE_KEYS = ("source", "subject", "trial", "frame", "license")
@@ -295,7 +298,7 @@ def parse_pose(obj, skeleton: Skeleton, where: str = "") -> Pose:
             if cname not in skeleton.chains:
                 known = ", ".join(skeleton.chains) or "없음"
                 raise SkeletonError(f"골격 chains에 없는 사슬입니다 (가능: {known})", w)
-            require_object(spec, w, IK_KEYS, required=IK_KEYS)
+            require_object(spec, w, IK_KEYS, required=IK_REQUIRED)
             target = point3(spec["target"], join(w, "target"))
             pole = direction3(spec["pole"], join(w, "pole"))
             root = skeleton.chains[cname][0]
@@ -310,7 +313,10 @@ def parse_pose(obj, skeleton: Skeleton, where: str = "") -> Pose:
                 if jid in used:
                     raise SkeletonError(f"사슬 관절 {name!r}이 사슬 {used[jid]!r}과 겹칩니다.", w)
                 used[jid] = cname
-            ik[cname] = {"target": target, "pole": pole}
+            hinge = spec.get("hinge", False)
+            if not isinstance(hinge, bool):
+                raise SkeletonError("hinge는 true나 false여야 합니다.", join(w, "hinge"))
+            ik[cname] = {"target": target, "pole": pole, "hinge": hinge}
 
     rotations = _rotation_map(obj, "rotations", where, joint_id)
     overrides = _rotation_map(obj, "overrides", where, joint_id)

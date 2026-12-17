@@ -83,6 +83,7 @@ def solve(skeleton: Skeleton, pose: Pose) -> Solved:
     P = np.zeros((n, 3))
     W = np.zeros((n, 3, 3))
     ik_aims: dict[int, np.ndarray] = {}
+    hinge_W: dict[int, np.ndarray] = {}
     for i in range(n):
         p = parents[i]
         Wp = np.eye(3) if p < 0 else W[p]
@@ -99,6 +100,12 @@ def solve(skeleton: Skeleton, pose: Pose) -> Solved:
             warnings += [f"ik[{cname!r}]: {note}" for note in sol.notes]
             cons = [(m, _unit(sol.mid - P[i]))]
             ik_aims[m] = _unit(sol.end - sol.mid)
+            if spec.get("hinge"):
+                if given.get("twist"):
+                    warnings.append(f"rotations[{names[i]!r}]: 경첩 사슬 {cname!r}의 뿌리라 twist를 쓰지 않았습니다 "
+                                    "(비틀림은 굽힘 평면이 정함).")
+                given = {k: v for k, v in given.items() if k != "twist"}
+                hinge_W[i] = _hinge_frame(offsets[m], frames[m][:, 0], cons[0][1], sol.normal)
         elif i in ik_aims:
             cons = [(skeleton.chains[_chain_of(skeleton, i)][2], ik_aims[i])]
         if cons:
@@ -109,7 +116,7 @@ def solve(skeleton: Skeleton, pose: Pose) -> Solved:
             twist = given.get("twist", 0.0)
             if twist and len(cons) > 1:
                 warnings.append(f"rotations[{names[i]!r}]: 곡선이 두 방향을 정한 관절이라 twist를 쓰지 않았습니다.")
-            Wi = _aim(Wp, offsets, cons, twist, frames[i])
+            Wi = hinge_W[i] if i in hinge_W else _aim(Wp, offsets, cons, twist, frames[i])
         else:
             Wi = Wp @ _local_matrix(frames[i], given)
         if i in pose.overrides:
@@ -195,6 +202,15 @@ def _curve_drift(pl: Placement, P: np.ndarray, skeleton: Skeleton) -> list[str]:
 
 
 # ---------- 회전 ----------
+
+def _hinge_frame(bone, axis, d, normal) -> np.ndarray:
+    """경첩 사슬 뿌리의 월드 회전: 쉬는 자세의 뼈 방향 `bone`을 d로, 가운데 관절 굽힘 축 `axis`를 굽힘 평면 법선으로."""
+    o = _unit(np.asarray(bone, float))
+    a = _unit(axis - np.dot(axis, o) * o)
+    L = np.column_stack([o, a, np.cross(o, a)])
+    Wd = np.column_stack([d, normal, np.cross(d, normal)])
+    return Wd @ L.T
+
 
 def _aim(Wp, offsets, cons, twist, frame) -> np.ndarray:
     """로컬 회전 0에서 시작해 cons[0]의 자식 뼈를 방향 d에 맞추는 가장 작은 회전을 더한다."""

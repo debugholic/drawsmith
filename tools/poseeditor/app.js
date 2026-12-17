@@ -220,7 +220,7 @@ function applyRot(n, dR) {
     if (k <= 2) carry(k === 0 ? Object.keys(CH) : ['arm.left', 'arm.right'], p, dR);
   } else if (ik && ik[1] === 0) {
     const sp = pose.ik[ik[0]], a = unit(sub(S.P[CH[ik[0]][1]], p)), [, tw] = decompose(dR, a);
-    sp.target = rotAbout(sp.target, p, dR); sp.pole = mv(dR, sp.pole); rot(n).twist = (rot(n).twist || 0) + tw;
+    sp.target = rotAbout(sp.target, p, dR); sp.pole = mv(dR, sp.pole); if (!sp.hinge) rot(n).twist = (rot(n).twist || 0) + tw;   // 경첩이면 위팔 돌림은 손·팔꿈치를 함께 돌리는 것으로 끝
   } else if (ik && ik[1] === 1) {
     const sp = pose.ik[ik[0]], a = unit(sub(S.P[CH[ik[0]][2]], p)), [sw, tw] = decompose(dR, a);
     sp.target = rotAbout(sp.target, p, sw); sp.pole = sub(p, S.P[CH[ik[0]][0]]); rot(n).twist = clampTw(n, (rot(n).twist || 0) + tw);
@@ -405,7 +405,13 @@ function fitRanges() {
       const sg = a === 'flex' ? 1 : sgn(n), v = sg * measured(n)[a];
       if (v >= lim[0] - 4 && v <= lim[1] + 4) continue;
       const goal = Math.max(lim[0], Math.min(lim[1], v));
-      if (FREE[b] || a === 'twist') {   // 이 값은 직접 돌릴 수 있음
+      const ikr = ikOf(n), hg = a === 'twist' && ikr && ikr[1] === 0 && pose.ik[ikr[0]] && pose.ik[ikr[0]].hinge;
+      if (hg) {   // 경첩 사슬 뿌리의 돌림: 팔(다리)을 제 뼈 축으로 돌려서 맞춤
+        const sp = pose.ik[ikr[0]], r0 = S.P[CH[ikr[0]][0]], ax = unit(sub(S.P[CH[ikr[0]][1]], r0)), keepT = sp.target.slice(), keepP = sp.pole.slice(), before = Math.abs(v - goal);
+        for (const t of [1, -1]) { const R = axisAngle(ax, t * (goal - v)); sp.target = rotAbout(keepT, r0, R); sp.pole = mv(R, keepP); S = solve(pose);
+          if (Math.abs(sg * measured(n)[a] - goal) < before - 1) break; sp.target = keepT.slice(); sp.pole = keepP.slice(); S = solve(pose); }
+        const v3 = sg * measured(n)[a]; (Math.abs(v3 - goal) < 5 ? done : left).push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}°→${v3.toFixed(0)}° (팔·다리째 돌림)`);
+      } else if (FREE[b] || a === 'twist') {   // 이 값은 직접 돌릴 수 있음
         const g = rot(n), before = Math.abs(v - goal);
         for (const t of [1, -1]) { const old = g[a] || 0; g[a] = old + t * sg * (goal - v); S = solve(pose);
           const v2 = sg * measured(n)[a]; if (Math.abs(v2 - goal) < before - 1) break; g[a] = old; S = solve(pose); }
@@ -420,7 +426,25 @@ $('balance').onclick = balance; $('fitrange').onclick = fitRanges;
 // ---------- 단추 ----------
 const push = () => { undo.push(clone(pose)); if (undo.length > 200) undo.shift(); redo = []; };
 const setMsg = t => $('msg').textContent = t;
-const reset = () => { S = solve(pose); clavInit(); update(); refreshSliders(); syncProxy(); };
+// 경첩으로 옮기기: 팔꿈치·무릎을 굽힘 축으로만 접히게 (옆 꺾임 0). 관절 위치와 아래팔·정강이 방향은 그대로 두고,
+// 옆 꺾임이던 몫은 위팔·넓적다리 돌림(뿌리 비틀림, 굽힘 평면이 정함)과 아래 뼈 비틀림으로 넘긴다.
+function hingeUp(p) {
+  const todo = Object.keys(CH).filter(nm => p.ik && p.ik[nm] && !p.ik[nm].hinge); if (!todo.length) return [];
+  p.rotations = p.rotations || {}; const S0 = solve(p), out = [];
+  for (const nm of todo) p.ik[nm].hinge = true;
+  for (const nm of todo) { const r = N[CH[nm][0]]; if (p.rotations[r]) { delete p.rotations[r].twist; if (!Object.keys(p.rotations[r]).length) delete p.rotations[r]; } }
+  const S1 = solve(p);
+  for (const nm of todo) {
+    const m = CH[nm][1], mn = N[m], d = unit(sub(S1.P[CH[nm][2]], S1.P[m]));
+    const xo = [S0.W[m][0][0], S0.W[m][1][0], S0.W[m][2][0]], xn = [S1.W[m][0][0], S1.W[m][1][0], S1.W[m][2][0]];
+    const dl = Math.atan2(dot(cross(xn, xo), d), dot(xn, xo)) * R2D;
+    if (Math.abs(dl) > 0.05) { const g = p.rotations[mn] = p.rotations[mn] || {}; g.twist = Math.round(((g.twist || 0) + dl) * 1000) / 1000; out.push([mn, dl]); }
+  }
+  return out;
+}
+let hingeNote = '';
+const reset = () => { const h = hingeUp(pose); hingeNote = h.length ? '팔꿈치·무릎을 경첩으로 옮김 (옆 꺾임 → 위팔·넓적다리 돌림): ' + h.map(([n, v]) => `${jname(n)} 비틀림 ${v > 0 ? '+' : ''}${v.toFixed(0)}°`).join(', ') : '';
+  S = solve(pose); clavInit(); update(); refreshSliders(); syncProxy(); if (hingeNote) setMsg(hingeNote); };
 $('undo').onclick = () => { if (!undo.length) return; redo.push(clone(pose)); pose = undo.pop(); reset(); };
 $('redo').onclick = () => { if (!redo.length) return; undo.push(clone(pose)); pose = redo.pop(); reset(); };
 $('desel').onclick = () => select(null);
@@ -449,7 +473,7 @@ function fillPresets() {
 fillPresets();
 function loadPose(p, name) {
   if (!p || p.format !== 'drawsmith.pose/1' || !p.curves || !p.ik) { setMsg('IK 형식의 자세 파일이 아닙니다 (curves·ik 필요)'); return; }
-  push(); pose = clone(p); pose.rotations = pose.rotations || {}; $('pname').value = name || ''; reset(); setMsg('불러왔습니다: ' + (name || ''));
+  push(); pose = clone(p); pose.rotations = pose.rotations || {}; $('pname').value = name || ''; reset(); setMsg('불러왔습니다: ' + (name || '') + (hingeNote ? ' · ' + hingeNote : ''));
 }
 psel.addEventListener('change', () => { const v = psel.value; if (!v) return; const d = v[0] === 'p' ? D.presets[+v.slice(1)] : saved[+v.slice(1)]; loadPose(d.pose, d.name); psel.value = ''; });
 const exportPose = () => { const p = clone(pose); const nm = $('pname').value.trim() || '이름 없는 자세';

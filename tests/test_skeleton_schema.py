@@ -162,6 +162,7 @@ class PoseTest(unittest.TestCase):
             (self.pose(ik={"leg.right": {"target": [0, 0, 0], "pole": [0, 0, 1]}}), 'ik["leg.right"]'),
             (self.pose(ik={"leg.left": {"target": [0, 0, 0]}}), 'ik["leg.left"].pole'),
             (self.pose(ik={"leg.left": {"target": [0, 0, 0], "pole": [0, 0, 0]}}), 'ik["leg.left"].pole'),
+            (self.pose(ik={"leg.left": {"target": [0, 0, 0], "pole": [0, 0, 1], "hinge": 1}}), 'ik["leg.left"].hinge'),
             (self.pose(ik={"leg.left": {"target": [0, 0, 0], "pole": [0, 0, 1], "weight": 1}}),
              'ik["leg.left"].weight'),
             (self.pose(curves=curve(joints=["leg.left.a", "leg.left.b"])), 'ik["leg.left"]'),
