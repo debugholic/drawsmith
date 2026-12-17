@@ -214,6 +214,25 @@ class BodyMeshTest(unittest.TestCase):
         with self.assertRaises(BodyMeshError):
             reweight([(dict(it, share=2), "r[0]")], wts, V, joints, bones)
 
+    def test_helper_bone_moves_reweighted_vertices(self):
+        # helpers: 골격에 없는 도움 뼈. 가중치는 reweight로 받고 aim으로 움직인다 (광배근 자리를 위팔과 따로).
+        helper = {"bone": "h", "parent": "a", "head": "a____tail", "tail": "b____tail"}
+        rw = {"bone": "h", "from": ["b"], "center": [{"bone": "b", "t": 1}], "radius": [1, 0.6, 1], "share": 1.0}
+        _, m0 = self.body(dict(self.spec, helpers=[helper], reweight=[rw]))
+        _, m1 = self.body(self.spec)
+        np.testing.assert_allclose(m0["vertices"], m1["vertices"], atol=1e-6)    # aim이 없으면 부모(a)를 따라 그대로
+        self.assertEqual(m0["bones"], ["a", "b", "h"])
+        info, m2 = self.body(dict(self.spec, helpers=[helper], reweight=[rw], aim=[{"bone": "h", "dir": [1, 0, 0]}]))
+        V = np.array(m2["vertices"])
+        top = V[RINGS * SEG + 1] - V[4 * SEG:5 * SEG].mean(0)
+        np.testing.assert_allclose(top / np.linalg.norm(top), [1, 0, 0], atol=1e-6)   # 위 뚜껑은 도움 뼈를 따라 옆으로
+        np.testing.assert_allclose(V[5 * SEG:6 * SEG].mean(0)[0], V[RINGS * SEG][0], atol=1e-6)  # 타원체 밖 고리는 b(곧음) 그대로
+        for bad in ({"parent": "zz"}, {"head": "nope"}, {"bone": "a"}):
+            p = write(self.tmp / "bad.json", dict(self.spec, helpers=[dict(helper, **bad)]))
+            code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+            self.assertEqual(code, 1, out)
+            self.assertIn("helpers[0]", out)
+
     def test_at_and_stretch_put_bone_on_joints(self):
         # at: 뼈 머리를 관절 자리로 옮김, stretch: 뼈 끝이 그 점에 닿게 뼈 방향으로만 늘림 (메시와 골격 비례가 달라도 관절이 맞음)
         J = self.joints()

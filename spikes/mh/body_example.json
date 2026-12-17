@@ -324,6 +324,96 @@
     ]
    },
    "at": "ankle.{side}"
+  },
+  {
+   "bone": "lat.L",
+   "dir": {
+    "add": [
+     {
+      "turn": [
+       "chest",
+       [
+        0.6678,
+        -0.7441,
+        -0.02
+       ]
+      ]
+     },
+     {
+      "mul": [
+       0.8,
+       {
+        "sub": [
+         {
+          "unit": {
+           "sub": [
+            "elbow.left",
+            "shoulder.left"
+           ]
+          }
+         },
+         {
+          "turn": [
+           "chest",
+           [
+            0,
+            -1,
+            0
+           ]
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "at": "shoulder.left"
+  },
+  {
+   "bone": "lat.R",
+   "dir": {
+    "add": [
+     {
+      "turn": [
+       "chest",
+       [
+        -0.6678,
+        -0.7441,
+        -0.02
+       ]
+      ]
+     },
+     {
+      "mul": [
+       0.8,
+       {
+        "sub": [
+         {
+          "unit": {
+           "sub": [
+            "elbow.right",
+            "shoulder.right"
+           ]
+          }
+         },
+         {
+          "turn": [
+           "chest",
+           [
+            0,
+            -1,
+            0
+           ]
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "at": "shoulder.right"
   }
  ],
  "bend": [
@@ -2162,6 +2252,39 @@
     0.55
    ],
    "share": 0.6
+  },
+  {
+   "bone": "lat.{S}",
+   "from": [
+    "spine01",
+    "spine02",
+    "spine03"
+   ],
+   "center": [
+    {
+     "bone": "upperarm01.{S}",
+     "t": 0
+    }
+   ],
+   "offset": [
+    -0.6,
+    -1.2,
+    -0.6
+   ],
+   "radius": [
+    1.2,
+    2.6,
+    0.9
+   ],
+   "share": 0.45
+  }
+ ],
+ "helpers": [
+  {
+   "bone": "lat.{S}",
+   "parent": "spine01",
+   "head": "upperarm01.{S}____head",
+   "tail": "upperarm01.{S}____tail"
   }
  ]
 }
