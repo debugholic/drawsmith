@@ -179,9 +179,11 @@ b64 = lambda a: base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 Vl = L(V[used]).astype(np.float32)
 keep = []
 for z in bm.keep_zones(bm._expand(spec.get("keep", []), spec["sides"], "keep"), bones, wts, n, OWN, order):
-    sel = [(remap[v], f) for v, f in zip(z["vertices"], z["frac"]) if v in remap]
+    mk = bm.ellipsoid(z["where"], z["w"] + ".where", V[z["vertices"]], joints, bones) if z["where"] else np.ones(len(z["vertices"]))
+    sel = [(remap[v], f, q) for v, f, q in zip(z["vertices"], z["frac"], mk) if v in remap]
     keep.append({"p": ai.get(eff[z["parent"]], 0) if eff[z["parent"]] else 0, "c": ai[z["bone"]],
-                 "I": b64(np.array([v for v, _ in sel], np.uint16)), "F": b64(np.array([f for _, f in sel], np.float32))})
+                 "I": b64(np.array([v for v, _, _ in sel], np.uint16)), "F": b64(np.array([f for _, f, _ in sel], np.float32)),
+                 "M": b64(np.array([q for _, _, q in sel], np.float32))})
 mesh = {"count": m, "keep": keep, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
         "V": b64(Vl), "I": b64(tri), "K": K, "BI": b64(idx), "BW": b64(wt), "HW": b64(hw), "PJ": b64(pj),
         "license": "MakeHuman 1.1 base mesh and targets, CC0"}
