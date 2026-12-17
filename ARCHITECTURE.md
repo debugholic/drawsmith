@@ -548,3 +548,4 @@ graph TD
 | 2026-12-17 | 개발 | t57·t58 반영. `body`·`outline` 구현, File Role Index에 `bodymesh.py`·`meshline.py`·`test_bodymesh.py`, 폴리곤 파일 항목 키 `closed`·`kind`·`bone`과 파일 키 `camera` |
 | 2026-12-17 | 개발 | D-24 몸 파일 aim에 `at`·`stretch` 추가: 메시 비례가 골격과 달라 무릎·발이 관절에서 벗어나고 O다리로 보이던 문제 (총사령관 지적). |
 | 2026-12-17 | 개발 | spikes/mh: MakeHuman CC0 몸 메시 자산(출처 SOURCES.md), 예시 몸 파일, 채색 시험(paint_spike.py), 몸 점검(measure_body.py)을 저장소 밖 시험 폴더에서 옮김. 명령은 아님 (총사령관 지시: 툴 고정). |
+| 2026-12-17 | 개발 | tools/poseeditor: 자세 편집기(골격 풀기·IK·고리 돌리기·몸 메시 스키닝·무게중심·관절 범위·뻗기 도움)를 저장소 밖 시험 폴더에서 옮김. build.py가 체형·화풍·몸 파일·자세 파일로 쪽을 만듦 (총사령관 지시: 툴 고정). |
