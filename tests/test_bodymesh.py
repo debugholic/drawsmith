@@ -295,6 +295,22 @@ class BodyMeshTest(unittest.TestCase):
                      write(self.tmp / "e.json", dict(self.spec, keep=[{"bone": "b"}])), "-o", self.tmp / "x.json", "--json")
         self.assertIn("aim", out)                                       # aim 없는 뼈는 keep 못 함
 
+    def test_keep_where_limits_to_ellipsoid(self):
+        # where: keep 고침을 타원체 안 정점에만 (가운데 전부, 밖은 0)
+        spec = dict(self.spec, aim=[{"bone": "b", "dir": [0.766, -0.643, 0.0]}])
+        _, lin = self.body(spec)
+        _, full = self.body(dict(spec, keep=[{"bone": "b"}]))
+        far = {"center": [{"bone": "b", "t": 0}], "offset": [50, 0, 0], "radius": [1, 1, 1]}
+        _, m = self.body(dict(spec, keep=[{"bone": "b", "where": far}]))
+        np.testing.assert_allclose(np.array(m["vertices"]), np.array(lin["vertices"]), atol=1e-12)
+        big = {"center": [{"bone": "b", "t": 0}], "radius": [1000, 1000, 1000]}
+        _, m = self.body(dict(spec, keep=[{"bone": "b", "where": big}]))
+        np.testing.assert_allclose(np.array(m["vertices"]), np.array(full["vertices"]), atol=1e-4)
+        p = write(self.tmp / "bad.json", dict(spec, keep=[{"bone": "b", "where": {"center": [{"bone": "b"}], "radius": [0, 1, 1]}}]))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("keep[0].where", out)
+
     def test_side_expansion_and_errors(self):
         spec = dict(self.spec, sides={"left": "a", "right": "b"},
                     aim=[{"bone": "{S}", "dir": {"sub": ["arm.left.c", "arm.left.b"]}}])

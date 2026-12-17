@@ -25,6 +25,8 @@ bend: 맞추지 않는 뼈(손가락 등)를 부모를 따른 뒤 제 머리 관
 keep: 그 뼈의 머리 관절을 크게 굽힐 때 섞임 자리(부모 쪽과 이 뼈 쪽 가중치가 섞인 정점)의 굵기를 지킨다.
 선형 스키닝은 두 뼈 자리를 직선으로 섞어 굽힘 자리를 오그라뜨린다. keep은 그 정점을 관절 둘레로 가중치만큼
 돌려 섞는다 (두 뼈 이중 쿼터니언 스키닝과 같은 생각). 늘림·옮김 차이는 가중치만큼 더한다.
+`"where": {"center", "offset", "radius"}`(reweight와 같은 타원체)를 주면 그 안 정점만 고친다 (가운데 전부, 밖으로 갈수록 0).
+예: 위팔 keep을 어깨 꼭대기에만 걸어 팔을 들 때 승모근 끝과 삼각근 윗선이 꺾이지 않고 이어지게 (등·겨드랑이는 그대로).
 
 helpers: 골격 파일에 없는 도움 뼈를 더한다. `{"bone": 이름, "parent": 부모 뼈, "head": 메시 관절, "tail": 메시 관절}`.
 가중치는 처음에 없고 reweight로 옮겨 받으며, aim으로 움직인다. 예: 광배근 자리 정점을 위팔과 따로 움직이는 뼈
@@ -203,7 +205,7 @@ def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list
                 np.add.at(cw, arr[:, 0].astype(int), arr[:, 1])
         f = cw / np.maximum(tot, 1e-12)
         idx = np.nonzero((f > 1e-6) & (f < 1 - 1e-6))[0]
-        out.append({"parent": p, "bone": c, "vertices": idx, "frac": f[idx]})
+        out.append({"parent": p, "bone": c, "vertices": idx, "frac": f[idx], "where": it.get("where"), "w": w})
     return out
 
 
@@ -220,6 +222,32 @@ def add_helpers(spec: dict, bones: dict, joints: dict) -> dict:
                 raise BodyMeshError(f"메시 관절이 없습니다: {it.get(k)!r}", f"{w}.{k}")
         bones[b] = {"head": it["head"], "tail": it["tail"], "parent": it["parent"]}
     return bones
+
+
+def ellipsoid(it: dict, w: str, V: np.ndarray, joints: dict, bones: dict) -> np.ndarray:
+    """{"center", "offset", "radius"} 타원체 → 정점마다 1(가운데)~0(밖) 부드러운 값."""
+    cs = it.get("center")
+    if not isinstance(cs, list) or not cs:
+        raise BodyMeshError("center는 [{bone, t, w}, ...]이어야 합니다.", w + ".center")
+    acc, tw = np.zeros(3), 0.0
+    for k, c in enumerate(cs):
+        if not isinstance(c, dict) or c.get("bone") not in bones:
+            raise BodyMeshError("center 항목에 있는 뼈가 없습니다.", f"{w}.center[{k}]")
+        b = bones[c["bone"]]; t = float(c.get("t", 0)); cw = float(c.get("w", 1))
+        acc += cw * ((1 - t) * joints[b["head"]] + t * joints[b["tail"]]); tw += cw
+    ctr = acc / tw
+    off = np.asarray(it.get("offset", [0, 0, 0]), dtype=np.float64)
+    if off.shape != (3,):
+        raise BodyMeshError("offset은 [x, y, z]여야 합니다.", w + ".offset")
+    if w.endswith(".right"):
+        off = off * [-1, 1, 1]
+    ctr = ctr + off
+    rad = np.asarray(it.get("radius"), dtype=np.float64)
+    if rad.shape != (3,) or np.any(rad <= 0):
+        raise BodyMeshError("radius는 양수 [rx, ry, rz]여야 합니다.", w + ".radius")
+    d = np.linalg.norm((V - ctr) / rad, axis=1)
+    x = np.clip(1 - d, 0, 1)
+    return x * x * (3 - 2 * x)
 
 
 def reweight(items, wts: dict, V: np.ndarray, joints: dict, bones: dict) -> dict:
@@ -246,31 +274,10 @@ def reweight(items, wts: dict, V: np.ndarray, joints: dict, bones: dict) -> dict
         src = it.get("from")
         if not isinstance(src, list) or not src or not all(isinstance(b, str) and b in bones for b in src):
             raise BodyMeshError("from은 뼈 이름 목록이어야 합니다.", w + ".from")
-        cs = it.get("center")
-        if not isinstance(cs, list) or not cs:
-            raise BodyMeshError("center는 [{bone, t, w}, ...]이어야 합니다.", w + ".center")
-        acc, tw = np.zeros(3), 0.0
-        for k, c in enumerate(cs):
-            if not isinstance(c, dict) or c.get("bone") not in bones:
-                raise BodyMeshError("center 항목에 있는 뼈가 없습니다.", f"{w}.center[{k}]")
-            b = bones[c["bone"]]; t = float(c.get("t", 0)); cw = float(c.get("w", 1))
-            acc += cw * ((1 - t) * joints[b["head"]] + t * joints[b["tail"]]); tw += cw
-        ctr = acc / tw
-        off = np.asarray(it.get("offset", [0, 0, 0]), dtype=np.float64)
-        if off.shape != (3,):
-            raise BodyMeshError("offset은 [x, y, z]여야 합니다.", w + ".offset")
-        if w.endswith(".right"):
-            off = off * [-1, 1, 1]
-        ctr = ctr + off
-        rad = np.asarray(it.get("radius"), dtype=np.float64)
-        if rad.shape != (3,) or np.any(rad <= 0):
-            raise BodyMeshError("radius는 양수 [rx, ry, rz]여야 합니다.", w + ".radius")
         sh = it.get("share")
         if not isinstance(sh, (int, float)) or isinstance(sh, bool) or not 0 <= sh <= 1:
             raise BodyMeshError("share는 0~1이어야 합니다.", w + ".share")
-        d = np.linalg.norm((V - ctr) / rad, axis=1)
-        x = np.clip(1 - d, 0, 1)
-        f = sh * x * x * (3 - 2 * x)
+        f = sh * ellipsoid(it, w, V, joints, bones)
         tc = col(to)
         for b in src:
             c = col(b); mv = c * f
@@ -369,6 +376,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
     if pl.get("joint") not in positions:
         raise BodyMeshError(f"골격 관절이 없습니다: {pl.get('joint')!r}", "place.joint")
     off = np.asarray(positions[pl["joint"]], dtype=np.float64) - joints[pl["at"]] / unit
+    Vraw, jraw = V, joints
     V = V / unit + off
     joints = {k: v / unit + off for k, v in joints.items()}
     head = {b: joints[bones[b]["head"]] for b in bones}
@@ -483,7 +491,12 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
     for z in zones:
         p, c, idx = z["parent"], z["bone"], z["vertices"]
         piv = W[c][:3, :3] @ head[c] + W[c][:3, 3]
-        P[idx] += keep_delta(V[idx], z["frac"], Ws[p], Ws[c], W[c][:3, :3] @ W[p][:3, :3].T, piv)
+        dl = keep_delta(V[idx], z["frac"], Ws[p], Ws[c], W[c][:3, :3] @ W[p][:3, :3].T, piv)
+        if z["where"] is not None:   # where: 이 타원체 안 정점만 (가운데 전부, 밖으로 갈수록 0)
+            if not isinstance(z["where"], dict):
+                raise BodyMeshError("where는 {center, offset, radius}여야 합니다.", z["w"] + ".where")
+            dl = dl * ellipsoid(z["where"], z["w"] + ".where", Vraw[idx], jraw, bones)[:, None]
+        P[idx] += dl
 
     scaled = []
     for it, w in _expand(spec.get("scale", []), sides, "scale"):
