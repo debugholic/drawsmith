@@ -5,6 +5,7 @@ usage: python paint_spike.py '<설정 JSON>' out.png
 설정: sk (drawsmith skeleton 출력, 필수), posed (drawsmith body 출력, 있으면 이 정점을 씀), palette, shadow,
 muscle·weight·extra (쉬는 몸 변형 목표, 옷 경계 계산용), hat, shoes, face, normal_smooth, shadow_merge 등.
 nude: 옷·머리카락 없이 몸만 (회색 입체 단계). focus: "L"/"R" 그 손만 화면에 맞춤 (손 확대 확인).
+island: 화면 px 반지름. 그림자 속 작은 밝은 섬(귀 등)과 밝은 곳 속 작은 그림자 섬을 둘레에 합침.
 예시는 paint_example.json."""
 import json, sys, time
 import numpy as np
@@ -331,6 +332,18 @@ k_ = CFG.get("shadow_merge", 0)
 if k_: shm = shm.filter(ImageFilter.MaxFilter(k_)).filter(ImageFilter.MinFilter(k_)).filter(ImageFilter.MinFilter(k_)).filter(ImageFilter.MaxFilter(k_))
 shm = shm.filter(ImageFilter.GaussianBlur(CFG.get("shadow_blur", 3)))
 sh = (np.asarray(shm) > 127) & body
+def _small(m, r, keep):
+    """m 안에서 지름 2r보다 작은 섬(또는 띠)을 찾는다: r만큼 깎은 뒤 m 안에서만 다시 키워 돌아오지 않은 자리."""
+    im = Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(2 * r + 1))
+    g = np.asarray(im) > 0
+    for _ in range(3 * r):
+        g = (np.asarray(Image.fromarray((g * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 0) & m
+    return m & ~g & keep
+if CFG.get("island"):   # 그림자 속 작은 밝은 섬(귀 등)·밝은 곳 속 작은 그림자 섬을 둘레 쪽에 합침
+    r_ = int(CFG["island"]) * SS
+    lt = body & ~sh
+    sh = sh | _small(lt, r_, body)
+    sh = sh & ~_small(sh, r_, body)
 paper = np.array(CFG.get("paper", [250, 247, 240])) / 255.0
 img = np.ones(Z.shape + (3,)) * paper
 pal = np.array([PAL[c_] for c_ in PAL]) / 255.0
