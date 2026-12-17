@@ -1257,5 +1257,63 @@
   {
    "bone": "finger5-3.{S}"
   }
+ ],
+ "reweight": [
+  {
+   "bone": "clavicle.{S}",
+   "from": [
+    "spine01",
+    "spine02"
+   ],
+   "center": [
+    {
+     "bone": "shoulder01.{S}",
+     "t": 0
+    },
+    {
+     "bone": "spine02",
+     "t": 1
+    }
+   ],
+   "offset": [
+    0.5,
+    -0.35,
+    -0.5
+   ],
+   "radius": [
+    0.9,
+    1.1,
+    0.6
+   ],
+   "share": 0.85
+  },
+  {
+   "bone": "clavicle.{S}",
+   "from": [
+    "spine01",
+    "neck01"
+   ],
+   "center": [
+    {
+     "bone": "neck01",
+     "t": 0
+    },
+    {
+     "bone": "shoulder01.{S}",
+     "t": 0
+    }
+   ],
+   "offset": [
+    0,
+    -0.05,
+    -0.3
+   ],
+   "radius": [
+    0.55,
+    0.45,
+    0.55
+   ],
+   "share": 0.6
+  }
  ]
 }

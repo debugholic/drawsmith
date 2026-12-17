@@ -196,6 +196,24 @@ class BodyMeshTest(unittest.TestCase):
         code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "m.json", "--json")
         self.assertNotEqual(code, 0); self.assertIn("bend", out)
 
+    def test_reweight_moves_weight_inside_ellipsoid(self):
+        # reweight: 타원체 안 정점의 주는 뼈 가중치 일부를 받는 뼈로 (견갑 자리 등 살이 쇄골을 따라오게). 합은 그대로.
+        from drawsmith.figure.bodymesh import reweight, BodyMeshError
+        V = np.array([[0, 0, 0], [0.5, 0, 0], [2, 0, 0]], dtype=float)
+        bones = {"a": {"head": "j0", "tail": "j1"}, "b": {"head": "j1", "tail": "j2"}}
+        joints = {"j0": np.zeros(3), "j1": np.array([0, 1.0, 0]), "j2": np.array([0, 2.0, 0])}
+        wts = {"a": [[0, 1.0], [1, 1.0], [2, 1.0]]}
+        it = {"bone": "b", "from": ["a"], "center": [{"bone": "a", "t": 0}], "radius": [1, 1, 1], "share": 0.5}
+        out = reweight([(it, "r[0]")], wts, V, joints, bones)
+        a = dict((int(i), w) for i, w in out["a"]); b = dict((int(i), w) for i, w in out["b"])
+        self.assertAlmostEqual(b[0], 0.5); self.assertAlmostEqual(a[0], 0.5)            # 가운데: share 만큼
+        self.assertAlmostEqual(b[1], 0.25); self.assertAlmostEqual(a[1] + b[1], 1.0)    # 반 거리: 부드럽게 줄어듦
+        self.assertNotIn(2, b); self.assertAlmostEqual(a[2], 1.0)                       # 밖: 그대로
+        out = reweight([(dict(it, offset=[1, 0, 0]), "r[0].right")], wts, V, joints, bones)
+        self.assertEqual(len(out["b"]), 0)                                         # 오른쪽 항목은 x를 뒤집음 → 중심 -1, 닿는 정점 없음
+        with self.assertRaises(BodyMeshError):
+            reweight([(dict(it, share=2), "r[0]")], wts, V, joints, bones)
+
     def test_at_and_stretch_put_bone_on_joints(self):
         # at: 뼈 머리를 관절 자리로 옮김, stretch: 뼈 끝이 그 점에 닿게 뼈 방향으로만 늘림 (메시와 골격 비례가 달라도 관절이 맞음)
         J = self.joints()
