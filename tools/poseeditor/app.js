@@ -160,6 +160,7 @@ function paint(bad) {
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
     MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
+    MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
     geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));
@@ -173,7 +174,7 @@ let C = null, need = true;
 function update() {
   C = checks();
   $('checks').innerHTML = C.out.map(([t, k]) => `<li class="${k}">${t}</li>`).join(''); showCom();
-  if (MESH) { skin(geo.attributes.position.array); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
+  if (MESH) { muscleLayer(skin(geo.attributes.position.array)); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;
@@ -829,6 +830,9 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
 tog('t_mesh', on => { if (body) body.visible = on; });
 tog('t_bone', on => { bones.visible = on; });
+for (const [id, set] of [['mus_m', v => { MUSC = v; }], ['mus_f', v => { FAT = v; }]]) {
+  const el = $(id), o = $(id + '_o'); el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); update(); });
+}
 tog('t_hand', on => { showH = on; });
 function mirror(from, to) {
   push(); const c = S.P[0], nx = unit(mv(S.W[0], [1, 0, 0]));
