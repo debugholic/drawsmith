@@ -325,6 +325,37 @@ class BodyMeshTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("keep[0].axis", out)
 
+    def test_correct_adds_shape_by_bone_direction(self):
+        # correct: 뼈가 열쇠 방향을 가리키면 그 모양을 (부모 뼈를 따라) 더하고, 쉬는 방향이면 더하지 않는다
+        spec = dict(self.spec, aim=[{"bone": "b", "dir": [0.766, -0.643, 0.0]}])
+        _, base = self.body(spec)
+        (self.tmp / "c1.target").write_text("146 1.0 0 0\n")
+        (self.tmp / "c2.target").write_text("146 2.0 0 0\n")
+        key = lambda f, d=(0.766, -0.643, 0.0): {"bone": "b", "parent": "a", "sigma": 10, "keys": [{"dir": list(d), "file": f}]}
+        _, m1 = self.body(dict(spec, correct=[key("c1.target")]))
+        _, m2 = self.body(dict(spec, correct=[key("c2.target")]))
+        d1 = np.array(m1["vertices"]) - np.array(base["vertices"])
+        d2 = np.array(m2["vertices"]) - np.array(base["vertices"])
+        moved = np.where(np.linalg.norm(d1, axis=1) > 1e-9)[0]
+        self.assertEqual(len(moved), 1)
+        self.assertGreater(abs(d1[moved[0], 0]), 1e-3)
+        np.testing.assert_allclose(d2, 2 * d1, atol=1e-6)
+        _, far = self.body(dict(spec, correct=[key("c1.target", (0.0, 0.0, 1.0))]))   # 먼 방향 열쇠: 거의 안 더함
+        self.assertLess(np.abs(np.array(far["vertices"]) - np.array(base["vertices"])).max(), 1e-3 * abs(d1[moved[0], 0]))
+        p = write(self.tmp / "bad.json", dict(spec, correct=[dict(key("c1.target"), sigma=0)]))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("correct[0].sigma", out)
+
+    def test_correct_weights(self):
+        from drawsmith.figure.bodymesh import correct_weights
+        up, side, fwd = np.array([0, 1.0, 0]), np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
+        w = correct_weights(side, -up, [side, fwd], 20)
+        self.assertAlmostEqual(w[0] / w.sum(), 1.0, places=2)
+        self.assertLess(w.sum(), 1.0 + 1e-12)
+        w = correct_weights(-up, -up, [side], 20)   # 쉬는 방향이면 0에 가까움
+        self.assertLess(w[0], 0.01)
+
     def test_keep_where_offset_mirrors_on_right(self):
         # keep where는 "keep[i].right.where" 이름으로 와도 오른쪽에서 offset x를 뒤집는다
         from drawsmith.figure.bodymesh import ellipsoid
