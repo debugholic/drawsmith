@@ -311,6 +311,17 @@ class BodyMeshTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("keep[0].where", out)
 
+    def test_keep_where_offset_mirrors_on_right(self):
+        # keep where는 "keep[i].right.where" 이름으로 와도 오른쪽에서 offset x를 뒤집는다
+        from drawsmith.figure.bodymesh import ellipsoid
+        V = np.array([[1.0, 0, 0], [-1.0, 0, 0]])
+        it = {"center": [{"bone": "b", "t": 0}], "offset": [1, 0, 0], "radius": [0.5, 0.5, 0.5]}
+        bones, joints = {"b": {"head": "h", "tail": "t"}}, {"h": np.zeros(3), "t": np.array([0, 1.0, 0])}
+        left = ellipsoid(it, "keep[0].left.where", V, joints, bones)
+        right = ellipsoid(it, "keep[0].right.where", V, joints, bones)
+        self.assertEqual((left[0], left[1]), (1.0, 0.0))
+        self.assertEqual((right[0], right[1]), (0.0, 1.0))
+
     def test_side_expansion_and_errors(self):
         spec = dict(self.spec, sides={"left": "a", "right": "b"},
                     aim=[{"bone": "{S}", "dir": {"sub": ["arm.left.c", "arm.left.b"]}}])
