@@ -34,6 +34,11 @@ comBall.renderOrder = 5; scene.add(comBall);
 const plumbGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
 const plumb = new THREE.Line(plumbGeo, new THREE.LineDashedMaterial({color: 0x2f8a57, dashSize: .18, gapSize: .12, depthTest: false}));
 plumb.renderOrder = 5; scene.add(plumb);
+// 손·발 공 끈: 끄는 중(또는 잠겨서 못 닿을 때) 공과 실제 손·발 사이 점선
+const tetherGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+const tether = new THREE.Line(tetherGeo, new THREE.LineDashedMaterial({color: 0xc8371e, dashSize: .06, gapSize: .05, depthTest: false}));
+tether.renderOrder = 6; tether.visible = false; scene.add(tether);
+let tetherNm = null;   // 지금 끄는 손·발 공 (ik 이름)
 // 뼈대
 const boneGeo = new THREE.BufferGeometry(); boneGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((N.length - 1) * 6), 3));
 const bones = new THREE.LineSegments(boneGeo, new THREE.LineBasicMaterial({color: 0x3d63b8, depthTest: false}));
@@ -163,6 +168,9 @@ function update() {
   const col = C.ok ? 0x2f8a57 : 0xc8371e; hullMat.color.set(col); comBall.material.color.set(col); plumb.material.color.set(col);
   comBall.position.set(...C.c); plumbGeo.setFromPoints([new THREE.Vector3(...C.c), new THREE.Vector3(C.c[0], g, C.c[2])]); plumb.computeLineDistances();
   for (const h of handles) h.m.position.set(...handlePos(h));
+  let tn = null; for (const nm of Object.keys(CH)) { if (!pose.ik[nm]) continue; const gap = norm(sub(pose.ik[nm].target, S.P[CH[nm][2]]));
+    if (gap > 0.01 && (nm === tetherNm || locks.has(N[CH[nm][2]]))) { tn = nm; if (nm === tetherNm) break; } }
+  tether.visible = !!tn; if (tn) { tetherGeo.setFromPoints([new THREE.Vector3(...pose.ik[tn].target), new THREE.Vector3(...S.P[CH[tn][2]])]); tether.computeLineDistances(); }
   need = true;
 }
 function handlePos(h) { if (h.kind === 'target') return pose.ik[h.nm].target; if (h.kind === 'pole') return S.P[CH[h.nm][1]]; if (h.kind === 'acro') return acroPos(h.nm); if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'); return tipPos(sd, f) || S.P[0]; } if (h.kind === 'spine' || h.kind === 'nape') return S.P[IDX[h.nm]]; return S.P[0]; }
@@ -505,6 +513,7 @@ function dragNape(dw) {
   if (norm(sub(d1, d0)) < 1e-9) return;
   const R = rotBetween(d0, d1, [1, 0, 0]); applyRot('neck', R); applyRot('head', tr(R));
 }
+const endName = nm => (nm.endsWith('left') ? '왼' : '오른') + (nm.startsWith('arm') ? '손' : '발');
 function snapTarget(nm) {   // 닿지 않으면 손잡이를 손·발 자리로 되돌림
   S = solve(pose); if (excess(nm) > 0) pose.ik[nm].target = S.P[CH[nm][2]].slice();
 }
@@ -543,7 +552,7 @@ cvs.addEventListener('pointermove', e => {
   if (!drag) return; const q = ndc(e); ray.setFromCamera(q.v, cam); const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(drag.plane, hit)) return;
   const dw0 = [hit.x - drag.last.x, hit.y - drag.last.y, hit.z - drag.last.z]; drag.last = hit; const h = drag.h;
-  limited(t => { const dw = mul(dw0, t);
+  const tDone = limited(t => { const dw = mul(dw0, t);
   if (h.kind === 'target') { pose.ik[h.nm].target = add(pose.ik[h.nm].target, dw); if (h.nm.startsWith('arm')) clavFollow(h.nm.split('.')[1]); if (assistOn) assist(h.nm); }
   else if (h.kind === 'pole') { pose.ik[h.nm].pole = sub(add(S.P[CH[h.nm][1]], dw), S.P[CH[h.nm][0]]); if (h.nm.startsWith('arm')) clavFollow(h.nm.split('.')[1]); }
   else if (h.kind === 'acro') dragAcro(h.nm, dw);
@@ -551,11 +560,12 @@ cvs.addEventListener('pointermove', e => {
   else if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'); dragTip(sd, f, dw); }
   else { pose.curves[0].points = pose.curves[0].points.map(p => add(p, dw)); for (const nm of Object.keys(CH)) if (!locks.has(N[CH[nm][2]])) pose.ik[nm].target = add(pose.ik[nm].target, dw); }
   }, h.kind === 'target' && h.nm.startsWith('arm') ? new RegExp('^shoulder\\.' + h.nm.split('.')[1] + ' twist$') : null);
+  if (h.kind === 'target') { tetherNm = h.nm; if (tDone < 0.999 && lastBlock) setMsg(`${endName(h.nm)}이 더 못 갑니다: ${blockLabel(lastBlock)}에서 막힘`); }
   S = solve(pose); update(); if (sel) syncProxy();
 });
 const up = e => {
   pts.delete(e.pointerId);
-  if (drag) { if (drag.h.kind === 'target') snapTarget(drag.h.nm); if (drag.h.kind === 'tip' && drag.h.nm.endsWith('.thumb')) snapThumb(drag.h.nm.split('.')[0]); if ((drag.h.kind === 'pelvis' || drag.h.kind === 'nape') && down0 && Math.hypot(ndc(e).x - down0.x, ndc(e).y - down0.y) < 5) select(drag.h.kind === 'pelvis' ? 'pelvis' : 'neck'); drag = null; orbit.enabled = true; S = solve(pose); update(); refreshSliders(); return; }
+  if (drag) { tetherNm = null; for (const nm of Object.keys(CH)) if (pose.ik[nm] && !locks.has(N[CH[nm][2]])) snapTarget(nm); if (drag.h.kind === 'tip' && drag.h.nm.endsWith('.thumb')) snapThumb(drag.h.nm.split('.')[0]); if ((drag.h.kind === 'pelvis' || drag.h.kind === 'nape') && down0 && Math.hypot(ndc(e).x - down0.x, ndc(e).y - down0.y) < 5) select(drag.h.kind === 'pelvis' ? 'pelvis' : 'neck'); drag = null; orbit.enabled = true; S = solve(pose); update(); refreshSliders(); return; }   // 놓으면 못 닿은 공은 실제 손·발 자리로 (잠긴 손·발은 그대로)
   if (down && !gizmo.dragging) { const q = ndc(e);
     if (Math.hypot(q.x - down.x, q.y - down.y) < 7 && performance.now() - down.t < 600 && body && body.visible) {
       ray.setFromCamera(q.v, cam); const hit = ray.intersectObject(body)[0];
@@ -575,9 +585,11 @@ const worse = (o0, o1, skip) => Object.keys(o1).some(k => !(skip && skip.test(k)
 const snap = () => ({p: clone(pose), u: JSON.stringify(used), a: JSON.stringify(autoC)});   // 조작 전 상태 (견갑 자동 몫 autoC 포함: 빼면 되돌린 뒤 견갑이 어긋남)
 const restore = k => { pose = clone(k.p); used = JSON.parse(k.u); autoC = JSON.parse(k.a); S = solve(pose); };
 // skip: 이 조작이 다루지 않는 축은 막지 않음 (손 공 끌기는 위팔 비틀림을 팔꿈치 공이 정하므로, 머리 위를 지나며 비틀림이 뒤집혀도 멈추지 않음. 비틀림은 검사 목록에 남음)
+let lastBlock = null;   // 마지막으로 조작을 막은 관절 축 ('shoulder.left flex' 등)
 function limited(step, skip) {   // step(t): 지금 자세에서 조작의 t 몫을 적용. 더 넘지 않는 가장 큰 t (8번 반으로 나눠 찾음)
   const o0 = overs(), k0 = snap();
-  step(1); S = solve(pose); if (!worse(o0, overs(), skip)) return 1;
+  step(1); S = solve(pose); const o1 = overs(); if (!worse(o0, o1, skip)) return 1;
+  lastBlock = Object.keys(o1).filter(k => !(skip && skip.test(k))).sort((a, b) => (o1[b] - (o0[b] || 0)) - (o1[a] - (o0[a] || 0)))[0];
   let lo = 0, hi = 1;
   for (let k = 0; k < 8; k++) { const t = (lo + hi) / 2; restore(k0); step(t); S = solve(pose); if (!worse(o0, overs(), skip)) lo = t; else hi = t; }
   restore(k0); if (lo > 0) { step(lo); S = solve(pose); }
@@ -598,6 +610,9 @@ function limOf(n, ax) {   // 이 관절·축의 범위 [lo, hi] (몸 기준), �
   if (ax === 'flex') return L.flex; if (ax === 'abduct') return L.abL || (L.hinge ? [-L.hinge, L.hinge] : null); if (ax === 'twist') return L.twL || null; return null;
 }
 const sgn = n => n.endsWith('.right') ? -1 : 1;
+function blockLabel(key) {   // 막은 축을 사람 말로: 어깨는 들림 범위, 나머지는 관절·축 범위
+  const [n, a] = key.split(' '); if (n.startsWith('shoulder.')) { const r = shoulderROM(n); return a === 'twist' ? `${jname(n)} 비틀림 범위(${limOf(n, 'twist').join('~')}°)` : `${jname(n)} 들림 범위(${Math.min(r.L, 180).toFixed(0)}°)`; }
+  const L = limOf(n, a); return `${jname(n)} ${AXK[a]} 범위` + (L ? `(${L[0]}~${L[1]}°)` : ''); }
 function refreshSliders() {
   const n = sel, box = $('sliders'); if (!n) { box.innerHTML = ''; return; }
   const sp = SPJ.includes(n), ax = sp ? ['flex', 'abduct', 'twist'] : FREE[n.split('.')[0]] || ['twist'], m = measured(n), g = sp ? m : rot(n);
@@ -666,6 +681,7 @@ function showCom() {
   const fb = k.fwd >= 0 ? `앞 ${k.fwd.toFixed(2)}H` : `뒤 ${(-k.fwd).toFixed(2)}H`, lr = k.left >= 0 ? `왼쪽 ${k.left.toFixed(2)}H` : `오른쪽 ${(-k.left).toFixed(2)}H`;
   $('cominfo').textContent = `무게중심: 받침 가운데에서 ${fb} · ${lr}` + (k.edge === null ? ' (받침이 선·점이라 아슬아슬)' : k.edge >= 0 ? `, 가장자리까지 ${k.edge.toFixed(2)}H 안쪽` : `, 가장자리 밖 ${(-k.edge).toFixed(2)}H`);
 }
+const snapFree = () => { for (const nm of Object.keys(CH)) if (pose.ik[nm] && !locks.has(N[CH[nm][2]])) snapTarget(nm); S = solve(pose); }; // 잠기지 않은 손발 공을 실제 손발 위치로
 function balance() {
   push(); const snap = clone(pose); let moved = 0;
   for (let it = 0; it < 40; it++) {
@@ -681,7 +697,7 @@ function balance() {
     if (!S.reach['leg.left'] || !S.reach['leg.right']) { pose = keep; S = solve(pose); break; }
     moved += norm(st);
   }
-  S = solve(pose); update(); syncProxy(); refreshSliders();
+  S = solve(pose); snapFree(); update(); syncProxy(); refreshSliders();
   const k = comInfo(); setMsg(moved < 1e-3 ? '옮길 필요가 없거나, 다리가 닿는 범위에서 더 옮길 수 없습니다' : `골반·몸통을 ${moved.toFixed(2)}H 옮겼습니다` + (k && k.edge !== null && k.edge < 0 ? ' (다리 길이 때문에 받침 안까지는 못 옮김)' : ''));
 }
 function clampAxes() {   // 범위 밖 축을 범위 끝으로 (가까운 자세 찾기의 출발점)
@@ -749,7 +765,7 @@ function fitRanges() {
         } }
       if (!better || performance.now() - t0 > 6000) break; }
     if (performance.now() - t0 > 6000) break; }
-  S = solve(pose); update(); syncProxy(); refreshSliders();
+  S = solve(pose); snapFree(); update(); syncProxy(); refreshSliders();
   const H = S.P[IDX['head_top']][1] - Math.min(...S.P.map(p => p[1])) || 7.5;
   let mx = 0, at = ''; for (let i = 0; i < N.length; i++) { const d = norm(sub(S.P[i], P0[i])); if (d > mx) { mx = d; at = N[i]; } }
   const rest = Object.entries(overs()).filter(([, v]) => v > 1).map(([k, v]) => `${jname(k.split(' ')[0])} ${AXK[k.split(' ')[1]]} ${v.toFixed(0)}°`);

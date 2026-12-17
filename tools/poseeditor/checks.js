@@ -94,7 +94,8 @@ const KO = {head: '머리', waist: '허리', chest: '가슴', neck: '목', clavi
 function checks() {
   const out = [], bad = new Set(), c = com(), sp = support(), ok = inside(sp.hull, [c[0], c[2]]);
   out.push([ok ? '무게중심이 받침(발) 위에 있습니다' : '무게중심이 받침 밖입니다. 이대로면 넘어집니다', ok ? 'good' : 'bad']);
-  for (const [nm, r] of Object.entries(S.reach)) if (!r) out.push([(nm.startsWith('arm') ? '팔' : '다리') + '(' + KO[nm.split('.')[1]] + ')이 목표에 닿지 않습니다', 'bad']);
+  for (const [nm, r] of Object.entries(S.reach)) if (!r) { const ch = CH[nm], gap = norm(sub(pose.ik[nm].target, S.P[ch[0]])) - norm(OFF[ch[1]]) - norm(OFF[ch[2]]), arm = nm.startsWith('arm');   // 공이 팔·다리 길이 밖
+    out.push([`${KO[nm.split('.')[1]]}${arm ? '손' : '발'}이 공까지 못 갑니다: ${arm ? '팔' : '다리'} 길이 초과 (${Math.max(0, gap).toFixed(2)}H 모자람${locks.has(N[ch[2]]) ? ', 잠금' : ''})`, 'bad']); }
   for (const [b, L] of Object.entries(LIM)) for (const n of namesOf(b)) {
     const s = n.split('.')[1], i = IDX[n]; if (i === undefined) continue;
     if (b === 'shoulder') { const r = shoulderROM(n), msgs = [];   // 공 관절: 방향(들림·쪽)과 비틀림
