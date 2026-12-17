@@ -82,7 +82,7 @@ function boneT() {
     if (norm(cur) > 1e-12) X = about(rotBetweenPy(cur, d), ph, X);
     if (b.roll) {
       const ax = unit(d), f = reject(mv(X.R, [0,0,1]), ax), g = reject(ex(b.roll), ax);
-      if (norm(f) > 1e-9 && norm(g) > 1e-9) X = about(axisAngle(ax, Math.atan2(dot(cross(f, g), ax), dot(f, g)) * R2D), ph, X);
+      if (norm(f) > 1e-9 && norm(g) > 1e-9) X = about(axisAngle(ax, Math.atan2(dot(cross(f, g), ax), dot(f, g)) * R2D * (b.twist ?? 1)), ph, X);
     }
     if (b.at) X = {R: X.R, t: add(X.t, sub(ex(b.at), add(mv(X.R, h), X.t)))};
     let XS = X;

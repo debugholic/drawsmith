@@ -96,7 +96,7 @@ L = lambda p: (p - at) / unit
 aims = {}
 for it, w in bm._expand(spec["aim"], spec["sides"], "aim"):
     aims[it["bone"]] = {"dir": it["dir"], "roll": it.get("roll"), "at": it.get("at"), "stretch": it.get("stretch"), "tailj": it.get("tail"),
-                        "volume": it.get("volume", 0), "girth": it.get("girth", 1)}
+                        "volume": it.get("volume", 0), "girth": it.get("girth", 1), "twist": it.get("twist", 1)}
 bends = {}
 for it, w in bm._expand(spec.get("bend", []), spec["sides"], "bend"):
     ax = it["axis"]

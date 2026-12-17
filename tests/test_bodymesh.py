@@ -347,6 +347,23 @@ class BodyMeshTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("correct[0].sigma", out)
 
+    def test_aim_twist_fraction(self):
+        # twist: roll까지 도는 각도의 그 몫만 돈다 (0이면 방향만, 1이면 roll 전부)
+        base = {"bone": "b", "dir": [0.766, -0.643, 0.0]}
+        _, none = self.body(dict(self.spec, aim=[base]))
+        _, full = self.body(dict(self.spec, aim=[dict(base, roll=[0, 0, -1])]))
+        _, zero = self.body(dict(self.spec, aim=[dict(base, roll=[0, 0, -1], twist=0)]))
+        _, half = self.body(dict(self.spec, aim=[dict(base, roll=[0, 0, -1], twist=0.5)]))
+        V = lambda m: np.array(m["vertices"])
+        np.testing.assert_allclose(V(zero), V(none), atol=1e-9)
+        self.assertGreater(np.abs(V(full) - V(none)).max(), 1e-3)
+        self.assertGreater(np.abs(V(half) - V(none)).max(), 1e-3)
+        self.assertGreater(np.abs(V(half) - V(full)).max(), 1e-3)
+        p = write(self.tmp / "bad.json", dict(self.spec, aim=[dict(base, twist=0.5)]))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("aim[0].twist", out)
+
     def test_correct_weights(self):
         from drawsmith.figure.bodymesh import correct_weights
         up, side, fwd = np.array([0, 1.0, 0]), np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
