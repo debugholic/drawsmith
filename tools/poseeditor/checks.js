@@ -27,18 +27,20 @@ const R = D.ranges, LIM = {
   'wrist': {flex: [-R.wrist.extension, R.wrist.flexion], ...(R.wrist.ulnar_deviation != null ? {abL: [-R.wrist.ulnar_deviation, R.wrist.radial_deviation]} : {}), twL: [-5, 5]},   // 손목 자체 비틀림은 거의 없음
   'hip': {flex: [-R.hip.extension, R.hip.flexion], abL: [-R.hip.adduction, R.hip.abduction], twL: [-R.hip.external_rotation, R.hip.internal_rotation]},
   'shoulder': {flex: [-R.shoulder.extension, R.shoulder.flexion], abL: [-R.shoulder.adduction, R.shoulder.abduction], twL: [-R.shoulder.external_rotation, R.shoulder.internal_rotation]},
+  // 쇄골·견갑 (흉쇄관절): 굽힘 = 올림(+)·내림, 벌림(몸 기준) = 모음(+)·내밈(−). 체형 파일에 없으면 흔한 값.
+  'clavicle': (G => ({flex: [-G.depression, G.elevation], abL: [-G.protraction, G.retraction]}))(R.shoulder_girdle || {elevation: 45, depression: 10, protraction: 20, retraction: 25}),
 };
-const KO = {elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
+const KO = {clavicle: '견갑', elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
 function checks() {
   const out = [], bad = new Set(), c = com(), sp = support(), ok = inside(sp.hull, [c[0], c[2]]);
   out.push([ok ? '무게중심이 받침(발) 위에 있습니다' : '무게중심이 받침 밖입니다. 이대로면 넘어집니다', ok ? 'good' : 'bad']);
   for (const [nm, r] of Object.entries(S.reach)) if (!r) out.push([(nm.startsWith('arm') ? '팔' : '다리') + '(' + KO[nm.split('.')[1]] + ')이 목표에 닿지 않습니다', 'bad']);
   for (const [b, L] of Object.entries(LIM)) for (const s of SIDES) {
     const i = IDX[b + '.' + s], a = localAngles(mm(tr(S.W[PAR[i]]), S.W[i]), FR[i]), sg = s === 'left' ? 1 : -1, tol = 4, msgs = [];
-    if (a.flex < L.flex[0] - tol) msgs.push(b === 'elbow' || b === 'knee' ? '반대로 꺾임(과신전)' : '뒤로 너무 젖힘');
-    if (a.flex > L.flex[1] + tol) msgs.push('너무 많이 굽힘');
+    if (a.flex < L.flex[0] - tol) msgs.push(b === 'clavicle' ? '너무 내림' : b === 'elbow' || b === 'knee' ? '반대로 꺾임(과신전)' : '뒤로 너무 젖힘');
+    if (a.flex > L.flex[1] + tol) msgs.push(b === 'clavicle' ? '너무 올림' : '너무 많이 굽힘');
     if (L.hinge && Math.abs(a.abduct) > L.hinge) msgs.push('옆으로 꺾임 (경첩 관절)');
-    if (L.abL) { const v = a.abduct * sg; if (v < L.abL[0] - tol || v > L.abL[1] + tol) msgs.push('벌림·모음 범위 밖'); }
+    if (L.abL) { const v = a.abduct * sg; if (v < L.abL[0] - tol || v > L.abL[1] + tol) msgs.push(b === 'clavicle' ? (v < 0 ? '너무 내밈' : '너무 모음') : '벌림·모음 범위 밖'); }
     if (L.twL) { const v = a.twist * sg; if (v < L.twL[0] - tol || v > L.twL[1] + tol) msgs.push('돌림 범위 밖'); }
     if (msgs.length) { out.push([KO[s] + KO[b] + ': ' + msgs.join(', ') + ` (굽힘 ${a.flex.toFixed(0)}°)`, 'bad']); bad.add(i); }
   }
