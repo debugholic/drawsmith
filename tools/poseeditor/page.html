@@ -30,6 +30,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12p
 #load{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);color:var(--mute);font-size:14px}
 aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:14px}
 aside h2{font-size:15px;margin:0 0 4px}
+#parts{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px 6px;align-items:center;font-size:13px}
+#parts .pt{min-height:32px;padding:2px 6px;font-size:13px}
+#parts .pt.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+#parts .ph{color:#777;font-size:12px}
+#parts .mid{grid-column:2 / 4;display:flex;flex-wrap:wrap;gap:4px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .sl{display:grid;grid-template-columns:54px minmax(0,1fr) 64px;gap:8px;align-items:center;font-size:14px}
 .sl input[type=range]{min-height:0;padding:0;border:0;background:none;accent-color:var(--acc)}
@@ -68,10 +73,11 @@ textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,monospace;backgro
 <div id="load">몸 불러오는 중…</div>
 </section>
 <aside>
+<div><h2>부위 고르기</h2><div id="parts"></div></div>
 <div>
 <h2>고른 부위</h2>
 <div id="selname">없음</div>
-<p class="hint" id="selhint">몸을 눌러 부위를 고르세요.</p>
+<p class="hint" id="selhint">위 목록에서 고르거나 몸·공을 누르세요.</p>
 <div id="sliders"></div>
 <div class="row" style="margin-top:8px"><button id="lock">잠그기</button><button id="desel">고르기 풀기</button></div>
 </div>

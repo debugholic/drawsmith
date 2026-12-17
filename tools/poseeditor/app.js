@@ -199,7 +199,7 @@ const KOJ = {pelvis: '골반', waist: '허리', chest: '가슴', neck: '목', he
 const jname = n => { const [b, s] = n.split('.'); return (s ? KO[s] : '') + KOJ[b]; };
 const FREE = {clavicle: ['flex', 'abduct', 'twist'], wrist: ['flex', 'abduct'], ankle: ['flex', 'abduct', 'twist']};   // 손목 비틀림은 아래팔(팔꿈치 비틀림)이 맡음
 const AXK = {flex: '굽힘', abduct: '벌림', twist: '비틀림'};
-const SPJ = ['pelvis', 'waist', 'chest', 'neck'];
+const SPJ = ['pelvis', 'waist', 'chest', 'neck', 'head'];
 const axLabel = (n, a) => n && n.startsWith('clavicle.') ? {flex: '올림', abduct: '앞뒤', twist: '비틀림'}[a] : SPJ.includes(n) ? {flex: '숙임', abduct: '옆 기울기', twist: '비틀림'}[a] : AXK[a];
 const ikOf = n => { for (const [nm, ch] of Object.entries(CH)) { const k = ch.indexOf(IDX[n]); if (k >= 0) return [nm, k]; } return null; };
 const childOf = n => { const k = CURVE.indexOf(n); if (k >= 0) return IDX[CURVE[k + 1]]; const ik = ikOf(n); if (ik && ik[1] < 2) return CH[ik[0]][ik[1] + 1]; return N.findIndex((x, i) => PAR[i] === IDX[n]); };
@@ -214,7 +214,7 @@ function select(n) {
   sel = n; $('selname').textContent = n ? jname(n) : '없음';
   $('selhint').textContent = !n ? '몸을 눌러 부위를 고르세요.' : locks.has(n) ? (/^(ankle|wrist)/.test(n) ? '잠김: 몸을 움직여도 이 손·발은 제자리에 있습니다. 고리로는 돌릴 수 있습니다.' : '잠김: 고리가 꺼져 있습니다.') : '고리를 끌어 돌립니다. 빨강 = 굽힘 축, 초록 = 비틀림(뼈 방향), 파랑 = 벌림 축.';
   $('lock').textContent = n && locks.has(n) ? '잠금 풀기' : '잠그기'; $('lock').disabled = !n;
-  refreshSliders(); syncProxy(); if (C) paint(C.bad);
+  refreshSliders(); syncProxy(); if (C) paint(C.bad); if ($('parts').firstChild) markPart();
 }
 function decompose(R, a) {
   const tr0 = R[0][0] + R[1][1] + R[2][2]; let w, x, y, z;
@@ -290,8 +290,9 @@ let prevQ = null;
 gizmo.addEventListener('mouseDown', () => { push(); prevQ = proxy.quaternion.clone(); });
 gizmo.addEventListener('objectChange', () => {
   if (!sel || !prevQ) return; const q = proxy.quaternion.clone(), d = q.clone().multiply(prevQ.clone().invert()); prevQ = q;
-  const e = new THREE.Matrix4().makeRotationFromQuaternion(d).elements, R = [[e[0], e[4], e[8]], [e[1], e[5], e[9]], [e[2], e[6], e[10]]];
-  applyRot(sel, R); update();
+  const ang = 2 * Math.acos(Math.max(-1, Math.min(1, Math.abs(d.w)))) * R2D, sx = Math.sqrt(Math.max(1e-12, 1 - d.w * d.w)) * (d.w < 0 ? -1 : 1), ax = [d.x / sx, d.y / sx, d.z / sx];
+  if (ang < 1e-4) return; const n = sel;
+  limited(t => applyRot(n, axisAngle(ax, ang * t))); update();   // 범위 끝에서 멈춤
 });
 gizmo.addEventListener('mouseUp', () => { prevQ = null; refreshSliders(); syncProxy(); });
 // ---------- 뻗기 도움 ----------
@@ -394,12 +395,14 @@ cvs.addEventListener('pointermove', e => {
   { const q0 = ndc(e); ptr = {x: q0.x, y: q0.y}; if (hidden) need = true; }
   if (!drag) return; const q = ndc(e); ray.setFromCamera(q.v, cam); const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(drag.plane, hit)) return;
-  const dw = [hit.x - drag.last.x, hit.y - drag.last.y, hit.z - drag.last.z]; drag.last = hit; const h = drag.h;
+  const dw0 = [hit.x - drag.last.x, hit.y - drag.last.y, hit.z - drag.last.z]; drag.last = hit; const h = drag.h;
+  limited(t => { const dw = mul(dw0, t);
   if (h.kind === 'target') { pose.ik[h.nm].target = add(pose.ik[h.nm].target, dw); if (h.nm.startsWith('arm')) clavFollow(h.nm.split('.')[1]); if (assistOn) assist(h.nm); }
   else if (h.kind === 'pole') { pose.ik[h.nm].pole = sub(add(S.P[CH[h.nm][1]], dw), S.P[CH[h.nm][0]]); if (h.nm.startsWith('arm')) clavFollow(h.nm.split('.')[1]); }
   else if (h.kind === 'acro') dragAcro(h.nm, dw);
   else if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'); dragTip(sd, f, dw); }
   else { pose.curves[0].points = pose.curves[0].points.map(p => add(p, dw)); for (const nm of Object.keys(CH)) if (!locks.has(N[CH[nm][2]])) pose.ik[nm].target = add(pose.ik[nm].target, dw); }
+  });
   S = solve(pose); update(); if (sel) syncProxy();
 });
 const up = e => {
@@ -415,6 +418,18 @@ const up = e => {
 cvs.addEventListener('pointerup', up); cvs.addEventListener('pointercancel', up);
 // ---------- 미세 조정 ----------
 function measured(n) { const i = IDX[n]; return localAngles(PAR[i] < 0 ? S.W[i] : mm(tr(S.W[PAR[i]]), S.W[i]), FR[i]); }   // 골반(뿌리)은 세계 기준
+// 범위 넘음 (몸 기준, 관절·축마다). 조작이 어느 하나라도 더 넘게 하면 그러지 않는 데까지만 움직임 (예전 자세가 이미 넘었어도 더 넘지 않게).
+function overs() { const o = {}; for (const b of Object.keys(LIM)) for (const nm of namesOf(b)) { if (IDX[nm] === undefined) continue; const m = measured(nm);
+  for (const a of ['flex', 'abduct', 'twist']) { const L = limOf(nm, a); if (!L) continue; const x = (a === 'flex' ? 1 : sgn(nm)) * m[a]; o[nm + ' ' + a] = Math.max(0, L[0] - x, x - L[1]); } } return o; }
+const worse = (o0, o1) => Object.keys(o1).some(k => o1[k] > (o0[k] || 0) + 0.05);
+function limited(step) {   // step(t): 지금 자세에서 조작의 t 몫을 적용. 더 넘지 않는 가장 큰 t (8번 반으로 나눠 찾음)
+  const o0 = overs(), keep = clone(pose), kU = JSON.stringify(used);
+  step(1); S = solve(pose); if (!worse(o0, overs())) return 1;
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 8; k++) { const t = (lo + hi) / 2; pose = clone(keep); used = JSON.parse(kU); S = solve(pose); step(t); S = solve(pose); if (!worse(o0, overs())) lo = t; else hi = t; }
+  pose = clone(keep); used = JSON.parse(kU); S = solve(pose); if (lo > 0) { step(lo); S = solve(pose); }
+  return lo;
+}
 // 척추·골반 칸: 값 = 지금 각도(몸 기준). 칸을 바꾸면 그 축(빨강 굽힘 x·파랑 벌림 z·초록 비틀림 y) 둘레로 차이만큼 돌림.
 const AXCOL = {flex: 0, twist: 1, abduct: 2}, axSign = {};
 function turnAxis(n, a, deg) { const i = IDX[n], F = mm(S.W[i], FR[i]); applyRot(n, axisAngle([F[0][AXCOL[a]], F[1][AXCOL[a]], F[2][AXCOL[a]]], deg)); }
@@ -465,7 +480,7 @@ function refreshSliders() {
 
 
   for (const a of ax) { const el = $('s_' + a), nb = $('o_' + a);
-    const set = v => { if (locks.has(n) && !/^(ankle|wrist)/.test(n)) return; if (SPJ.includes(n)) setSpine(n, a, v); else rot(n)[a] = v; S = solve(pose); update(); syncProxy(); };
+    const set = v => { if (locks.has(n) && !/^(ankle|wrist)/.test(n)) return; const cur = SPJ.includes(n) ? measured(n)[a] : (rot(n)[a] || 0); limited(t => { if (SPJ.includes(n)) setSpine(n, a, cur + t * (v - cur)); else rot(n)[a] = cur + t * (v - cur); }); S = solve(pose); update(); syncProxy(); };
     el.addEventListener('pointerdown', push); el.addEventListener('keydown', push);
     el.addEventListener('input', () => { nb.value = el.value; set(+el.value); });
     el.addEventListener('change', refreshSliders);
@@ -563,6 +578,15 @@ const reset = () => { const h = hingeUp(pose); hingeNote = h.length ? '팔꿈치
 $('undo').onclick = () => { if (!undo.length) return; redo.push(clone(pose)); pose = undo.pop(); reset(); };
 $('redo').onclick = () => { if (!redo.length) return; undo.push(clone(pose)); pose = redo.pop(); reset(); };
 $('desel').onclick = () => select(null);
+// 부위 목록: 몸을 누르지 않고 고르기 (몸통은 한 줄, 팔·다리는 왼쪽·오른쪽 칸). 「손가락」은 손목을 고르고 손가락 칸으로 내려감.
+(function parts() {
+  const box = $('parts'), mid = ['pelvis', 'waist', 'chest', 'neck', 'head'], lr = [['clavicle', '견갑·쇄골'], ['shoulder', '어깨'], ['elbow', '팔꿈치'], ['wrist', '손목'], ['finger', '손가락'], ['hip', '엉덩이'], ['knee', '무릎'], ['ankle', '발목']];
+  let h = '<span class="ph">몸통</span><div class="mid">' + mid.filter(n => IDX[n] !== undefined).map(n => `<button class="pt" data-n="${n}">${KOJ[n]}</button>`).join('') + '</div>';
+  for (const [b, t] of lr) h += `<span class="ph">${t}</span>` + ['left', 'right'].map(sd => `<button class="pt" data-n="${b === 'finger' ? 'wrist' : b}.${sd}" data-f="${b === 'finger' ? 1 : ''}" aria-label="${KO[sd]}${t}">${KO[sd]}</button>`).join('');
+  box.innerHTML = h;
+  for (const el of box.querySelectorAll('button.pt')) el.onclick = () => { hidden = false; select(el.dataset.n); need = true; if (el.dataset.f) { const f = $('sliders').querySelector('.fingers'); if (f) f.scrollIntoView({block: 'nearest'}); } };
+})();
+function markPart() { for (const el of $('parts').querySelectorAll('button.pt')) el.classList.toggle('on', el.dataset.n === sel && !el.dataset.f); }
 $('lock').onclick = () => { if (!sel) return; locks.has(sel) ? locks.delete(sel) : locks.add(sel); select(sel); drawLocks(); };
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw(+b.dataset.yaw));
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
@@ -614,6 +638,14 @@ hot?.snapshot?.(() => ({pose, name: $('pname').value}));
 const start = d => { if (!d || !d.pose) {}  if (d && d.pose) { pose = d.pose; $('pname').value = d.name || ''; } else $('pname').value = D.presets[0].name; reset(); select(null); };
 hot?.ready ? hot.ready(start) : start(hot?.data);
 resize(); update(); render();
-window.__pe = {measured: n => measured(n), limOf, setSpine, dragTip, tipPos, fingerVal, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
+// 무작위 조작 시험: 관절을 골라 무작위 축으로 돌리기(고리와 같은 길) n번. 결과 = 처음보다 더 넘은 값의 최대(°)와 그 관절. 4° 안이면 통과.
+function fuzz(n = 300, seed = 1) {
+  let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, J = N.filter(x => !/hand_tip|head_top|heel|ball|toe/.test(x)), keep = clone(pose), base = overs(); let worst = [0, ''];
+  for (let k = 0; k < n; k++) { const j = J[Math.floor(rnd() * J.length)], ax = unit([rnd() - .5, rnd() - .5, rnd() - .5]), deg = (rnd() - .5) * 60;
+    limited(t => applyRot(j, axisAngle(ax, deg * t)));
+    for (const [key, e] of Object.entries(overs())) { const d = e - (base[key] || 0); if (d > worst[0]) worst = [d, key]; } }
+  pose = keep; reset(); return {over: +worst[0].toFixed(2), at: worst[1], ok: worst[0] <= 4};
+}
+window.__pe = {measured: n => measured(n), limOf, setSpine, fuzz, dragTip, tipPos, fingerVal, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
 
 cvs.addEventListener('pointerleave', () => { ptr = null; need = true; });

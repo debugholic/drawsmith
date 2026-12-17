@@ -22,22 +22,23 @@ function inside(h, p) {
 }
 const R = D.ranges, LIM = {
   'elbow': {flex: [-R.elbow.extension, R.elbow.flexion], hinge: 12, ...(R.forearm ? {twL: [-R.forearm.supination, R.forearm.pronation]} : {})},   // 비틀림 = 아래팔 엎침(+)·뒤침(-)
-  'knee': {flex: [-R.knee.extension, R.knee.flexion], hinge: 12},
-  'ankle': {flex: [-R.ankle.plantarflexion, R.ankle.dorsiflexion]},
+  'knee': {flex: [-R.knee.extension, R.knee.flexion], hinge: 12, twL: [-25, 25]},   // 무릎 비틀림: 굽혔을 때 정강이 돌림 (판단값)
+  'ankle': {flex: [-R.ankle.plantarflexion, R.ankle.dorsiflexion], abL: R.ankle.inversion != null ? [-R.ankle.inversion, R.ankle.eversion] : [-35, 15], twL: [-25, 25]},   // 벌림 = 안쪽 들림(−)·바깥 들림, 비틀림 = 발끝 돌림 (판단값)
   'wrist': {flex: [-R.wrist.extension, R.wrist.flexion], ...(R.wrist.ulnar_deviation != null ? {abL: [-R.wrist.ulnar_deviation, R.wrist.radial_deviation]} : {}), twL: [-5, 5]},   // 손목 자체 비틀림은 거의 없음
   'hip': {flex: [-R.hip.extension, R.hip.flexion], abL: [-R.hip.adduction, R.hip.abduction], twL: [-R.hip.external_rotation, R.hip.internal_rotation]},
   'shoulder': {flex: [-R.shoulder.extension, R.shoulder.flexion], abL: [-R.shoulder.adduction, R.shoulder.abduction], twL: [-R.shoulder.external_rotation, R.shoulder.internal_rotation]},
   // 쇄골·견갑 (흉쇄관절): 굽힘 = 올림(+)·내림, 벌림(몸 기준) = 모음(+)·내밈(−). 체형 파일에 없으면 흔한 값.
-  'clavicle': (G => ({flex: [-G.depression, G.elevation], abL: [-G.protraction, G.retraction]}))(R.shoulder_girdle || {elevation: 45, depression: 10, protraction: 30, retraction: 25}),
+  'clavicle': (G => ({flex: [-G.depression, G.elevation], abL: [-G.protraction, G.retraction], twL: [-50, 50]}))(R.shoulder_girdle || {elevation: 45, depression: 10, protraction: 30, retraction: 25}),   // 쇄골 제 축 돌림 (판단값)
   // 척추 (가운데 관절, 몸 기준 = 값 그대로): 굽힘 = 숙임(+)·젖힘, 벌림 = 옆 기울기, 비틀림. 체형 파일에 값이 없으면 흔한 값.
   // 허리 = 요추(골반→허리 관절 위), 가슴 = 흉추, 목 = 경추.
   'waist': (G => ({flex: [-G.extension, G.flexion], abL: [-G.lateral_flexion, G.lateral_flexion], twL: [-G.rotation, G.rotation]}))(R.waist && R.waist.flexion != null ? R.waist : {flexion: 60, extension: 25, lateral_flexion: 25, rotation: 15}),
   'chest': (G => ({flex: [-G.extension, G.flexion], abL: [-G.lateral_flexion, G.lateral_flexion], twL: [-G.rotation, G.rotation]}))(R.chest && R.chest.flexion != null ? R.chest : {flexion: 35, extension: 20, lateral_flexion: 20, rotation: 35}),
   'neck': (G => ({flex: [-G.extension, G.flexion], abL: [-G.lateral_flexion, G.lateral_flexion], twL: [-G.rotation, G.rotation]}))(R.neck && R.neck.flexion != null ? R.neck : {flexion: 45, extension: 45, lateral_flexion: 45, rotation: 60}),
+  'head': {flex: [-30, 35], abL: [-20, 20], twL: [-40, 40]},   // 머리 = 목 위 (환추·축추) 몫 (판단값)
 };
-const SPINE = ['waist', 'chest', 'neck'];
+const SPINE = ['waist', 'chest', 'neck', 'head'];
 const namesOf = b => SPINE.includes(b) ? [b] : SIDES.map(s => b + '.' + s);
-const KO = {waist: '허리', chest: '가슴', neck: '목', clavicle: '견갑', elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
+const KO = {head: '머리', waist: '허리', chest: '가슴', neck: '목', clavicle: '견갑', elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
 function checks() {
   const out = [], bad = new Set(), c = com(), sp = support(), ok = inside(sp.hull, [c[0], c[2]]);
   out.push([ok ? '무게중심이 받침(발) 위에 있습니다' : '무게중심이 받침 밖입니다. 이대로면 넘어집니다', ok ? 'good' : 'bad']);
