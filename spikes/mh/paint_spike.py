@@ -5,6 +5,7 @@ usage: python paint_spike.py '<설정 JSON>' out.png
 설정: sk (drawsmith skeleton 출력, 필수), posed (drawsmith body 출력, 있으면 이 정점을 씀), palette, shadow,
 muscle·weight·extra (쉬는 몸 변형 목표, 옷 경계 계산용), hat, shoes, face, normal_smooth, shadow_merge 등.
 nude: 옷·머리카락 없이 몸만 (회색 입체 단계). focus: "L"/"R" 그 손만 화면에 맞춤 (손 확대 확인).
+cast: 드리운 그림자 (true 또는 {"res", "bias"}).
 island: 화면 px 반지름. 그림자 속 작은 밝은 섬(귀 등)과 밝은 곳 속 작은 그림자 섬을 둘레에 합침.
 예시는 paint_example.json."""
 import json, sys, time
@@ -327,6 +328,36 @@ if CFG.get("drape"):
             body = body | new_; CB[new_] = CID["shirt"]; RB[new_] = 0
 # 그림자: 한 단계, 경계는 살짝 흐려 다시 자름 (그라데이션 없음)
 sh = (LB < CFG.get("shadow_thr", 0.05)) & body
+if CFG.get("cast"):
+    # 드리운 그림자: 빛 쪽에서 본 깊이 지도(빛 방향 직교 투영)를 만들고, 화면 픽셀의 3D 자리가 그보다 뒤면 그림자.
+    # 턱 밑 목, 든 팔 밑, 손가락 사이처럼 면 방향만으로는 밝게 남는 자리.
+    C_ = CFG["cast"] if isinstance(CFG["cast"], dict) else {}
+    up_ = np.array([0.0, 1.0, 0.0]); e1 = np.cross(up_, L); e1 /= np.linalg.norm(e1); e2 = np.cross(L, e1)
+    lu, lv, ld = P3 @ e1, P3 @ e2, P3 @ L
+    R_ = C_.get("res", 900); span_ = max(np.ptp(lu[USED]), np.ptp(lv[USED])) * 1.02
+    su = (lu - lu[USED].min()) / span_ * (R_ - 1); sv = (lv - lv[USED].min()) / span_ * (R_ - 1)
+    LD = np.full((R_, R_), -np.inf)
+    for t in tris:
+        xs, ys = su[t], sv[t]
+        x0, x1 = int(max(np.floor(xs.min()), 0)), int(min(np.ceil(xs.max()), R_ - 1))
+        y0, y1 = int(max(np.floor(ys.min()), 0)), int(min(np.ceil(ys.max()), R_ - 1))
+        if x1 < x0 or y1 < y0: continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        d = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2])
+        if abs(d) < 1e-12: continue
+        a = ((ys[1] - ys[2]) * (gx - xs[2]) + (xs[2] - xs[1]) * (gy - ys[2])) / d
+        b = ((ys[2] - ys[0]) * (gx - xs[2]) + (xs[0] - xs[2]) * (gy - ys[2])) / d
+        g = 1 - a - b; m = (a >= -0.01) & (b >= -0.01) & (g >= -0.01)
+        z = a * ld[t[0]] + b * ld[t[1]] + g * ld[t[2]]
+        sub_ = LD[y0:y1 + 1, x0:x1 + 1]; upd = m & (z > sub_); sub_[upd] = z[upd]
+    yy, xx = np.nonzero(body)
+    sxw = (xx / SS - ox) / k; yw = (oy - yy / SS) / k; nw = Z[yy, xx]
+    Pw = np.c_[sxw * cy_ + nw * sy_, yw, -sxw * sy_ + nw * cy_]
+    iu = np.clip(((Pw @ e1 - lu[USED].min()) / span_ * (R_ - 1)).astype(int), 0, R_ - 1)
+    iv = np.clip(((Pw @ e2 - lv[USED].min()) / span_ * (R_ - 1)).astype(int), 0, R_ - 1)
+    occ = LD[iv, iu] > Pw @ L + C_.get("bias", 0.25)
+    cast_ = np.zeros(Z.shape, bool); cast_[yy, xx] = occ & np.isfinite(nw)
+    sh = sh | cast_
 shm = Image.fromarray((sh * 255).astype(np.uint8))
 k_ = CFG.get("shadow_merge", 0)
 if k_: shm = shm.filter(ImageFilter.MaxFilter(k_)).filter(ImageFilter.MinFilter(k_)).filter(ImageFilter.MinFilter(k_)).filter(ImageFilter.MaxFilter(k_))
