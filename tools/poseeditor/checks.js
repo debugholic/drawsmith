@@ -28,7 +28,7 @@ const R = D.ranges, LIM = {
   'hip': {flex: [-R.hip.extension, R.hip.flexion], abL: [-R.hip.adduction, R.hip.abduction], twL: [-R.hip.external_rotation, R.hip.internal_rotation]},
   'shoulder': {flex: [-R.shoulder.extension, R.shoulder.flexion], abL: [-R.shoulder.adduction, R.shoulder.abduction], twL: [-R.shoulder.external_rotation, R.shoulder.internal_rotation]},
   // 쇄골·견갑 (흉쇄관절): 굽힘 = 올림(+)·내림, 벌림(몸 기준) = 모음(+)·내밈(−). 체형 파일에 없으면 흔한 값.
-  'clavicle': (G => ({flex: [-G.depression, G.elevation], abL: [-G.protraction, G.retraction]}))(R.shoulder_girdle || {elevation: 45, depression: 10, protraction: 20, retraction: 25}),
+  'clavicle': (G => ({flex: [-G.depression, G.elevation], abL: [-G.protraction, G.retraction]}))(R.shoulder_girdle || {elevation: 45, depression: 10, protraction: 30, retraction: 25}),
 };
 const KO = {clavicle: '견갑', elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
 function checks() {
@@ -42,7 +42,8 @@ function checks() {
     if (L.hinge && Math.abs(a.abduct) > L.hinge) msgs.push('옆으로 꺾임 (경첩 관절)');
     if (L.abL) { const v = a.abduct * sg; if (v < L.abL[0] - tol || v > L.abL[1] + tol) msgs.push(b === 'clavicle' ? (v < 0 ? '너무 내밈' : '너무 모음') : '벌림·모음 범위 밖'); }
     if (L.twL) { const v = a.twist * sg; if (v < L.twL[0] - tol || v > L.twL[1] + tol) msgs.push('돌림 범위 밖'); }
-    if (msgs.length) { out.push([KO[s] + KO[b] + ': ' + msgs.join(', ') + ` (굽힘 ${a.flex.toFixed(0)}°)`, 'bad']); bad.add(i); }
+    const val = b === 'clavicle' ? `올림 ${a.flex.toFixed(0)}°, ${a.abduct * sg < 0 ? '내밈 ' + (-a.abduct * sg).toFixed(0) : '모음 ' + (a.abduct * sg).toFixed(0)}°` : `굽힘 ${a.flex.toFixed(0)}°`;
+    if (msgs.length) { out.push([KO[s] + KO[b] + ': ' + msgs.join(', ') + ` (${val})`, 'bad']); bad.add(i); }
   }
   if (out.length === 1 && ok) out.push(['관절 범위 문제 없음', 'good']);
   return {out, bad, c, sp, ok};

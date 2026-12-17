@@ -266,6 +266,12 @@ function turnToward(j, nm, deg) {   // 관절 j를 돌려 사슬 뿌리를 목�
   const c = S.P[IDX[j]], r = S.P[CH[nm][0]], t = pose.ik[nm].target, ax = cross(sub(r, c), sub(t, c));
   if (norm(ax) < 1e-9) return false; applyRot(j, axisAngle(ax, deg)); return true;
 }
+// 관절이 몸 기준 범위를 넘었는지 (뻗기 도움이 쇄골·견갑을 범위 밖으로 밀지 않게)
+function outOfRange(n) {
+  const [b, sd] = n.split('.'), L = LIM[b]; if (!L || !sd) return false;
+  const a = measured(n), v = a.abduct * (sd === 'left' ? 1 : -1);
+  return a.flex < L.flex[0] || a.flex > L.flex[1] || (L.abL && (v < L.abL[0] || v > L.abL[1]));
+}
 function assist(nm) {
   S = solve(pose); if (excess(nm) <= 0) return;
   const end = N[CH[nm][2]], had = locks.has(end); locks.add(end);          // 끄는 손·발은 몸이 돌아도 제자리
@@ -273,7 +279,7 @@ function assist(nm) {
   const steps = nm.startsWith('arm') ? [['clavicle.' + side, 25], ['chest', 20], ['waist', 15]] : [];
   for (const [j, lim] of steps) {
     while (excess(nm) > 1e-3 && (used[j] || 0) < lim) { const e = excess(nm), d = Math.min(1.5, lim - (used[j] || 0)), keep = clone(pose); if (!turnToward(j, nm, d)) break;
-      if (excess(nm) >= e - 1e-6) { pose = keep; S = solve(pose); break; } used[j] = (used[j] || 0) + d; }
+      if (excess(nm) >= e - 1e-6 || outOfRange(j)) { pose = keep; S = solve(pose); break; } used[j] = (used[j] || 0) + d; }
   }
   if (nm.startsWith('leg') && excess(nm) > 1e-3) {   // 다리: 골반이 목표 쪽으로 (0.6H까지)
     const r = S.P[CH[nm][0]], dir = unit(sub(pose.ik[nm].target, r)), amt = Math.min(excess(nm), 0.6 - (used.legMove || 0)); if (amt <= 0) { if (!had) locks.delete(end); return; } used.legMove = (used.legMove || 0) + amt; const mv0 = mul(dir, amt);
@@ -293,7 +299,8 @@ const elevOf = side => { const u = sub(S.P[IDX['elbow.' + side]], S.P[IDX['shoul
 const rhythm = side => Math.max(0, Math.min(30, 0.2 * (elevOf(side) - 30)));
 // 견갑 내밈·모음 (쇄골 abduct): 위팔이 몸 앞으로 나가면 견갑이 옆구리 쪽으로(내밈), 뒤로 가면 척추 쪽으로(모음).
 // 위팔 방향의 앞 성분 × 18° (앞으로 곧게 = 내밈 18°), 뒤 성분 × 22° (뒤로 젖힘 = 모음). 쇄골 abduct 부호: 몸 기준 +가 모음.
-const protractOf = side => { const u = unit(sub(S.P[IDX['elbow.' + side]], S.P[IDX['shoulder.' + side]])), f = dot(u, torsoF().fwd); return (f > 0 ? 18 : 22) * f; };
+// 팔이 내려져 있으면(손이 허벅지 앞 등) 견갑은 거의 안 움직이므로, 위팔이 들린 만큼(90°에서 전부) 곱한다.
+const protractOf = side => { const u = unit(sub(S.P[IDX['elbow.' + side]], S.P[IDX['shoulder.' + side]])), f = dot(u, torsoF().fwd); return (f > 0 ? 18 : 22) * f * Math.min(1, elevOf(side) / 90); };
 const autoAb = side => -protractOf(side) * sgS(side);
 function clavInit() { autoC = {}; for (const side of ['left', 'right']) { const r = (pose.rotations || {})['clavicle.' + side] || {}, f = r.flex || 0, a = r.abduct || 0, aa = autoAb(side);
   autoC[side] = {flex: Math.max(0, Math.min(f, rhythm(side))), ab: Math.sign(a) === Math.sign(aa) ? Math.sign(a) * Math.min(Math.abs(a), Math.abs(aa)) : 0}; } }
@@ -551,6 +558,6 @@ hot?.snapshot?.(() => ({pose, name: $('pname').value}));
 const start = d => { if (!d || !d.pose) {}  if (d && d.pose) { pose = d.pose; $('pname').value = d.name || ''; } else $('pname').value = D.presets[0].name; reset(); select(null); };
 hot?.ready ? hot.ready(start) : start(hot?.data);
 resize(); update(); render();
-window.__pe = {measured: n => measured(n), limOf, clavFollow, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
+window.__pe = {measured: n => measured(n), limOf, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
 
 cvs.addEventListener('pointerleave', () => { ptr = null; need = true; });
