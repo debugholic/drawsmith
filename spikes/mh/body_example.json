@@ -256,6 +256,368 @@
    "at": "ankle.{side}"
   }
  ],
+ "bend": [
+  {
+   "bone": "finger2-1.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 1.0
+  },
+  {
+   "bone": "finger2-2.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 1.1
+  },
+  {
+   "bone": "finger2-3.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 0.8
+  },
+  {
+   "bone": "finger3-1.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 1.0
+  },
+  {
+   "bone": "finger3-2.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 1.1
+  },
+  {
+   "bone": "finger3-3.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 0.8
+  },
+  {
+   "bone": "finger4-1.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 1.0
+  },
+  {
+   "bone": "finger4-2.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 1.1
+  },
+  {
+   "bone": "finger4-3.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 0.8
+  },
+  {
+   "bone": "finger5-1.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 1.0
+  },
+  {
+   "bone": "finger5-2.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 1.1
+  },
+  {
+   "bone": "finger5-3.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 0.8
+  },
+  {
+   "bone": "finger1-2.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 0.35
+  },
+  {
+   "bone": "finger1-3.{S}",
+   "axis": {
+    "side": [
+     [
+      0.39,
+      -0.42,
+      -0.82
+     ],
+     [
+      0.39,
+      0.42,
+      0.82
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 0.5
+  },
+  {
+   "bone": "finger1-1.{S}",
+   "axis": {
+    "side": [
+     [
+      0.28,
+      -0.27,
+      0.92
+     ],
+     [
+      0.28,
+      0.27,
+      -0.92
+     ]
+    ]
+   },
+   "angle": {
+    "pose": [
+     "hand_tip.{side}",
+     "flex"
+    ]
+   },
+   "factor": 0.55
+  }
+ ],
  "keep": [
   {
    "bone": "lowerarm01.{S}"

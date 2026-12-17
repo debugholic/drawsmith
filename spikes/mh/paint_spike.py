@@ -292,6 +292,32 @@ if CFG.get("shoes", True):
         SHOE |= fill
     nb = SHOE & ~body
     body = body | SHOE; CB[nb] = CID["boot"]; RB[nb] = 4; Z[nb] = np.inf
+# 옷 늘어짐: 상의는 가슴에서 밑단으로 떨어지는 천이라 가슴 밑·허리 굴곡을 따라가지 않는다.
+# 가슴 아래 ~ 밑단 화면 띠에서 몸통 상의 픽셀의 볼록 껍질을 채운다 (빈 바탕에만).
+def _spread(A, known, want, iters):
+    A = np.where(known, A, 0.0); K = known.astype(float)
+    for _ in range(iters):
+        if not (want & (K == 0)).any(): break
+        s_ = np.zeros_like(A); c_ = np.zeros_like(A)
+        for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+            s_ += np.roll(np.roll(A * K, dy, 0), dx, 1); c_ += np.roll(np.roll(K, dy, 0), dx, 1)
+        grow = want & (K == 0) & (c_ > 0); A[grow] = s_[grow] / c_[grow]; K[grow] = 1
+    return A
+if CFG.get("drape"):
+    def _sy(jn):
+        d = np.linalg.norm(REST[USED] - J[jn], axis=1); return (oy - k * P3[USED[np.argsort(d)[:6]]].mean(0)[1]) * SS
+    tor = body & (RB == 0) & (CB == CID["shirt"])
+    ys_, xs_ = np.nonzero(tor)
+    if len(xs_):
+        y_top = _sy(CFG["drape"].get("from", "spine01____head") if isinstance(CFG["drape"], dict) else "spine01____head")
+        band = ys_ >= y_top
+        if band.sum() > 10:
+            hp_ = hull2(np.c_[xs_[band], ys_[band]])
+            hm = Image.new("L", (Z.shape[1], Z.shape[0]), 0); ImageDraw.Draw(hm).polygon([tuple(p) for p in hp_], fill=255)
+            new_ = (np.asarray(hm) > 0) & ~body
+            Zt = np.where(tor, Z, 0.0); Z[new_] = _spread(Zt, tor, new_, 200)[new_]
+            LB[new_] = _spread(np.where(tor, LB, 0.0), tor, new_, 200)[new_]
+            body = body | new_; CB[new_] = CID["shirt"]; RB[new_] = 0
 # 그림자: 한 단계, 경계는 살짝 흐려 다시 자름 (그라데이션 없음)
 sh = (LB < CFG.get("shadow_thr", 0.05)) & body
 shm = Image.fromarray((sh * 255).astype(np.uint8))
@@ -340,8 +366,56 @@ def pj(jn):
     return P2(p)
 fw = k * SS * 0.28
 INK = tuple(int(v * 255) for v in ink); ROAR = CFG.get("face_style") == "roar"
+def face_on_mesh():
+    """얼굴을 머리 메시에 붙여 그린다: 쉬는 몸 얼굴 표면 위 점 → 머리 정점의 닮음 변환(돌림·배율·옮김) → 화면.
+    깊이 버퍼보다 뒤에 있는 점이 많은 부위(돌아간 쪽 눈 등)는 그리지 않는다."""
+    hidx = np.array([i for i in USED if hw[i] > 0.9])
+    A_, B_ = REST[hidx], P3[hidx]; ca, cb = A_.mean(0), B_.mean(0); A0, B0 = A_ - ca, B_ - cb
+    U_, S_, Vt_ = np.linalg.svd(B0.T @ A0); D_ = np.diag([1, 1, np.sign(np.linalg.det(U_ @ Vt_))])
+    R_ = U_ @ D_ @ Vt_; sc_ = (S_ * np.diag(D_)).sum() / (A0 ** 2).sum()
+    front = hidx[REST[hidx, 2] > J["eye.L____head"][2] - 0.6]
+    def surf(x, y):
+        d = (REST[front, 0] - x) ** 2 + (REST[front, 1] - y) ** 2; j = front[np.argsort(d)[:4]]
+        return np.array([x, y, REST[j, 2].max() + 0.02])
+    def to2(pts):
+        Q = np.array([cb + sc_ * R_ @ (surf(x, y) - ca) for x, y in pts])
+        u = (ox + k * (Q[:, 0] * cy_ - Q[:, 2] * sy_)) * SS; v = (oy - k * Q[:, 1]) * SS; dep = Q[:, 0] * sy_ + Q[:, 2] * cy_
+        iu, iv = np.clip(u.astype(int), 0, Z.shape[1] - 1), np.clip(v.astype(int), 0, Z.shape[0] - 1)
+        vis = dep >= Z[iv, iu] - CFG.get("face_depth_tol", 0.12)
+        return list(zip(u, v)), vis.mean()
+    ex0, ey0 = J["eye.L____head"][0], J["eye.L____head"][1]
+    my0 = J["oris04.L____head"][1] * 0.35 + J["jaw____tail"][1] * 0.0 + J["oris02____head"][1] * 0.65
+    lw = max(2, int(k * SS * 0.05))
+    for sx_ in (1, -1):
+        cx = ex0 * sx_; inn = -sx_
+        if ROAR:
+            up = [(cx + inn * 0.16 + t * (-inn) * 0.36, ey0 + 0.07 * np.sin(np.pi * t) - 0.02 * t) for t in np.linspace(0, 1, 9)]
+            lo = [(cx + inn * 0.16 + t * (-inn) * 0.36, ey0 - 0.04 * np.sin(np.pi * t)) for t in np.linspace(1, 0, 9)]
+            brow = [(cx + inn * 0.18, ey0 + 0.12), (cx - inn * 0.25, ey0 + 0.26), (cx - inn * 0.25, ey0 + 0.34), (cx + inn * 0.18, ey0 + 0.22)]
+        else:
+            up = [(cx + inn * 0.13 + t * (-inn) * 0.28, ey0 + 0.07 * np.sin(np.pi * t)) for t in np.linspace(0, 1, 9)]
+            lo = [(cx + inn * 0.13 + t * (-inn) * 0.28, ey0 - 0.05 * np.sin(np.pi * t)) for t in np.linspace(1, 0, 9)]
+            brow = [(cx + inn * 0.15, ey0 + 0.22), (cx - inn * 0.22, ey0 + 0.25), (cx - inn * 0.22, ey0 + 0.28), (cx + inn * 0.15, ey0 + 0.26)]
+        e2, v1 = to2(up + lo); b2, v2 = to2(brow)
+        if v1 > 0.6: dr.polygon(e2, fill=INK)
+        if v2 > 0.6: dr.polygon(b2, fill=INK)
+    if CFG.get("mouth", True):
+        w_, h_ = (0.3 * CFG.get("mouth_w", 1.0) / 1.25, 0.3 * CFG.get("mouth_h", 1.0) / 1.7) if ROAR else (0.16, 0.06)
+        top = [(x, my0 + 0.06) for x in np.linspace(-w_, w_, 9)]
+        bot = [(w_ * np.cos(a), my0 + 0.06 - h_ * np.sin(a)) for a in np.linspace(0, np.pi, 15)]
+        m2, vm = to2(top + bot)
+        if vm > 0.5:
+            dr.polygon(m2, fill=(120, 40, 46))
+            if ROAR:
+                t2, _ = to2([(x, my0 + 0.06) for x in np.linspace(-w_ * 0.85, w_ * 0.85, 7)] + [(x, my0 + 0.015) for x in np.linspace(w_ * 0.85, -w_ * 0.85, 7)])
+                dr.polygon(t2, fill=(250, 248, 244))
+                g2, _ = to2([(w_ * 0.5 * np.cos(a), my0 - h_ * 0.55 - 0.05 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 16)])
+                dr.polygon(g2, fill=(196, 92, 96))
+            dr.line(m2 + [m2[0]], fill=INK, width=lw)
 eyes = {s: np.array(pj(f"eye.{s}____head")) for s in ("L", "R")}
-for s in (("L", "R") if CFG.get("face", True) else ()):
+FACE_MESH = CFG.get("face_mesh") and CFG.get("face", True)
+if FACE_MESH: face_on_mesh()
+for s in (("L", "R") if CFG.get("face", True) and not FACE_MESH else ()):
     ex, ey2 = eyes[s]
     if ROAR:   # 포효: 가늘게 뜬 눈, 미간 쪽이 내려간 눈썹
         o = eyes["R" if s == "L" else "L"]; inw = 1 if o[0] > ex else -1
@@ -352,7 +426,8 @@ for s in (("L", "R") if CFG.get("face", True) else ()):
         dr.line([ex - fw * 0.55, ey2 - fw * 0.85, ex + fw * 0.5, ey2 - fw * 0.95], fill=INK, width=max(2, int(fw * 0.16)))
 em = np.mean([eyes["L"], eyes["R"]], axis=0); ch = np.array(pj("jaw____tail"))
 mx, my = em + (ch - em) * CFG.get("mouth_at", 0.55)
-if CFG.get("mouth", True) and ROAR:   # 크게 벌린 입: 윗선은 곧고 아래는 둥글게, 윗니 띠
+if FACE_MESH: pass
+elif CFG.get("mouth", True) and ROAR:   # 크게 벌린 입: 윗선은 곧고 아래는 둥글게, 윗니 띠
     w_, h_ = fw * CFG.get("mouth_w", 0.9), fw * CFG.get("mouth_h", 1.3)
     pts = [(mx - w_, my), (mx + w_, my)] + [(mx + w_ * np.cos(a), my + h_ * np.sin(a)) for a in np.linspace(0, np.pi, 17)]
     dr.polygon(pts, fill=(120, 40, 46))

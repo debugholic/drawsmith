@@ -126,6 +126,24 @@ class BodyMeshTest(unittest.TestCase):
             self.assertTrue(np.all(np.sign(side[:, 1]) == roll[1]), side[:, 1])
             self.assertTrue(np.all(np.abs(side[:, 2]) < 1e-6))
 
+    def test_bend_turns_unaimed_bone_by_pose_value(self):
+        # bend: 맞추지 않는 뼈(손가락 등)를 제 머리 관절에서 축 둘레로 굽힘. 각도는 숫자나 자세 rotations 값 × factor.
+        top = RINGS * SEG + 1
+        _, m0 = self.body(self.spec)
+        V0 = np.array(m0["vertices"]); piv = V0[4 * SEG:5 * SEG].mean(0)
+        for ang, want in ((90, [-1, 0, 0]), ({"pose": ["arm.left.a", "flex"]}, None)):
+            spec = dict(self.spec, bend=[{"bone": "b", "axis": [0, 0, 1], "angle": ang, "factor": 1.5 if want is None else 1.0}])
+            info, m = self.body(spec)
+            got = np.array(m["vertices"])[top] - piv
+            self.assertAlmostEqual(float(np.linalg.norm(got)), 1.0, places=6)
+            a = np.radians(30.0)   # flex 20 × 1.5
+            np.testing.assert_allclose(got, want if want else [-np.sin(a), np.cos(a), 0], atol=1e-6)
+            self.assertEqual(info["bent"], ["b"])
+            np.testing.assert_allclose(np.array(m["vertices"])[RINGS * SEG], V0[RINGS * SEG], atol=1e-9)
+        p = write(self.tmp / "b.json", dict(self.spec, bend=[{"bone": "b", "axis": [0, 0, 1], "angle": {"pose": ["x", "bend"]}}]))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "m.json", "--json")
+        self.assertNotEqual(code, 0); self.assertIn("bend[0].angle", out)
+
     def test_at_and_stretch_put_bone_on_joints(self):
         # at: 뼈 머리를 관절 자리로 옮김, stretch: 뼈 끝이 그 점에 닿게 뼈 방향으로만 늘림 (메시와 골격 비례가 달라도 관절이 맞음)
         J = self.joints()
