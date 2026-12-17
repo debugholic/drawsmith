@@ -1,0 +1,242 @@
+{
+ "format": "drawsmith.bodymesh/1",
+ "note": "예시 몸 파일 (MakeHuman CC0 자산). 변형 목표 무게는 예시 값이다. 실제 체형 값은 아트 담당 폴더에 두고 저장소에 넣지 않는다.",
+ "mesh": {
+  "obj": "assets/data/3dobjs/base.obj",
+  "groups": [
+   "body"
+  ]
+ },
+ "targets": [
+  {
+   "file": "assets/data/targets/macrodetails/african-male-young.target",
+   "weight": 0.3333
+  },
+  {
+   "file": "assets/data/targets/macrodetails/asian-male-young.target",
+   "weight": 0.3333
+  },
+  {
+   "file": "assets/data/targets/macrodetails/caucasian-male-young.target",
+   "weight": 0.3334
+  },
+  {
+   "file": "assets/data/targets/macrodetails/universal-male-young-averagemuscle-averageweight.target",
+   "weight": 1.0
+  }
+ ],
+ "rig": {
+  "skeleton": "assets/data/rigs/default.mhskel",
+  "weights": "assets/data/rigs/default_weights.mhw"
+ },
+ "place": {
+  "joint": "pelvis",
+  "at": "spine05____head",
+  "unit": 2.56
+ },
+ "sides": {
+  "left": "L",
+  "right": "R"
+ },
+ "aim": [
+  {
+   "bone": "root",
+   "dir": {
+    "turn": [
+     "pelvis",
+     [
+      0,
+      0.229,
+      0.9734
+     ]
+    ]
+   },
+   "roll": {
+    "turn": [
+     "pelvis",
+     [
+      0,
+      0,
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "bone": "spine03",
+   "dir": {
+    "sub": [
+     "chest",
+     "waist"
+    ]
+   }
+  },
+  {
+   "bone": "spine01",
+   "dir": {
+    "sub": [
+     "neck",
+     "chest"
+    ]
+   }
+  },
+  {
+   "bone": "neck01",
+   "dir": {
+    "sub": [
+     "head",
+     "neck"
+    ]
+   }
+  },
+  {
+   "bone": "head",
+   "dir": {
+    "sub": [
+     "head_top",
+     "head"
+    ]
+   },
+   "roll": {
+    "turn": [
+     "head",
+     [
+      0,
+      0,
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "bone": "clavicle.{S}",
+   "dir": {
+    "sub": [
+     "shoulder.{side}",
+     "clavicle.{side}"
+    ]
+   },
+   "at": "clavicle.{side}",
+   "stretch": "shoulder.{side}",
+   "tail": "upperarm01.{S}____head"
+  },
+  {
+   "bone": "upperarm01.{S}",
+   "dir": {
+    "sub": [
+     "elbow.{side}",
+     "shoulder.{side}"
+    ]
+   },
+   "roll": {
+    "turn": [
+     "shoulder.{side}",
+     [
+      0,
+      0,
+      1
+     ]
+    ]
+   },
+   "at": "shoulder.{side}",
+   "stretch": "elbow.{side}",
+   "tail": "lowerarm01.{S}____head"
+  },
+  {
+   "bone": "lowerarm01.{S}",
+   "dir": {
+    "sub": [
+     "wrist.{side}",
+     "elbow.{side}"
+    ]
+   },
+   "roll": {
+    "turn": [
+     "elbow.{side}",
+     [
+      0,
+      0,
+      1
+     ]
+    ]
+   },
+   "at": "elbow.{side}",
+   "stretch": "wrist.{side}",
+   "tail": "wrist.{S}____head"
+  },
+  {
+   "bone": "wrist.{S}",
+   "dir": {
+    "sub": [
+     "hand_tip.{side}",
+     "wrist.{side}"
+    ]
+   },
+   "roll": {
+    "turn": [
+     "wrist.{side}",
+     [
+      0,
+      0,
+      1
+     ]
+    ]
+   },
+   "at": "wrist.{side}"
+  },
+  {
+   "bone": "upperleg01.{S}",
+   "dir": {
+    "sub": [
+     "knee.{side}",
+     "hip.{side}"
+    ]
+   },
+   "roll": {
+    "turn": [
+     "hip.{side}",
+     [
+      0,
+      0,
+      1
+     ]
+    ]
+   },
+   "at": "hip.{side}",
+   "stretch": "knee.{side}",
+   "tail": "lowerleg01.{S}____head"
+  },
+  {
+   "bone": "lowerleg01.{S}",
+   "dir": {
+    "sub": [
+     "ankle.{side}",
+     "knee.{side}"
+    ]
+   },
+   "roll": {
+    "turn": [
+     "knee.{side}",
+     [
+      0,
+      0,
+      1
+     ]
+    ]
+   },
+   "at": "knee.{side}",
+   "stretch": "ankle.{side}",
+   "tail": "foot.{S}____head"
+  },
+  {
+   "bone": "foot.{S}",
+   "dir": {
+    "sub": [
+     "ball_big.{side}",
+     "ankle.{side}"
+    ]
+   },
+   "at": "ankle.{side}"
+  }
+ ]
+}

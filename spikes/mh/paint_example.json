@@ -1,0 +1,83 @@
+{
+ "palette": {
+  "skin": [
+   248,
+   224,
+   206
+  ],
+  "shirt": [
+   236,
+   232,
+   226
+  ],
+  "shorts": [
+   40,
+   40,
+   48
+  ],
+  "sock": [
+   246,
+   246,
+   248
+  ],
+  "boot": [
+   30,
+   30,
+   36
+  ],
+  "hair": [
+   62,
+   52,
+   56
+  ],
+  "hat": [
+   38,
+   38,
+   44
+  ]
+ },
+ "shadow": [
+  205,
+  208,
+  232
+ ],
+ "paper": [
+  250,
+  247,
+  240
+ ],
+ "light": [
+  -0.25,
+  0.7,
+  0.8
+ ],
+ "shadow_thr": 0.12,
+ "head_scale": 1.08,
+ "muscle": 0.65,
+ "weight": 0.45,
+ "extra": {
+  "torso/torso-vshape-incr": 0.4,
+  "armslegs/l-upperleg-scale-vert-incr": 0.7,
+  "armslegs/r-upperleg-scale-vert-incr": 0.7,
+  "armslegs/l-lowerleg-scale-vert-incr": 0.7,
+  "armslegs/r-lowerleg-scale-vert-incr": 0.7
+ },
+ "sleeve": 0.82,
+ "shorts_len": 1.01,
+ "hat": {
+  "seat": 0.42,
+  "tilt": 8,
+  "brim": 1.45,
+  "crown": 1.04
+ },
+ "mouth": false,
+ "sock_from": 0.8,
+ "posed": "out/mesh.json",
+ "pants_to": 0.8,
+ "face": false,
+ "normal_smooth": 6,
+ "shadow_merge": 9,
+ "shadow_blur": 5,
+ "hem_by_height": true,
+ "sk": "out/sk.json"
+}
