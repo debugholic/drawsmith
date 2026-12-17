@@ -184,8 +184,8 @@ const ikOf = n => { for (const [nm, ch] of Object.entries(CH)) { const k = ch.in
 const childOf = n => { const k = CURVE.indexOf(n); if (k >= 0) return IDX[CURVE[k + 1]]; const ik = ikOf(n); if (ik && ik[1] < 2) return CH[ik[0]][ik[1] + 1]; return N.findIndex((x, i) => PAR[i] === IDX[n]); };
 function syncProxy() {
   if (!sel) { gizmo.detach(); need = true; return; }
-  const W = S.W[IDX[sel]], m = new THREE.Matrix4().set(W[0][0], W[0][1], W[0][2], 0, W[1][0], W[1][1], W[1][2], 0, W[2][0], W[2][1], W[2][2], 0, 0, 0, 0, 1);
-  proxy.position.set(...S.P[IDX[sel]]); proxy.quaternion.setFromRotationMatrix(m); proxy.updateMatrixWorld();
+  const W = mm(S.W[IDX[sel]], FR[IDX[sel]]), m = new THREE.Matrix4().set(W[0][0], W[0][1], W[0][2], 0, W[1][0], W[1][1], W[1][2], 0, W[2][0], W[2][1], W[2][2], 0, 0, 0, 0, 1);
+  proxy.position.set(...S.P[IDX[sel]]); proxy.quaternion.setFromRotationMatrix(m);   // 고리 축 = 관절 축 (빨강 굽힘 x, 초록 뼈 y, 파랑 벌림 z) proxy.updateMatrixWorld();
   if (locks.has(sel) && !sel.startsWith('ankle') && !sel.startsWith('wrist')) gizmo.detach(); else gizmo.attach(proxy);
   need = true;
 }
