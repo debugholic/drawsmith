@@ -4,6 +4,7 @@ drawsmith 명령이 아니다. 나중에 paint 명령으로 옮길 때의 기준
 usage: python paint_spike.py '<설정 JSON>' out.png
 설정: sk (drawsmith skeleton 출력, 필수), posed (drawsmith body 출력, 있으면 이 정점을 씀), palette, shadow,
 muscle·weight·extra (쉬는 몸 변형 목표, 옷 경계 계산용), hat, shoes, face, normal_smooth, shadow_merge 등.
+nude: 옷·머리카락 없이 몸만 (회색 입체 단계). focus: "L"/"R" 그 손만 화면에 맞춤 (손 확대 확인).
 예시는 paint_example.json."""
 import json, sys, time
 import numpy as np
@@ -129,6 +130,7 @@ HEM = hip + (navel - hip) * 0.35
 ey = J["eye.L____head"][1]; ez = J["eye.L____head"][2]; top = REST[hv, 1].max()
 def classify(reg, t, y, z):
     c_ = np.full(reg.shape, "skin", dtype=object)
+    if CFG.get("nude"): return c_   # 옷·머리카락 없이 몸만 (회색 입체 단계)
     m = reg == 0; c_[m & (y >= HEM)] = "shirt"; c_[m & (y < HEM)] = "shorts"
     if CFG.get("hem_by_height"): m2 = reg == 2; c_[m2 & (y >= HEM)] = "shirt"
     c_[(reg == 1) & (t < CFG.get("sleeve", 0.28))] = "shirt"
@@ -204,6 +206,10 @@ sx = P3[:, 0] * cy_ - P3[:, 2] * sy_; sy = P3[:, 1]; nearv = P3[:, 0] * sy_ + P3
 SS = 2; Wd, Hd = 1000, 1150
 k = 975 / (sy[USED].max() - sy[USED].min())
 ox = 500 - k * np.median(sx[USED]); oy = 1060 + k * sy[USED].min()
+if CFG.get("focus"):   # 손 확대 등: 그 쪽 손 정점만 화면에 맞춤 ("L" 또는 "R")
+    fv = np.array([str(b).startswith(("wrist", "finger", "metacarpal")) and str(b).endswith("." + CFG["focus"]) for b in vb]) & np.isin(np.arange(len(vb)), USED)
+    span = max(sx[fv].max() - sx[fv].min(), sy[fv].max() - sy[fv].min()) * 1.25
+    k = 950 / span; ox = 500 - k * (sx[fv].max() + sx[fv].min()) / 2; oy = 575 + k * (sy[fv].max() + sy[fv].min()) / 2
 px = (ox + k * sx) * SS; py = (oy - k * sy) * SS
 # 정점 법선
 tris = []
