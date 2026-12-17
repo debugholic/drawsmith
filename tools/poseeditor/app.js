@@ -229,36 +229,175 @@ function decompose(R, a) {
 const rotAbout = (q, c, R) => add(c, mv(R, sub(q, c)));
 const carry = (names, c, R) => { for (const nm of names) { const e = N[CH[nm][2]]; if (locks.has(e)) continue; pose.ik[nm].target = rotAbout(pose.ik[nm].target, c, R); pose.ik[nm].pole = mv(R, pose.ik[nm].pole); } };
 const rot = n => (pose.rotations[n] = pose.rotations[n] || {});
-// 손가락 값: values에 없으면 예전 자세의 hand_tip flex (몸 파일 bend의 default와 같음)
-// 손가락 값: values에 없으면 몸 파일 bend의 기본값 (예전 자세의 hand_tip flex, 그것도 없으면 휴식 손)
+// ---------- 손 ----------
+// 값 이름: hand.<쪽>.<손가락> (굽힘 묶음), .<손가락>.1/.2/.3 (마디 몫), .spread (전체 벌림), .<손가락>.spread, .thumb.lift/.cross/.opp (엄지 뿌리 세 축).
+// 값이 없으면 몸 파일 bend의 기본값 (휴식 손). 몸 파일에 없는 값 이름은 칸을 감춤.
 const FNUM = {thumb: 1, index: 2, middle: 3, ring: 4, little: 5};
-const curlEntry = (sd, f) => { if (!MESH) return null; const b = MESH.bones.find(x => x.name === 'finger' + FNUM[f] + '-1.' + (sd === 'left' ? 'L' : 'R'));
-  return b && b.bend ? b.bend.find(e => e.angle && e.angle.value === 'hand.' + sd + '.' + f) : null; };
-const fingerVal = (sd, f) => { const v = (pose.values || {})['hand.' + sd + '.' + f]; if (v !== undefined) return v; const e = curlEntry(sd, f); return e ? bendAngle(e.angle) : 0; };
-const spreadVal = sd => (pose.values || {})['hand.' + sd + '.spread'] || 0;
-function setFinger(sd, f, v) {
-  pose.values = pose.values || {};
-  const ht = pose.rotations['hand_tip.' + sd];
-  if (ht && ht.flex !== undefined) { for (const g of Object.keys(FNUM)) if (pose.values['hand.' + sd + '.' + g] === undefined) pose.values['hand.' + sd + '.' + g] = Math.round(fingerVal(sd, g)); delete pose.rotations['hand_tip.' + sd]; }
-  pose.values['hand.' + sd + '.' + f] = Math.round(v);
+const hk = (sd, k) => 'hand.' + sd + '.' + k;
+function valNode(key) { if (!MESH) return null; let hit = null;
+  const walk = a => { if (!a || typeof a !== 'object' || hit) return; if (a.value === key) { hit = a; return; } if (a.add) a.add.forEach(walk); if (a.mul) walk(a.mul[1]); if (a.default) walk(a.default); };
+  for (const b of MESH.bones) for (const e of (b.bend || [])) walk(e.angle); return hit; }
+const hasV = (sd, k) => !!valNode(hk(sd, k));
+function getV(sd, k) { const v = (pose.values || {})[hk(sd, k)]; if (v !== undefined) return v; const nd = valNode(hk(sd, k)); return nd ? bendAngle(nd.default ?? 0) : 0; }
+function restV(sd, k) { const nd = valNode(hk(sd, k)); if (!nd) return 0; const keep = pose.values, ht = pose.rotations['hand_tip.' + sd]; pose.values = {}; if (ht) delete pose.rotations['hand_tip.' + sd];
+  const v = bendAngle(nd.default ?? 0); pose.values = keep; if (ht) pose.rotations['hand_tip.' + sd] = ht; return v; }
+function setV(sd, k, v) {
+  pose.values = pose.values || {}; const ht = pose.rotations['hand_tip.' + sd];
+  if (ht && ht.flex !== undefined) { for (const g of Object.keys(FNUM)) if (pose.values[hk(sd, g)] === undefined) pose.values[hk(sd, g)] = Math.round(getV(sd, g)); delete pose.rotations['hand_tip.' + sd]; }
+  const r = handRange(k); if (r) v = Math.max(r[0], Math.min(r[1], v));
+  pose.values[hk(sd, k)] = Math.round(v * 10) / 10;
 }
-// 손가락 끝 공: 끝을 끌면 그 손가락 굽힘이 바뀜 (끝이 움직이는 방향으로 사영)
-const FMAX = {thumb: 70, index: 95, middle: 95, ring: 95, little: 95};
+const fingerVal = (sd, f) => getV(sd, f), setFinger = (sd, f, v) => setV(sd, f, v), spreadVal = sd => getV(sd, 'spread');
+const clearHand = sd => { for (const k of Object.keys(pose.values || {})) if (k.startsWith('hand.' + sd + '.')) delete pose.values[k]; delete pose.rotations['hand_tip.' + sd]; };
+// 손가락 끝 (끝 마디 꼬리)
 function tipPos(sd, f) {
   if (!MESH) return null; const {T} = boneT(), S2 = sd === 'left' ? 'L' : 'R', k = MESH.bones.findIndex(x => x.name === 'finger' + FNUM[f] + '-3.' + S2);
   if (k < 0) return null; const b = MESH.bones[k], X = T[k + 1], off = S.P[0]; return add(mv(X.R, add(b.tail, off)), X.t);
 }
-// 쥐기: 0 = 휴식 손, 100 = 주먹 (엄지 70, 나머지 90). 손가락마다 휴식 값과 주먹 값 사이를 고르게 나눔.
-const FIST = {thumb: 70, index: 90, middle: 90, ring: 90, little: 90};
-const restVal = (sd, f) => { const e = curlEntry(sd, f); if (!e) return 0; const keep = pose.values, ht = pose.rotations['hand_tip.' + sd]; pose.values = {}; if (ht) delete pose.rotations['hand_tip.' + sd];
-  const v = bendAngle(e.angle); pose.values = keep; if (ht) pose.rotations['hand_tip.' + sd] = ht; return v; };
-function gripOf(sd) { let t = 0; for (const f of Object.keys(FNUM)) { const r = restVal(sd, f); t += Math.max(0, Math.min(1, (fingerVal(sd, f) - r) / ((FIST[f] - r) || 1))); } return 100 * t / 5; }
-function setGrip(sd, g) { for (const f of Object.keys(FNUM)) { const r = restVal(sd, f); setFinger(sd, f, r + (FIST[f] - r) * Math.max(0, Math.min(100, g)) / 100); } }
-function dragTip(sd, f, dw) {
-  const c0 = fingerVal(sd, f), p0 = tipPos(sd, f), keep = (pose.values || {})['hand.' + sd + '.' + f], hadV = keep !== undefined;
-  setFinger(sd, f, c0); pose.values['hand.' + sd + '.' + f] = c0 + 5; const p1 = tipPos(sd, f); pose.values['hand.' + sd + '.' + f] = c0;
-  const j = mul(sub(p1, p0), 1 / 5), jj = dot(j, j); if (jj < 1e-12) return;
-  setFinger(sd, f, Math.max(0, Math.min(FMAX[f], c0 + dot(dw, j) / jj)));
+// 손가락 마디 선분 (뼈 머리→꼬리)과 굵기: 겹침·손바닥 관통 검사용
+let FRAD = null;
+function fingerRadii() {   // 쉬는 메시에서 뼈마다 주로 붙은 정점의 축까지 거리 중앙값
+  if (FRAD || !MESH) return FRAD; FRAD = {}; const acc = {}, K = MESH.K;
+  for (let i = 0; i < MESH.count; i++) { let bw = 0, bi = -1; for (let k = 0; k < K; k++) if (MESH.BW[K*i+k] > bw) { bw = MESH.BW[K*i+k]; bi = MESH.BI[K*i+k]; }
+    const b = MESH.bones[bi - 1]; if (!b || !/^finger/.test(b.name) || bw < 0.6) continue;
+    const p = [MESH.V[3*i], MESH.V[3*i+1], MESH.V[3*i+2]], a = sub(b.tail, b.head), t = Math.max(0, Math.min(1, dot(sub(p, b.head), a) / dot(a, a)));
+    (acc[b.name] = acc[b.name] || []).push(norm(sub(p, add(b.head, mul(a, t))))); }
+  for (const [n, d] of Object.entries(acc)) { d.sort((x, y) => x - y); FRAD[n] = d[d.length >> 1]; } return FRAD;
+}
+function fingerSegs(sd) {
+  const {T} = boneT(), S2 = sd === 'left' ? 'L' : 'R', off = S.P[0], R = fingerRadii(), out = {};
+  MESH.bones.forEach((b, k) => { const m = /^finger(\d)-(\d)\.(L|R)$/.exec(b.name); if (!m || m[3] !== S2) return; const X = T[k + 1];
+    (out[m[1]] = out[m[1]] || [])[+m[2] - 1] = {a: add(mv(X.R, add(b.head, off)), X.t), b: add(mv(X.R, add(b.tail, off)), X.t), r: R[b.name] || 0.03}; });
+  return out;
+}
+function segDist(p1, q1, p2, q2) {   // 두 선분 사이 가장 가까운 거리
+  const d1 = sub(q1, p1), d2 = sub(q2, p2), r = sub(p1, p2), a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, r), c = dot(d1, r), b = dot(d1, d2), den = a * e - b * b;
+  let s = den > 1e-12 ? Math.max(0, Math.min(1, (b * f - c * e) / den)) : 0, t = (b * s + f) / e;
+  if (t < 0) { t = 0; s = Math.max(0, Math.min(1, -c / a)); } else if (t > 1) { t = 1; s = Math.max(0, Math.min(1, (b - c) / a)); }
+  return norm(sub(add(p1, mul(d1, s)), add(p2, mul(d2, t))));
+}
+// 이웃 손가락 파고듦: (굵기 합 - 거리)/굵기 합 의 최대 (0 = 닿음, + = 파고듦). 앞뒤로 비켜 지나가는 꼬기는 거리가 벌어져 걸리지 않음.
+function fingerOverlap(sd) {
+  const G = fingerSegs(sd); let worst = [-1, ''];
+  for (const [f, g] of [['2', '3'], ['3', '4'], ['4', '5']]) { if (!G[f] || !G[g]) continue;
+    for (const A of G[f].slice(1)) for (const B of G[g].slice(1)) { const rr = A.r + B.r, o = (rr - segDist(A.a, A.b, B.a, B.b)) / rr; if (o > worst[0]) worst = [o, f + g]; } }
+  return worst;
+}
+function thumbOverlap(sd) {   // 엄지 가운데·끝 마디가 다른 손가락을 파고든 정도 (같은 잣대)
+  const G = fingerSegs(sd); let worst = [-1, '']; if (!G['1']) return worst;
+  for (const f of ['2', '3', '4', '5']) { if (!G[f]) continue; for (const A of G['1'].slice(1)) for (const B of G[f]) { const rr = A.r + B.r, o = (rr - segDist(A.a, A.b, B.a, B.b)) / rr; if (o > worst[0]) worst = [o, '1' + f]; } }
+  return worst;
+}
+// 손끝이 손바닥에 묻힌 깊이: 손목·검지 너클·소지 너클이 이루는 손바닥 가운데 면에서 손등 쪽으로 몇 굵기(끝 마디 굵기)인가.
+// 손끝이 너클보다 손목 쪽(손바닥 위)에 있을 때만 잼 (편 손가락은 null). 주먹 손끝은 손바닥 겉면에 닿아야 하므로 -1.8 근처,
+// -0.8을 넘으면 손끝이 손등 쪽으로 뚫고 나온다 (주먹 92에서 +0.6~+1.7: 손등에 뾰족한 혹).
+const PALM_TIP = -1.8, PALM_WARN = -0.8;
+function palmDepth(sd, f) { const G = fingerSegs(sd), g = G[FNUM[f]], W = S.P[IDX['wrist.' + sd]]; if (!g || !G['2'] || !G['5']) return null;
+  const n = mul(unit(cross(sub(G['2'][0].a, W), sub(G['5'][0].a, W))), sd === 'left' ? 1 : -1), tip = g[2].b;
+  if (dot(sub(tip, g[0].a), unit(sub(g[0].a, W))) > 0) return null; return dot(sub(tip, g[0].a), n) / g[2].r; }
+function fitCurl(sd, f, target = PALM_TIP) {   // 이 손가락 굽힘을 손끝이 손바닥 겉면에 닿는 값으로 (반으로 나눠 찾음)
+  let lo = 40, hi = 100; const d = v => { setV(sd, f, v); const x = palmDepth(sd, f); return x === null ? -99 : x; };
+  if (d(hi) <= target) return hi; for (let k = 0; k < 9; k++) { const m = (lo + hi) / 2; if (d(m) > target) hi = m; else lo = m; } setV(sd, f, lo); return lo; }
+let FISTC = {};   // 쪽마다 주먹 굽힘 (휴식 손 마디 몫에서 손끝이 손바닥에 닿는 값). 손 모양이 몸마다 달라 처음 쓸 때 잼
+function fistOf(sd, f) { if (f === 'thumb') return FIST.thumb; const key = sd + f; if (FISTC[key] !== undefined) return FISTC[key];
+  const keep = clone(pose.values || {}), ht = pose.rotations['hand_tip.' + sd]; clearHand(sd); const v = fitCurl(sd, f); pose.values = keep; if (ht) pose.rotations['hand_tip.' + sd] = ht; return FISTC[key] = v; }
+function handWarn() {   // 검사 목록용: 손가락끼리 깊게 파고듦 (0.35 = 굵기 합의 35%)
+  const out = [], FN = {1: '엄지', 2: '검지', 3: '중지', 4: '약지', 5: '소지'};
+  if (!MESH) return out;
+  for (const sd of ['left', 'right']) for (const [o, pr] of [fingerOverlap(sd), thumbOverlap(sd)]) if (o > 0.35) out.push([(sd === 'left' ? '왼' : '오른') + '손: ' + FN[pr[0]] + '·' + FN[pr[1]] + '이 서로 파고듦', 'bad']);
+  for (const sd of ['left', 'right']) { const bad = ['index', 'middle', 'ring', 'little'].filter(f => { const x = palmDepth(sd, f); return x !== null && x > PALM_WARN; });
+    if (bad.length) out.push([(sd === 'left' ? '왼' : '오른') + '손: ' + bad.map(f => FN[FNUM[f]]).join('·') + ' 끝이 손등 쪽으로 뚫고 나옴 (덜 굽히세요)', 'bad']); }
+  return out;
+}
+// 쥐기: 0 = 휴식 손, 100 = 주먹. 손가락마다 휴식 값과 주먹 값 사이를 고르게 나눔 (마디 몫은 그대로).
+const FIST = {thumb: 45, index: 92, middle: 92, ring: 92, little: 92};
+function gripOf(sd) { let t = 0; for (const f of Object.keys(FNUM)) { const r = restV(sd, f); t += Math.max(0, Math.min(1, (fingerVal(sd, f) - r) / ((fistOf(sd, f) - r) || 1))); } return 100 * t / 5; }
+function setGrip(sd, g) { for (const f of Object.keys(FNUM)) { const r = restV(sd, f), F = fistOf(sd, f); setFinger(sd, f, r + (F - r) * Math.max(0, Math.min(100, g)) / 100); } }
+// 끝 공 끌기: 손가락은 굽힘·벌림, 엄지는 들기·가로지르기·굽힘으로 끝을 따라가게 (감쇠 최소제곱, 범위 안)
+const TIPP = {thumb: ['thumb.lift', 'thumb.cross', 'thumb'], index: ['index', 'index.spread'], middle: ['middle', 'middle.spread'], ring: ['ring', 'ring.spread'], little: ['little', 'little.spread']};
+function moveTip(sd, f, goal, params, iters = 6) {
+  const P = (params || TIPP[f]).filter(k => hasV(sd, k));
+  for (let it = 0; it < iters; it++) {
+    const p0 = tipPos(sd, f), e = sub(goal, p0); if (norm(e) < 1e-4) break;
+    const Jc = P.map(k => { const v = getV(sd, k); setV(sd, k, v + 2); const p1 = tipPos(sd, f); const dv = getV(sd, k) - v; setV(sd, k, v); return dv ? mul(sub(p1, p0), 1 / dv) : [0, 0, 0]; });
+    // (JᵀJ + λI) x = Jᵀe
+    const n = P.length, A = P.map((_, i) => P.map((_, j) => dot(Jc[i], Jc[j]) + (i === j ? 1e-4 : 0))), bb = P.map((_, i) => dot(Jc[i], e));
+    for (let i = 0; i < n; i++) { for (let j = i + 1; j < n; j++) { const m = A[j][i] / A[i][i]; for (let k = i; k < n; k++) A[j][k] -= m * A[i][k]; bb[j] -= m * bb[i]; } }
+    const x = Array(n).fill(0); for (let i = n - 1; i >= 0; i--) { let t = bb[i]; for (let k = i + 1; k < n; k++) t -= A[i][k] * x[k]; x[i] = t / A[i][i]; }
+    P.forEach((k, i) => setV(sd, k, getV(sd, k) + Math.max(-15, Math.min(15, x[i]))));
+  }
+}
+function dragTip(sd, f, dw) { const p = tipPos(sd, f); if (p) moveTip(sd, f, add(p, dw), null, 2); }
+// 맞대기: 엄지 끝과 손가락 끝을 닿게 (둘 다 움직임, 닿는 거리 = 두 끝 굵기 합의 0.8)
+function touchTips(sd, f) {
+  const R = fingerRadii(), S2 = sd === 'left' ? 'L' : 'R', gap = 0.8 * ((R['finger1-3.' + S2] || 0.03) + (R['finger' + FNUM[f] + '-3.' + S2] || 0.03));
+  for (let it = 0; it < 6; it++) {
+    const a = tipPos(sd, 'thumb'), b = tipPos(sd, f), d = sub(b, a), L = norm(d); if (Math.abs(L - gap) < 0.003) break;
+    const mid = add(a, mul(d, 0.5)), u = mul(d, 1 / (L || 1));
+    moveTip(sd, 'thumb', sub(mid, mul(u, gap / 2)), ['thumb.lift', 'thumb.cross', 'thumb', 'thumb.opp'], 3);
+    moveTip(sd, f, add(mid, mul(u, gap / 2)), [f, f + '.1', f + '.spread'], 3);
+  }
+  return norm(sub(tipPos(sd, f), tipPos(sd, 'thumb'))) - gap;
+}
+// 엄지 자리 잡기: 끝을 goal에 가깝게, 다른 손가락은 파고들지 않게 (파고듦 0.2까지는 맞닿음으로 봄). 엄지 값만 조금씩 바꿔 봄.
+function settleThumb(sd, goal) {
+  const P = ['thumb.lift', 'thumb.cross', 'thumb.opp', 'thumb', 'thumb.2', 'thumb.3'].filter(k => hasV(sd, k));
+  const cost = () => { const d = sub(tipPos(sd, 'thumb'), goal), o = Math.max(0, thumbOverlap(sd)[0] - 0.2); return dot(d, d) + 0.05 * o * o; };
+  let c0 = cost();
+  for (const st of [6, 3, 1.5]) for (let sw = 0; sw < 6; sw++) { let better = false;
+    for (const k of P) for (const sg of [1, -1]) { const v = getV(sd, k); setV(sd, k, v + sg * st); const c1 = cost(); if (c1 < c0 - 1e-7) { c0 = c1; better = true; } else setV(sd, k, v); }
+    if (!better) break; }
+}
+// 엄지 세 마디와 네 손가락 사이 파고듦 벌점 (굵기 합의 15%까지는 맞닿음으로 봄)
+function thumbPen(sd) { const G = fingerSegs(sd); let p = 0; if (!G['1']) return 0;
+  for (const A of G['1']) for (const f of ['2', '3', '4', '5']) for (const B of (G[f] || [])) { const rr = A.r + B.r, o = (rr - segDist(A.a, A.b, B.a, B.b)) / rr; p += Math.max(0, o - 0.15) ** 2; }
+  return p; }
+// 엄지 끝을 goal에 가깝게, 손가락을 파고들지 않게: 엄지 뿌리 세 축·굽힘·마디 몫(과 fingers면 손가락 굽힘)을 조금씩 바꿔 봄.
+// 손가락은 처음 값보다 조금 덜 굽어도 되고(엄지를 덮음), 손끝은 손바닥을 뚫지 않게.
+function fitThumb(sd, goal, fingers) {
+  const FG = fingers ? ['index', 'middle', 'ring', 'little'] : [], F0 = {}; for (const f of FG) F0[f] = getV(sd, f);
+  const P = ['thumb.lift', 'thumb.cross', 'thumb.opp', 'thumb', 'thumb.2', 'thumb.3', ...FG].filter(k => hasV(sd, k));
+  const cost = () => { const d = sub(tipPos(sd, 'thumb'), goal); let c = 40 * thumbPen(sd) + 2 * dot(d, d);
+    for (const f of FG) c += 4e-4 * (F0[f] - 4 - getV(sd, f)) ** 2 + 0.5 * Math.max(0, (palmDepth(sd, f) ?? -99) - PALM_TIP) ** 2; return c; };
+  let c0 = cost();
+  for (const st of [8, 4, 2, 1]) for (let sw = 0; sw < 10; sw++) { let better = false;
+    for (const k of P) for (const sg of [1, -1]) { const v = getV(sd, k); setV(sd, k, v + sg * st); const c1 = cost(); if (c1 < c0 - 1e-7) { c0 = c1; better = true; } else setV(sd, k, v); }
+    if (!better) break; }
+}
+// 주먹의 엄지: 밖 = 굽힌 두 손가락(기본 검지·중지) 가운데 마디 앞면에 얹음, 안 = 엄지 끝을 약지 너클과 약지 끝 사이(주먹 안 빈 곳)로 넣고 손가락이 덮음
+function thumbOut(sd, f = 'index', g = 'middle') { S = solve(pose); const G = fingerSegs(sd), A = G[FNUM[f]], B = G[FNUM[g]], w = S.P[IDX['wrist.' + sd]]; if (!A || !B || !G['1']) return;
+  const mid = x => mul(add(x[1].a, x[1].b), 0.5), m = add(mul(mid(A), 0.6), mul(mid(B), 0.4)), r = A[1].r + G['1'][2].r;
+  fitThumb(sd, add(m, mul(unit(sub(m, w)), r)), false); }
+function thumbIn(sd) { S = solve(pose); const G = fingerSegs(sd); if (!G['4']) return; fitThumb(sd, mul(add(G['4'][0].a, G['4'][2].b), 0.5), true); }
+// 손 모양 틀 (값은 왼·오른 같음). fn이 있으면 값을 넣은 뒤 그 함수로 마무리 (맞대기 등)
+const FISTV = {index: 92, middle: 92, ring: 92, little: 92, 'index.3': 15, 'middle.3': 15, 'ring.3': 15, 'little.3': 15};
+const T_OUT = {thumb: 35, 'thumb.lift': 10, 'thumb.cross': 30, 'thumb.opp': 25, 'thumb.3': 10};   // 주먹 위로 접은 엄지 (검지·중지 가운데 마디 위)
+const T_IN = {thumb: 30, 'thumb.lift': -5, 'thumb.cross': 45, 'thumb.opp': 15};                      // 손바닥 안으로 접은 엄지 (손가락 밑, 시작값: thumbIn이 다듬음)
+const HANDS = [
+  ['휴식', null],
+  ['편 손', {thumb: 0, index: 0, middle: 0, ring: 0, little: 0, spread: 0}],
+  ['주먹 (엄지 밖)', {...FISTV, ...T_OUT}, sd => thumbOut(sd)],
+  ['주먹 (엄지 안)', {...FISTV, ...T_IN}, sd => thumbIn(sd)],
+  ['가리키기', {...FISTV, index: 0, 'index.3': 0, ...T_OUT}, sd => thumbOut(sd, 'middle', 'ring')],
+  ['브이', {...FISTV, index: 0, middle: 0, 'index.3': 0, 'middle.3': 0, 'index.spread': 8, 'middle.spread': -8, ...T_OUT, 'thumb.cross': 40}, sd => thumbOut(sd, 'ring', 'little')],
+  ['OK', {thumb: 20, index: 40, middle: 8, ring: 12, little: 16, spread: 10, 'thumb.lift': 25, 'thumb.opp': 40, 'thumb.cross': 10}, sd => { touchTips(sd, 'index'); settleThumb(sd, tipPos(sd, 'thumb')); }],
+  ['엄지 척', {...FISTV, thumb: 0, 'thumb.lift': 5, 'thumb.cross': -15, 'thumb.opp': 0}],
+  ['행운 (꼬기)', {...FISTV, index: 5, middle: 5, 'index.3': 0, 'middle.3': 0, 'index.1': 22, 'middle.1': -18, 'index.spread': -10, 'middle.spread': 20, ...T_OUT, 'thumb.cross': 40}, sd => thumbOut(sd, 'ring', 'little')],
+  ['뿔', {...FISTV, index: 0, little: 0, 'index.3': 0, 'little.3': 0, 'index.spread': 5, 'little.spread': 8, ...T_OUT, 'thumb.cross': 40}, sd => thumbOut(sd, 'middle', 'ring')],
+  ['전화', {...FISTV, little: 0, 'little.3': 0, 'little.spread': 15, thumb: 0, 'thumb.lift': 20, 'thumb.cross': -15, 'thumb.opp': 5}],
+  ['잡기', {thumb: 30, index: 60, middle: 65, ring: 70, little: 75, 'thumb.lift': 30, 'thumb.opp': 30}, sd => settleThumb(sd, tipPos(sd, 'thumb'))],
+];
+function snapThumb(sd) {   // 엄지 끝을 다른 손가락 끝 가까이(두 끝 굵기 합의 2.5배 안) 놓으면 맞닿게
+  const a = tipPos(sd, 'thumb'), R = fingerRadii(), S2 = sd === 'left' ? 'L' : 'R'; let best = null, bd = Infinity;
+  for (const f of ['index', 'middle', 'ring', 'little']) { const b = tipPos(sd, f), lim = 2.5 * ((R['finger1-3.' + S2] || 0.03) + (R['finger' + FNUM[f] + '-3.' + S2] || 0.03)), d = norm(sub(a, b)); if (d < lim && d < bd) { bd = d; best = f; } }
+  if (best) { touchTips(sd, best); setMsg('엄지와 ' + {index: '검지', middle: '중지', ring: '약지', little: '소지'}[best] + ' 끝을 맞댔습니다'); }
+}
+function applyHand(sd, k) {
+  const h = HANDS[k]; clearHand(sd); if (!h[1]) return;
+  for (const [key, v] of Object.entries(h[1])) if (hasV(sd, key)) setV(sd, key, v);
+  for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) if (hasV(sd, f) && (pose.values || {})[hk(sd, f)] === undefined) setV(sd, f, restV(sd, f));
+  for (const f of ['index', 'middle', 'ring', 'little']) if (hasV(sd, f) && getV(sd, f) >= 80) fitCurl(sd, f);   // 주먹으로 접은 손가락: 손끝이 손바닥 겉면에 닿게 (표 값 92는 손등을 뚫음)
+  if (h[2]) h[2](sd);
 }
 function clampTw(n, v) {   // 비틀림 범위가 있는 관절은 고리로 범위 밖까지 못 돌림 (몸 기준 값 = 값 × 왼 1·오른 -1)
   const L = limOf(n, 'twist'); if (!L || !n.startsWith('elbow')) return v; const s = n.endsWith('.right') ? -1 : 1;
@@ -416,7 +555,7 @@ cvs.addEventListener('pointermove', e => {
 });
 const up = e => {
   pts.delete(e.pointerId);
-  if (drag) { if (drag.h.kind === 'target') snapTarget(drag.h.nm); if ((drag.h.kind === 'pelvis' || drag.h.kind === 'nape') && down0 && Math.hypot(ndc(e).x - down0.x, ndc(e).y - down0.y) < 5) select(drag.h.kind === 'pelvis' ? 'pelvis' : 'neck'); drag = null; orbit.enabled = true; S = solve(pose); update(); refreshSliders(); return; }
+  if (drag) { if (drag.h.kind === 'target') snapTarget(drag.h.nm); if (drag.h.kind === 'tip' && drag.h.nm.endsWith('.thumb')) snapThumb(drag.h.nm.split('.')[0]); if ((drag.h.kind === 'pelvis' || drag.h.kind === 'nape') && down0 && Math.hypot(ndc(e).x - down0.x, ndc(e).y - down0.y) < 5) select(drag.h.kind === 'pelvis' ? 'pelvis' : 'neck'); drag = null; orbit.enabled = true; S = solve(pose); update(); refreshSliders(); return; }
   if (down && !gizmo.dragging) { const q = ndc(e);
     if (Math.hypot(q.x - down.x, q.y - down.y) < 7 && performance.now() - down.t < 600 && body && body.visible) {
       ray.setFromCamera(q.v, cam); const hit = ray.intersectObject(body)[0];
@@ -473,26 +612,35 @@ function refreshSliders() {
     const lo = Math.min(L[0], v) - 10, hi = Math.max(L[1], v) + 10, X = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%', out = v < L[0] - 4 || v > L[1] + 4;
     return `<div class="mr${out ? ' bad' : ''}"><span>${axLabel(n, a)}</span><span class="bar" title="범위 ${L[0]}° ~ ${L[1]}°"><i style="left:${X(L[0])};width:calc(${X(L[1])} - ${X(L[0])})"></i><b style="left:${X(v)}"></b></span><span>${v.toFixed(0)}°</span></div>`;
   }).join('') + '<p class="hint">막대의 밝은 칸 = 관절 범위, 점 = 지금 값.</p></div>';
-  const FING = [['thumb', '엄지', 70], ['index', '검지', 95], ['middle', '중지', 95], ['ring', '약지', 95], ['little', '소지', 95]];
-  const HANDS = [['휴식', null], ['편 손', [0, 0, 0, 0, 0]], ['주먹', [70, 90, 90, 90, 90]], ['가리키기', [70, 0, 90, 90, 90]], ['잡기', [40, 60, 65, 70, 75]]];
-  if (n.startsWith('wrist.')) {   // 손가락: 자세 values의 hand.<쪽>.<손가락>(0 폄 ~ 95 굽힘)과 hand.<쪽>.spread(벌림). 값이 없으면 휴식 손.
+  if (n.startsWith('wrist.')) {   // 손: 자세 values의 hand.<쪽>.* (checks.js HR 표). 값이 없으면 휴식 손.
     const sd = n.split('.')[1], gv = Math.round(gripOf(sd));
-    h += '<div class="fingers"><b>손 모양</b>' + HANDS.map(([t], k) => `<button class="gp" data-k="${k}">${t}</button>`).join('') +
-      `<label class="sl">쥐기<input type="range" id="s_grip" min="0" max="100" step="1" value="${gv}"><input type="number" class="num" id="o_grip" min="0" max="100" step="1" value="${gv}" aria-label="쥐기 값 (0 휴식 손, 100 주먹)"></label>` +
-      `<label class="sl">벌림<input type="range" id="s_f_spread" min="-10" max="25" step="1" value="${Math.round(spreadVal(sd))}"><input type="number" class="num" id="o_f_spread" min="-10" max="25" step="1" value="${Math.round(spreadVal(sd))}" aria-label="손가락 벌림 값"></label>` +
-      FING.map(([f, t, mx]) => { const v = Math.round(fingerVal(sd, f)); return `<label class="sl">${t}<input type="range" id="s_f_${f}" min="0" max="${mx}" step="1" value="${v}"><input type="number" class="num" id="o_f_${f}" min="0" max="${mx}" step="1" value="${v}" aria-label="${t} 굽힘 값"></label>`; }).join('') +
-      '<p class="hint">보라 공(손가락 끝)을 끌어도 굽힘이 바뀝니다.</p></div>';
+    const row = (key, label) => { if (key !== 'grip' && !hasV(sd, key)) return ''; const r = key === 'grip' ? [0, 100] : handRange(key), v = Math.round(key === 'grip' ? gv : getV(sd, key)), id = key.replace(/\./g, '_');
+      return `<label class="sl">${label}<input type="range" id="s_h_${id}" data-k="${key}" min="${r[0]}" max="${r[1]}" step="1" value="${v}"><input type="number" class="num" id="o_h_${id}" min="${r[0]}" max="${r[1]}" step="1" value="${v}" aria-label="${label} 값"></label>`; };
+    const FG = [['index', '검지'], ['middle', '중지'], ['ring', '약지'], ['little', '소지']];
+    h += '<div class="fingers"><b>손 모양</b><div class="hp">' + HANDS.map(([t], k) => `<button class="gp" data-k="${k}">${t}</button>`).join('') + '</div>' +
+      row('grip', '쥐기') + row('spread', '벌림') +
+      `<details open><summary>엄지</summary>${row('thumb', '굽힘')}${row('thumb.lift', '들기 (손바닥 앞으로)')}${row('thumb.cross', '가로지르기 (새끼 쪽)')}${row('thumb.opp', '맞섬 (바닥이 손가락 쪽)')}${row('thumb.2', '가운데 마디')}${row('thumb.3', '끝 마디')}` +
+      `<div class="row">${FG.map(([f, t]) => `<button class="touch" data-f="${f}">엄지↔${t} 맞대기</button>`).join('')}</div></details>` +
+      FG.map(([f, t]) => `<details><summary>${t}</summary>${row(f, '굽힘 (묶음)')}${row(f + '.1', '뿌리 마디 +')}${row(f + '.2', '가운데 마디 +')}${row(f + '.3', '끝 마디 +')}${row(f + '.spread', '벌림 (− 모음·꼬기)')}</details>`).join('') +
+      '<p class="hint">보라 공(손가락 끝)을 끌면 그 손가락이 따라옵니다. 엄지 끝 공을 다른 손가락 끝 가까이 놓으면 맞닿습니다. 벌림을 줄이면 이웃 손가락에 닿는 데서 멈춥니다(앞뒤로 비켜 지나가면 꼬기).</p></div>';
   }
   box.innerHTML = h;
   if (n.startsWith('wrist.')) {
-    const sd = n.split('.')[1], bind = (sl, nu, set) => { sl.addEventListener('pointerdown', push); sl.addEventListener('input', () => { nu.value = sl.value; set(+sl.value); });
-      nu.addEventListener('focus', push); nu.addEventListener('change', () => { sl.value = nu.value; set(+nu.value); }); };
-    for (const [f, , mx] of FING) bind($('s_f_' + f), $('o_f_' + f), v => { setFinger(sd, f, Math.max(0, Math.min(mx, v || 0))); S = solve(pose); update(); });
-    bind($('s_f_spread'), $('o_f_spread'), v => { pose.values = pose.values || {}; pose.values['hand.' + sd + '.spread'] = Math.max(-10, Math.min(25, v || 0)); S = solve(pose); update(); });
-    bind($('s_grip'), $('o_grip'), v => { setGrip(sd, v); S = solve(pose); update(); for (const [f] of FING) { const x = Math.round(fingerVal(sd, f)); $('s_f_' + f).value = x; $('o_f_' + f).value = x; } });
-    for (const el of box.querySelectorAll('button.gp')) el.onclick = () => { push(); const hv = HANDS[+el.dataset.k][1];
-      if (!hv) { for (const f of Object.keys(FNUM)) delete (pose.values || {})['hand.' + sd + '.' + f]; delete pose.rotations['hand_tip.' + sd]; }
-      else hv.forEach((v, k) => setFinger(sd, FING[k][0], v)); S = solve(pose); update(); refreshSliders(); };
+    const sd = n.split('.')[1];
+    const refreshHand = () => { for (const el of box.querySelectorAll('input[type=range][data-k]')) { const k = el.dataset.k, v = Math.round(k === 'grip' ? gripOf(sd) : getV(sd, k)); el.value = v; el.nextElementSibling.value = v; } };
+    const setKey = (k, v) => {
+      if (k === 'grip') { setGrip(sd, v); return; }
+      if (!/spread/.test(k)) { setV(sd, k, v); return; }
+      const v0 = getV(sd, k), o0 = Math.max(0.05, fingerOverlap(sd)[0]); setV(sd, k, v);   // 벌림: 이웃 손가락을 더 파고들면 닿는 데까지만
+      if (fingerOverlap(sd)[0] <= o0 + 1e-3) return; let lo = 0, hi = 1;
+      for (let it = 0; it < 7; it++) { const t = (lo + hi) / 2; setV(sd, k, v0 + t * (v - v0)); if (fingerOverlap(sd)[0] <= o0 + 1e-3) lo = t; else hi = t; }
+      setV(sd, k, v0 + lo * (v - v0));
+    };
+    for (const sl of box.querySelectorAll('input[type=range][data-k]')) { const nu = sl.nextElementSibling, k = sl.dataset.k;
+      const set = v => { setKey(k, v || 0); S = solve(pose); update(); refreshHand(); };
+      sl.addEventListener('pointerdown', push); sl.addEventListener('input', () => set(+sl.value)); nu.addEventListener('focus', push); nu.addEventListener('change', () => set(+nu.value)); }
+    for (const el of box.querySelectorAll('button.gp')) el.onclick = () => { push(); applyHand(sd, +el.dataset.k); S = solve(pose); update(); refreshHand(); };
+    for (const el of box.querySelectorAll('button.touch')) el.onclick = () => { push(); touchTips(sd, el.dataset.f); S = solve(pose); update(); refreshHand(); };
   }
 
 
@@ -703,6 +851,6 @@ function fuzz(n = 300, seed = 1) {
     for (const [key, e] of Object.entries(overs())) { const d = e - (base[key] || 0); if (d > worst[0]) worst = [d, key]; } }
   pose = keep; reset(); return {over: +worst[0].toFixed(2), at: worst[1], ok: worst[0] <= 4};
 }
-window.__pe = {shoulderROM: n => shoulderROM(n), measured: n => measured(n), limOf, setSpine, fuzz, fitRanges, clampAxes, dragNape, limited: (f, skip) => limited(f, skip), overs: () => overs(), get lastFit() { return lastFit; }, dragTip, tipPos, fingerVal, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
+window.__pe = {shoulderROM: n => shoulderROM(n), measured: n => measured(n), limOf, setSpine, fuzz, fitRanges, clampAxes, dragNape, limited: (f, skip) => limited(f, skip), overs: () => overs(), get lastFit() { return lastFit; }, dragTip, tipPos, fingerVal, getV, setV, applyHand, touchTips, fingerOverlap, thumbOverlap, fingerSegs, HANDS, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
 
 cvs.addEventListener('pointerleave', () => { ptr = null; need = true; });
