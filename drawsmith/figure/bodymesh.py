@@ -17,6 +17,7 @@
      "keep": [{"bone": "lowerarm01.{S}"}]}
 
 bend: 맞추지 않는 뼈(손가락 등)를 부모를 따른 뒤 제 머리 관절에서 축 둘레로 더 굽힌다.
+  한 뼈에 여러 개를 적으면 적힌 순서대로 돈다 (손가락: 벌림 다음 굽힘). keep도 bend 뼈에 쓸 수 있다.
 `{"bone", "axis": 식 (쉬는 자세 메시 좌표 방향, 부모 회전을 따라 돎), "angle": 숫자 또는 {"pose": [관절, "flex"]},
 "factor": 배수}`. `pose`는 자세 파일 rotations의 그 관절 값 (없으면 0). angle은 `{"value": 이름, "default": 각도}`도 된다:
 자세 파일 `values`의 그 이름 값, 없으면 default. 예: 손가락마다 `hand.right.index` 같은 값을 두고 마디마다 배수를 달리 준다.
@@ -141,21 +142,30 @@ def _about(R, p) -> np.ndarray:
 
 
 def bend_angle(a, angles: dict, w: str, values: dict | None = None) -> float:
-    """bend 각도: 숫자, {"pose": [관절, 축]} = 자세 rotations 값 (없으면 0),
-    {"value": 이름, "default": 각도} = 자세 values 값 (없으면 default, 그것도 없으면 0)."""
+    """bend 각도: 숫자, {"pose": [관절, 축], "default": 각도} = 자세 rotations 값 (없으면 default, 그것도 없으면 0),
+    {"value": 이름, "default": 각도} = 자세 values 값 (없으면 default, 그것도 없으면 0),
+    {"add": [각도, ...]} = 합, {"mul": [수, 각도]} = 곱."""
     if isinstance(a, (int, float)) and not isinstance(a, bool):
         return float(a)
-    if isinstance(a, dict) and set(a) == {"pose"} and isinstance(a["pose"], list) and len(a["pose"]) == 2 \
-            and all(isinstance(x, str) for x in a["pose"]) and a["pose"][1] in ("flex", "abduct", "twist"):
-        v = (angles.get(a["pose"][0]) or {}).get(a["pose"][1], 0.0)
-        return float(v)
+    if isinstance(a, dict) and "pose" in a and set(a) <= {"pose", "default"} and isinstance(a["pose"], list) \
+            and len(a["pose"]) == 2 and all(isinstance(x, str) for x in a["pose"]) \
+            and a["pose"][1] in ("flex", "abduct", "twist"):
+        r = angles.get(a["pose"][0]) or {}
+        if a["pose"][1] in r:
+            return float(r[a["pose"][1]])
+        return bend_angle(a.get("default", 0), angles, w + ".default", values)
     if isinstance(a, dict) and "value" in a and set(a) <= {"value", "default"} and isinstance(a["value"], str):
         vals = values or {}
         if a["value"] in vals:
             return float(vals[a["value"]])
         return bend_angle(a.get("default", 0), angles, w + ".default", values)
-    raise BodyMeshError('angle은 숫자, {"pose": [관절, "flex"|"abduct"|"twist"]}, '
-                        '{"value": 이름, "default": 각도} 중 하나여야 합니다.', w)
+    if isinstance(a, dict) and set(a) == {"add"} and isinstance(a["add"], list):
+        return sum(bend_angle(x, angles, f"{w}.add[{i}]", values) for i, x in enumerate(a["add"]))
+    if isinstance(a, dict) and set(a) == {"mul"} and isinstance(a["mul"], list) and len(a["mul"]) == 2 \
+            and isinstance(a["mul"][0], (int, float)) and not isinstance(a["mul"][0], bool):
+        return float(a["mul"][0]) * bend_angle(a["mul"][1], angles, w + ".mul[1]", values)
+    raise BodyMeshError('angle은 숫자, {"pose": [관절, "flex"|"abduct"|"twist"], "default": 각도}, '
+                        '{"value": 이름, "default": 각도}, {"add": [...]}, {"mul": [수, 각도]} 중 하나여야 합니다.', w)
 
 
 def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list:
@@ -170,7 +180,7 @@ def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list
         if c not in bones:
             raise BodyMeshError(f"뼈가 없습니다: {c!r}", w + ".bone")
         if c not in aims:
-            raise BodyMeshError(f"keep 뼈는 aim이 있어야 합니다: {c!r}", w + ".bone")
+            raise BodyMeshError(f"keep 뼈는 aim이나 bend가 있어야 합니다: {c!r}", w + ".bone")
         p = bones[c].get("parent")
         if p is None:
             raise BodyMeshError(f"keep 뼈는 부모가 있어야 합니다: {c!r}", w + ".bone")
@@ -319,7 +329,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         fac = it.get("factor", 1.0)
         if not isinstance(fac, (int, float)) or isinstance(fac, bool):
             raise BodyMeshError("factor는 숫자여야 합니다.", w + ".factor")
-        bends[b] = (ax / np.linalg.norm(ax), np.radians(ang * float(fac)))
+        bends.setdefault(b, []).append((ax / np.linalg.norm(ax), np.radians(ang * float(fac))))
 
     W, Ws = {}, {}   # W: 뼈 자세(자식이 물려받음), Ws: 스키닝 행렬(stretch는 이 뼈와 맞추지 않은 자손 뼈에만)
     for b in order:
@@ -350,8 +360,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
                     a0 = (tb - head[b]) / L0
                     k = float(np.linalg.norm(to - (T[:3, :3] @ head[b] + T[:3, 3]))) / L0
                     S = _about(np.eye(3) + (k - 1.0) * np.outer(a0, a0), head[b])
-        if b in bends:
-            ax, ang = bends[b]
+        for ax, ang in bends.get(b, ()):   # 같은 뼈에 여럿이면 적힌 순서대로 (예: 벌림 다음 굽힘)
             if ang:
                 ph = T[:3, :3] @ head[b] + T[:3, 3]
                 T = _about(_axis_angle(T[:3, :3] @ ax, ang), ph) @ T
@@ -380,7 +389,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         vb[idx[upd]] = bi[b]
     P = np.where(ws[:, None] > 0, acc / np.maximum(ws, 1e-12)[:, None], V)
 
-    zones = keep_zones(_expand(spec.get("keep", []), sides, "keep"), bones, wts, n, aims, order)
+    zones = keep_zones(_expand(spec.get("keep", []), sides, "keep"), bones, wts, n, set(aims) | set(bends), order)
     for z in zones:
         p, c, idx = z["parent"], z["bone"], z["vertices"]
         piv = W[c][:3, :3] @ head[c] + W[c][:3, 3]

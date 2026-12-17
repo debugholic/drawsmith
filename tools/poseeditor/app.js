@@ -39,13 +39,14 @@ const boneGeo = new THREE.BufferGeometry(); boneGeo.setAttribute('position', new
 const bones = new THREE.LineSegments(boneGeo, new THREE.LineBasicMaterial({color: 0x3d63b8, depthTest: false}));
 bones.renderOrder = 4; bones.visible = false; scene.add(bones);
 // 손잡이
-const HCOL = {target: 0xc8371e, pole: 0xe39a2b, pelvis: 0x3d63b8, acro: 0x2f9e6e};
+const HCOL = {target: 0xc8371e, pole: 0xe39a2b, pelvis: 0x3d63b8, acro: 0x2f9e6e, tip: 0x7a5aa6};
 const handles = [];
 const mkH = (kind, nm) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({color: HCOL[kind], depthTest: false, transparent: true, opacity: .92}));
   m.renderOrder = 6; scene.add(m); handles.push({kind, nm, m}); };
 for (const nm of Object.keys(CH)) { mkH('target', nm); mkH('pole', nm); }
 mkH('pelvis', 'pelvis');
 for (const side of ['left', 'right']) if (IDX['clavicle.' + side] !== undefined) mkH('acro', side);   // 견봉: 견갑 내밈·모음·올림
+for (const side of ['left', 'right']) for (const f of ['thumb', 'index', 'middle', 'ring', 'little']) mkH('tip', side + '.' + f);   // 손가락 끝 (손목을 골랐을 때만 보임)
 // ---------- 몸 메시 (bodymesh.pose와 같은 계산) ----------
 let MESH = null, geo = null, body = null;
 const b64 = (s, T) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
@@ -64,9 +65,10 @@ function boneT() {
   for (const b of MESH.bones) {
     let X = T[b.parent]; const h = add(b.head, off), tl = add(b.tail, off);
     if (b.bend) {   // 손가락 등: 부모를 따른 뒤 제 머리 관절에서 축 둘레로 (drawsmith bodymesh bend와 같음)
-      const ang = a => typeof a === 'number' ? a : a.value !== undefined ? ((pose.values || {})[a.value] ?? ang(a.default ?? 0)) : ((pose.rotations || {})[a.pose[0]] || {})[a.pose[1]] || 0;
-      const deg = ang(b.bend.angle) * b.bend.factor;
-      if (deg) X = about(axisAngle(mv(X.R, b.bend.axis), deg), add(mv(X.R, h), X.t), X);
+      for (const bd of b.bend) {   // 여럿이면 적힌 순서대로 (벌림 다음 굽힘)
+        const deg = bendAngle(bd.angle) * bd.factor;
+        if (deg) X = about(axisAngle(mv(X.R, bd.axis), deg), add(mv(X.R, h), X.t), X);
+      }
       T.push(X); TS.push(X); continue;
     }
     const ph = add(mv(X.R, h), X.t), cur = mv(X.R, sub(tl, h)), d = ex(b.dir);
@@ -85,6 +87,14 @@ function boneT() {
   return {T, TS};
 }
 function rodr(k, a, u) { const c = Math.cos(a), s = Math.sin(a), kd = dot(k, u); return add(add(mul(u, c), mul(cross(k, u), s)), mul(k, kd * (1 - c))); }
+// bend 각도 (drawsmith bodymesh.bend_angle과 같은 문법): 숫자, {pose, default}, {value, default}, {add}, {mul}
+function bendAngle(a) {
+  if (typeof a === 'number') return a;
+  if (a.add) return a.add.reduce((t, x) => t + bendAngle(x), 0);
+  if (a.mul) return a.mul[0] * bendAngle(a.mul[1]);
+  if (a.value !== undefined) { const v = (pose.values || {})[a.value]; return v !== undefined ? v : bendAngle(a.default ?? 0); }
+  const r = (pose.rotations || {})[a.pose[0]] || {}; return r[a.pose[1]] !== undefined ? r[a.pose[1]] : bendAngle(a.default ?? 0);
+}
 function skin(out) {
   const {T, TS} = boneT(), off = S.P[0], n = MESH.count, V = MESH.V, BI = MESH.BI, BW = MESH.BW, HW = MESH.HW, K = MESH.K;
   const Rf = TS.map(x => [x.R[0][0], x.R[0][1], x.R[0][2], x.R[1][0], x.R[1][1], x.R[1][2], x.R[2][0], x.R[2][1], x.R[2][2], x.t[0], x.t[1], x.t[2]]);
@@ -153,7 +163,7 @@ function update() {
   for (const h of handles) h.m.position.set(...handlePos(h));
   need = true;
 }
-function handlePos(h) { if (h.kind === 'target') return pose.ik[h.nm].target; if (h.kind === 'pole') return S.P[CH[h.nm][1]]; if (h.kind === 'acro') return acroPos(h.nm); return S.P[0]; }
+function handlePos(h) { if (h.kind === 'target') return pose.ik[h.nm].target; if (h.kind === 'pole') return S.P[CH[h.nm][1]]; if (h.kind === 'acro') return acroPos(h.nm); if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'); return tipPos(sd, f) || S.P[0]; } return S.P[0]; }
 let fitted = false;
 function resize() {
   const w = cvs.clientWidth, h = cvs.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
@@ -170,7 +180,8 @@ function render() {
   const w = cvs.clientWidth, h = cvs.clientHeight, sc = cam.position.distanceTo(orbit.target) * 0.012;
   for (const hd of handles) { let f = 1;
     if (hidden) { const s = toScreen(handlePos(hd)), d = ptr ? Math.hypot(s[0] - ptr.x, s[1] - ptr.y) : 1e9; f = d < 90 ? 1 : d < 150 ? (150 - d) / 60 : 0; }
-    hd.m.material.opacity = 0.92 * f; hd.m.scale.setScalar((hd.kind === 'pole' ? sc * 0.85 : sc) * (0.6 + 0.4 * f)); hd.m.visible = showH && f > 0.02; }
+    if (hd.kind === 'tip') f = sel === 'wrist.' + hd.nm.split('.')[0] ? 1 : 0;   // 손가락 끝 공은 그 손목을 골랐을 때만
+    hd.m.material.opacity = 0.92 * f; hd.m.scale.setScalar((hd.kind === 'pole' ? sc * 0.85 : hd.kind === 'tip' ? sc * 0.4 : sc) * (0.6 + 0.4 * f)); hd.m.visible = showH && f > 0.02; }
   renderer.setViewport(0, 0, w, h); renderer.setScissorTest(false); renderer.render(scene, cam);
   const gh = gizmo.getHelper(), gv = gh.visible; gh.visible = false;
   for (const hd of handles) hd.m.scale.multiplyScalar(0.7);
@@ -216,12 +227,35 @@ const rotAbout = (q, c, R) => add(c, mv(R, sub(q, c)));
 const carry = (names, c, R) => { for (const nm of names) { const e = N[CH[nm][2]]; if (locks.has(e)) continue; pose.ik[nm].target = rotAbout(pose.ik[nm].target, c, R); pose.ik[nm].pole = mv(R, pose.ik[nm].pole); } };
 const rot = n => (pose.rotations[n] = pose.rotations[n] || {});
 // 손가락 값: values에 없으면 예전 자세의 hand_tip flex (몸 파일 bend의 default와 같음)
-const fingerVal = (sd, f) => { const v = (pose.values || {})['hand.' + sd + '.' + f]; return v !== undefined ? v : ((pose.rotations['hand_tip.' + sd] || {}).flex || 0); };
+// 손가락 값: values에 없으면 몸 파일 bend의 기본값 (예전 자세의 hand_tip flex, 그것도 없으면 휴식 손)
+const FNUM = {thumb: 1, index: 2, middle: 3, ring: 4, little: 5};
+const curlEntry = (sd, f) => { if (!MESH) return null; const b = MESH.bones.find(x => x.name === 'finger' + FNUM[f] + '-1.' + (sd === 'left' ? 'L' : 'R'));
+  return b && b.bend ? b.bend.find(e => e.angle && e.angle.value === 'hand.' + sd + '.' + f) : null; };
+const fingerVal = (sd, f) => { const v = (pose.values || {})['hand.' + sd + '.' + f]; if (v !== undefined) return v; const e = curlEntry(sd, f); return e ? bendAngle(e.angle) : 0; };
+const spreadVal = sd => (pose.values || {})['hand.' + sd + '.spread'] || 0;
 function setFinger(sd, f, v) {
   pose.values = pose.values || {};
   const ht = pose.rotations['hand_tip.' + sd];
-  if (ht && ht.flex !== undefined) { for (const [g] of [['thumb'], ['index'], ['middle'], ['ring'], ['little']]) if (pose.values['hand.' + sd + '.' + g] === undefined) pose.values['hand.' + sd + '.' + g] = ht.flex; delete pose.rotations['hand_tip.' + sd]; }
+  if (ht && ht.flex !== undefined) { for (const g of Object.keys(FNUM)) if (pose.values['hand.' + sd + '.' + g] === undefined) pose.values['hand.' + sd + '.' + g] = Math.round(fingerVal(sd, g)); delete pose.rotations['hand_tip.' + sd]; }
   pose.values['hand.' + sd + '.' + f] = Math.round(v);
+}
+// 손가락 끝 공: 끝을 끌면 그 손가락 굽힘이 바뀜 (끝이 움직이는 방향으로 사영)
+const FMAX = {thumb: 70, index: 95, middle: 95, ring: 95, little: 95};
+function tipPos(sd, f) {
+  if (!MESH) return null; const {T} = boneT(), S2 = sd === 'left' ? 'L' : 'R', k = MESH.bones.findIndex(x => x.name === 'finger' + FNUM[f] + '-3.' + S2);
+  if (k < 0) return null; const b = MESH.bones[k], X = T[k + 1], off = S.P[0]; return add(mv(X.R, add(b.tail, off)), X.t);
+}
+// 쥐기: 0 = 휴식 손, 100 = 주먹 (엄지 70, 나머지 90). 손가락마다 휴식 값과 주먹 값 사이를 고르게 나눔.
+const FIST = {thumb: 70, index: 90, middle: 90, ring: 90, little: 90};
+const restVal = (sd, f) => { const e = curlEntry(sd, f); if (!e) return 0; const keep = pose.values, ht = pose.rotations['hand_tip.' + sd]; pose.values = {}; if (ht) delete pose.rotations['hand_tip.' + sd];
+  const v = bendAngle(e.angle); pose.values = keep; if (ht) pose.rotations['hand_tip.' + sd] = ht; return v; };
+function gripOf(sd) { let t = 0; for (const f of Object.keys(FNUM)) { const r = restVal(sd, f); t += Math.max(0, Math.min(1, (fingerVal(sd, f) - r) / ((FIST[f] - r) || 1))); } return 100 * t / 5; }
+function setGrip(sd, g) { for (const f of Object.keys(FNUM)) { const r = restVal(sd, f); setFinger(sd, f, r + (FIST[f] - r) * Math.max(0, Math.min(100, g)) / 100); } }
+function dragTip(sd, f, dw) {
+  const c0 = fingerVal(sd, f), p0 = tipPos(sd, f), keep = (pose.values || {})['hand.' + sd + '.' + f], hadV = keep !== undefined;
+  setFinger(sd, f, c0); pose.values['hand.' + sd + '.' + f] = c0 + 5; const p1 = tipPos(sd, f); pose.values['hand.' + sd + '.' + f] = c0;
+  const j = mul(sub(p1, p0), 1 / 5), jj = dot(j, j); if (jj < 1e-12) return;
+  setFinger(sd, f, Math.max(0, Math.min(FMAX[f], c0 + dot(dw, j) / jj)));
 }
 function clampTw(n, v) {   // 비틀림 범위가 있는 관절은 고리로 범위 밖까지 못 돌림 (몸 기준 값 = 값 × 왼 1·오른 -1)
   const L = limOf(n, 'twist'); if (!L || !n.startsWith('elbow')) return v; const s = n.endsWith('.right') ? -1 : 1;
@@ -344,7 +378,7 @@ cvs.addEventListener('pointerdown', e => {
   for (const s of insets) { const r = s.rect; if (r && q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h) { setYaw(s === insets[0] ? 90 : 0); e.stopImmediatePropagation(); return; } }
   if (showH && !gizmo.axis) {
     let best = null, bd = e.pointerType === 'mouse' ? 18 : 30;
-    for (const h of handles) { const s = toScreen(handlePos(h)), d = Math.hypot(s[0] - q.x, s[1] - q.y); if (s[2] < 1 && d < bd) { bd = d; best = h; } }
+    for (const h of handles) { if (h.kind === 'tip' && sel !== 'wrist.' + h.nm.split('.')[0]) continue; const s = toScreen(handlePos(h)), d = Math.hypot(s[0] - q.x, s[1] - q.y), lim = h.kind === 'tip' ? bd * 0.6 : bd; if (s[2] < 1 && d < lim) { bd = d; best = h; } }
     if (best) {
       push(); const p0 = new THREE.Vector3(...handlePos(best)), n = new THREE.Vector3(); cam.getWorldDirection(n);
       drag = {h: best, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, p0), last: p0}; used = {legMove: 0};
@@ -361,6 +395,7 @@ cvs.addEventListener('pointermove', e => {
   if (h.kind === 'target') { pose.ik[h.nm].target = add(pose.ik[h.nm].target, dw); if (h.nm.startsWith('arm')) clavFollow(h.nm.split('.')[1]); if (assistOn) assist(h.nm); }
   else if (h.kind === 'pole') { pose.ik[h.nm].pole = sub(add(S.P[CH[h.nm][1]], dw), S.P[CH[h.nm][0]]); if (h.nm.startsWith('arm')) clavFollow(h.nm.split('.')[1]); }
   else if (h.kind === 'acro') dragAcro(h.nm, dw);
+  else if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'); dragTip(sd, f, dw); }
   else { pose.curves[0].points = pose.curves[0].points.map(p => add(p, dw)); for (const nm of Object.keys(CH)) if (!locks.has(N[CH[nm][2]])) pose.ik[nm].target = add(pose.ik[nm].target, dw); }
   S = solve(pose); update(); if (sel) syncProxy();
 });
@@ -393,22 +428,27 @@ function refreshSliders() {
     return `<div class="mr${out ? ' bad' : ''}"><span>${axLabel(n, a)}</span><span class="bar" title="범위 ${L[0]}° ~ ${L[1]}°"><i style="left:${X(L[0])};width:calc(${X(L[1])} - ${X(L[0])})"></i><b style="left:${X(v)}"></b></span><span>${v.toFixed(0)}°</span></div>`;
   }).join('') + '<p class="hint">막대의 밝은 칸 = 관절 범위, 점 = 지금 값.</p></div>';
   const FING = [['thumb', '엄지', 70], ['index', '검지', 95], ['middle', '중지', 95], ['ring', '약지', 95], ['little', '소지', 95]];
-  const HANDS = [['편 손', [0, 0, 0, 0, 0]], ['반쯤', [25, 40, 45, 50, 55]], ['주먹', [90, 90, 90, 90, 90]], ['가리키기', [90, 0, 90, 90, 90]], ['쥐기', [40, 60, 65, 70, 75]]];
-  if (n.startsWith('wrist.')) {   // 손가락 굽힘: 자세 values의 hand.<쪽>.<손가락> (몸 파일 bend가 읽음, 0 폄 ~ 95 굽힘)
-    const sd = n.split('.')[1];
+  const HANDS = [['휴식', null], ['편 손', [0, 0, 0, 0, 0]], ['주먹', [70, 90, 90, 90, 90]], ['가리키기', [70, 0, 90, 90, 90]], ['잡기', [40, 60, 65, 70, 75]]];
+  if (n.startsWith('wrist.')) {   // 손가락: 자세 values의 hand.<쪽>.<손가락>(0 폄 ~ 95 굽힘)과 hand.<쪽>.spread(벌림). 값이 없으면 휴식 손.
+    const sd = n.split('.')[1], gv = Math.round(gripOf(sd));
     h += '<div class="fingers"><b>손 모양</b>' + HANDS.map(([t], k) => `<button class="gp" data-k="${k}">${t}</button>`).join('') +
-      FING.map(([f, t, mx]) => { const v = Math.round(fingerVal(sd, f)); return `<label class="sl">${t}<input type="range" id="s_f_${f}" min="0" max="${mx}" step="1" value="${v}"><input type="number" class="num" id="o_f_${f}" min="0" max="${mx}" step="1" value="${v}" aria-label="${t} 굽힘 값"></label>`; }).join('') + '</div>';
+      `<label class="sl">쥐기<input type="range" id="s_grip" min="0" max="100" step="1" value="${gv}"><input type="number" class="num" id="o_grip" min="0" max="100" step="1" value="${gv}" aria-label="쥐기 값 (0 휴식 손, 100 주먹)"></label>` +
+      `<label class="sl">벌림<input type="range" id="s_f_spread" min="-10" max="25" step="1" value="${Math.round(spreadVal(sd))}"><input type="number" class="num" id="o_f_spread" min="-10" max="25" step="1" value="${Math.round(spreadVal(sd))}" aria-label="손가락 벌림 값"></label>` +
+      FING.map(([f, t, mx]) => { const v = Math.round(fingerVal(sd, f)); return `<label class="sl">${t}<input type="range" id="s_f_${f}" min="0" max="${mx}" step="1" value="${v}"><input type="number" class="num" id="o_f_${f}" min="0" max="${mx}" step="1" value="${v}" aria-label="${t} 굽힘 값"></label>`; }).join('') +
+      '<p class="hint">보라 공(손가락 끝)을 끌어도 굽힘이 바뀝니다.</p></div>';
   }
   box.innerHTML = h;
   if (n.startsWith('wrist.')) {
-    const sd = n.split('.')[1];
-    for (const [f, , mx] of FING) {
-      const sl = $('s_f_' + f), nu = $('o_f_' + f), set = v => { setFinger(sd, f, Math.max(0, Math.min(mx, +v || 0))); S = solve(pose); update(); };
-      sl.addEventListener('pointerdown', push); sl.addEventListener('input', () => { nu.value = sl.value; set(sl.value); });
-      nu.addEventListener('focus', push); nu.addEventListener('change', () => { sl.value = nu.value; set(nu.value); });
-    }
-    for (const el of box.querySelectorAll('button.gp')) el.onclick = () => { push(); HANDS[+el.dataset.k][1].forEach((v, k) => setFinger(sd, FING[k][0], v)); S = solve(pose); update(); refreshSliders(); };
+    const sd = n.split('.')[1], bind = (sl, nu, set) => { sl.addEventListener('pointerdown', push); sl.addEventListener('input', () => { nu.value = sl.value; set(+sl.value); });
+      nu.addEventListener('focus', push); nu.addEventListener('change', () => { sl.value = nu.value; set(+nu.value); }); };
+    for (const [f, , mx] of FING) bind($('s_f_' + f), $('o_f_' + f), v => { setFinger(sd, f, Math.max(0, Math.min(mx, v || 0))); S = solve(pose); update(); });
+    bind($('s_f_spread'), $('o_f_spread'), v => { pose.values = pose.values || {}; pose.values['hand.' + sd + '.spread'] = Math.max(-10, Math.min(25, v || 0)); S = solve(pose); update(); });
+    bind($('s_grip'), $('o_grip'), v => { setGrip(sd, v); S = solve(pose); update(); for (const [f] of FING) { const x = Math.round(fingerVal(sd, f)); $('s_f_' + f).value = x; $('o_f_' + f).value = x; } });
+    for (const el of box.querySelectorAll('button.gp')) el.onclick = () => { push(); const hv = HANDS[+el.dataset.k][1];
+      if (!hv) { for (const f of Object.keys(FNUM)) delete (pose.values || {})['hand.' + sd + '.' + f]; delete pose.rotations['hand_tip.' + sd]; }
+      else hv.forEach((v, k) => setFinger(sd, FING[k][0], v)); S = solve(pose); update(); refreshSliders(); };
   }
+
 
   for (const a of ax) { const el = $('s_' + a), nb = $('o_' + a);
     const set = v => { if (locks.has(n) && !/^(ankle|wrist)/.test(n)) return; rot(n)[a] = v; S = solve(pose); update(); syncProxy(); };
@@ -558,6 +598,6 @@ hot?.snapshot?.(() => ({pose, name: $('pname').value}));
 const start = d => { if (!d || !d.pose) {}  if (d && d.pose) { pose = d.pose; $('pname').value = d.name || ''; } else $('pname').value = D.presets[0].name; reset(); select(null); };
 hot?.ready ? hot.ready(start) : start(hot?.data);
 resize(); update(); render();
-window.__pe = {measured: n => measured(n), limOf, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
+window.__pe = {measured: n => measured(n), limOf, dragTip, tipPos, fingerVal, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
 
 cvs.addEventListener('pointerleave', () => { ptr = null; need = true; });
