@@ -74,6 +74,20 @@ function shoulderROM(n) {
   return {e, phi, L, cap, over, twist, twOver, raw};
 }
 const SHT0 = {};   // 어깨 비틀림 0점 (쪽마다 뼈 틀이 달라서): 앱이 처음에 shoulderCalib으로 잰다
+// 손 값 범위 [낮음, 높음, 이름]. 굽힘 묶음은 마디마다 배수로 나뉘고(뿌리 0.95·가운데 1·끝 0.5), 마디 몫(.1 .2 .3)은 그 위에 더함.
+// 벌림: 전체(spread)는 가운데 기준 부채꼴, 손가락마다(.spread)는 + = 가운데에서 멀어짐(가운데는 + = 엄지 쪽). 음수 = 모음, 꼬기는 더 깊은 모음.
+const HNAME = {thumb: '엄지', index: '검지', middle: '중지', ring: '약지', little: '소지'};
+const HR = {curl: [0, 100], thumb: [0, 80], spread: [-3, 25], fspread: [-25, 20], j1: [-30, 40], j2: [-20, 40], j3: [-20, 40], lift: [-20, 60], cross: [-20, 60], opp: [-10, 60]};
+function handRange(key) {
+  const p = key.split('.'), f = p[0], NM = {1: '뿌리 마디', 2: '가운데 마디', 3: '끝 마디'};
+  if (key === 'spread') return [...HR.spread, '손가락 벌림'];
+  if (!HNAME[f]) return null;
+  if (p.length === 1) return [...(f === 'thumb' ? HR.thumb : HR.curl), HNAME[f] + ' 굽힘'];
+  if (p[1] === 'spread') return [...HR.fspread, HNAME[f] + ' 벌림'];
+  if (NM[p[1]]) return [...HR['j' + p[1]], HNAME[f] + ' ' + NM[p[1]]];
+  if (f === 'thumb' && HR[p[1]]) return [...HR[p[1]], '엄지 ' + {lift: '들기', cross: '가로지르기', opp: '맞섬'}[p[1]]];
+  return null;
+}
 const SPINE = ['waist', 'chest', 'neck', 'head'];
 const namesOf = b => SPINE.includes(b) ? [b] : SIDES.map(s => b + '.' + s);
 const KO = {head: '머리', waist: '허리', chest: '가슴', neck: '목', clavicle: '견갑', elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
@@ -98,10 +112,10 @@ function checks() {
     const val = sp ? `숙임 ${a.flex.toFixed(0)}°, 옆 ${a.abduct.toFixed(0)}°, 비틀림 ${a.twist.toFixed(0)}°` : b === 'clavicle' ? `올림 ${a.flex.toFixed(0)}°, ${a.abduct * sg < 0 ? '내밈 ' + (-a.abduct * sg).toFixed(0) : '모음 ' + (a.abduct * sg).toFixed(0)}°` : `굽힘 ${a.flex.toFixed(0)}°`;
     if (msgs.length) { out.push([(s ? KO[s] : '') + KO[b] + ': ' + msgs.join(', ') + ` (${val})`, 'bad']); bad.add(i); }
   }
-  // 손가락 (자세 values): 굽힘 0~95 (엄지 0~70), 벌림 -10~25
-  const FK = {thumb: ['엄지', 70], index: ['검지', 95], middle: ['중지', 95], ring: ['약지', 95], little: ['소지', 95], spread: ['손가락 벌림', 25]};
-  for (const [k, v] of Object.entries(pose.values || {})) { const m = /^hand\.(left|right)\.(\w+)$/.exec(k); if (!m || !FK[m[2]]) continue;
-    const lo = m[2] === 'spread' ? -10 : 0, hi = FK[m[2]][1]; if (v < lo - 4 || v > hi + 4) out.push([KO[m[1]] + '손 ' + FK[m[2]][0] + ': 범위 밖 (' + v + ', ' + lo + '~' + hi + ')', 'bad']); }
+  // 손가락 (자세 values): HR 표 (손가락 굽힘 묶음, 마디 몫, 벌림, 엄지 세 축)
+  for (const [k, v] of Object.entries(pose.values || {})) { const m = /^hand\.(left|right)\.(.+)$/.exec(k); if (!m) continue; const r = handRange(m[2]); if (!r) continue;
+    if (v < r[0] - 4 || v > r[1] + 4) out.push([KO[m[1]] + '손 ' + r[2] + ': 범위 밖 (' + v + ', ' + r[0] + '~' + r[1] + ')', 'bad']); }
+  if (typeof handWarn === 'function') out.push(...handWarn());
   if (out.length === 1 && ok) out.push(['관절 범위 문제 없음', 'good']);
   return {out, bad, c, sp, ok};
 }
