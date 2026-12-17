@@ -10,7 +10,8 @@
      "rig": {"skeleton": "default.mhskel", "weights": "default_weights.mhw"},
      "place": {"joint": "pelvis", "at": "root____head", "unit": 2.36},
      "sides": {"left": "L", "right": "R"},
-     "aim": [{"bone": "upperarm01.{S}", "dir": {"sub": ["elbow.{side}", "shoulder.{side}"]}},
+     "aim": [{"bone": "upperarm01.{S}", "dir": {"sub": ["elbow.{side}", "shoulder.{side}"]},
+              "at": "shoulder.{side}", "stretch": "elbow.{side}", "tail": "lowerarm01.{S}____head"},
              {"bone": "head", "dir": {"sub": ["head_top", "head"]}, "roll": {"turn": ["head", [0, 0, 1]]}}],
      "scale": [{"bone": "head", "factor": 1.08}]}
 
@@ -203,19 +204,26 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -
         try:
             d = ev.vec(it["dir"], w + ".dir")
             r = ev.vec(it["roll"], w + ".roll") if "roll" in it else None
+            at = ev.vec(it["at"], w + ".at") if "at" in it else None
+            to = ev.vec(it["stretch"], w + ".stretch") if "stretch" in it else None
         except fm.MassError as exc:
             raise BodyMeshError(exc.message, exc.where) from None
         if np.linalg.norm(d) < 1e-12:
             raise BodyMeshError("dir이 0 벡터입니다.", w + ".dir")
-        aims[it["bone"]] = (d, r)
+        tj = it.get("tail")
+        if tj is not None and tj not in joints:
+            raise BodyMeshError(f"메시 관절이 없습니다: {tj!r}", w + ".tail")
+        aims[it["bone"]] = (d, r, at, to, joints[tj] if tj is not None else None)
 
-    W = {}
+    W, Ws = {}, {}   # W: 뼈 자세(자식이 물려받음), Ws: 스키닝 행렬(stretch는 이 뼈와 맞추지 않은 자손 뼈에만)
     for b in order:
         p = bones[b].get("parent")
         T = W[p] if p is not None else np.eye(4)
+        S = None
         if b in aims:
             ph = T[:3, :3] @ head[b] + T[:3, 3]
-            cur = T[:3, :3] @ (tail[b] - head[b])
+            tb = aims[b][4] if aims[b][4] is not None else tail[b]
+            cur = T[:3, :3] @ (tb - head[b])
             if np.linalg.norm(cur) > 1e-12:
                 T = _about(_rot_between(cur, aims[b][0]), ph) @ T
             r = aims[b][1]
@@ -226,7 +234,18 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -
                 if np.linalg.norm(f) > 1e-9 and np.linalg.norm(g) > 1e-9:
                     ang = float(np.arctan2(np.cross(f, g) @ ax, f @ g))
                     T = _about(_axis_angle(ax, ang), ph) @ T
+            at, to = aims[b][2], aims[b][3]
+            if at is not None:
+                T = T.copy()
+                T[:3, 3] += at - (T[:3, :3] @ head[b] + T[:3, 3])
+            if to is not None:
+                L0 = float(np.linalg.norm(tb - head[b]))
+                if L0 > 1e-12:
+                    a0 = (tb - head[b]) / L0
+                    k = float(np.linalg.norm(to - (T[:3, :3] @ head[b] + T[:3, 3]))) / L0
+                    S = _about(np.eye(3) + (k - 1.0) * np.outer(a0, a0), head[b])
         W[b] = T
+        Ws[b] = T @ S if S is not None else (Ws[p] if p is not None and b not in aims else T)
 
     names = sorted(bones)
     bi = {b: i for i, b in enumerate(names)}
@@ -243,7 +262,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -
         w = arr[:, 1]
         if idx.size and (idx.min() < 0 or idx.max() >= n):
             raise BodyMeshError(f"가중치 정점 번호가 범위 밖입니다: {b}", "rig.weights")
-        np.add.at(acc, idx, w[:, None] * (Vh[idx] @ W[b].T)[:, :3])
+        np.add.at(acc, idx, w[:, None] * (Vh[idx] @ Ws[b].T)[:, :3])
         np.add.at(ws, idx, w)
         upd = w > best[idx]
         best[idx[upd]] = w[upd]
