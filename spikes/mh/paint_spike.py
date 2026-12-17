@@ -225,7 +225,7 @@ CID = {c_: i for i, c_ in enumerate(PAL)}
 
 # z 버퍼 래스터 (보간한 깊이와 밝기)
 Z = np.full((Hd * SS, Wd * SS), -np.inf); LB = np.zeros_like(Z); CB = np.full(Z.shape, -1)
-TB = np.zeros_like(Z); YB = np.zeros_like(Z); ZB = np.zeros_like(Z); RB = np.full(Z.shape, -1)
+TB = np.zeros_like(Z); YB = np.zeros_like(Z); ZB = np.zeros_like(Z); XB = np.zeros_like(Z); RB = np.full(Z.shape, -1)
 for t in tris:
     xs, ys = px[t], py[t]
     x0, x1 = int(max(np.floor(xs.min()), 0)), int(min(np.ceil(xs.max()), Wd * SS - 1))
@@ -253,9 +253,24 @@ for t in tris:
     TB[y0:y1 + 1, x0:x1 + 1][upd] = tv[upd]
     YB[y0:y1 + 1, x0:x1 + 1][upd] = (a * REST[t[0], 1] + b * REST[t[1], 1] + g * REST[t[2], 1])[upd]
     ZB[y0:y1 + 1, x0:x1 + 1][upd] = (a * REST[t[0], 2] + b * REST[t[1], 2] + g * REST[t[2], 2])[upd]
+    XB[y0:y1 + 1, x0:x1 + 1][upd] = (a * REST[t[0], 0] + b * REST[t[1], 0] + g * REST[t[2], 0])[upd]
 body = RB >= 0
 cl = classify(RB[body], TB[body], YB[body], ZB[body])
 CB[body] = np.array([CID[c_] for c_ in cl])
+# 등번호(앞): 쉬는 몸 앞면 (x, y)에 글자 모양을 찍어 옷 표면을 따라 휘게 한다
+NUM = CFG.get("number")
+if NUM and "number" in CID:
+    from PIL import ImageFont
+    neck_y = J["neck01____head"][1]; y_lo = HEM + (neck_y - HEM) * NUM.get("from", 0.38); y_hi = HEM + (neck_y - HEM) * NUM.get("to", 0.78)
+    gh = 200; fnt = ImageFont.truetype(NUM.get("font", "/System/Library/Fonts/Supplemental/Arial Black.ttf"), gh)
+    gw = int(fnt.getlength(NUM["text"])) + 10; gi = Image.new("L", (gw, gh + 40), 0); ImageDraw.Draw(gi).text((5, 0), NUM["text"], font=fnt, fill=255)
+    bb = gi.getbbox(); gi = np.asarray(gi.crop(bb)) > 127; gH, gW = gi.shape
+    half_w = (y_hi - y_lo) * gW / gH / 2
+    fz = J["spine03____head"][2]
+    m_ = body & (RB == 0) & (ZB > fz) & (CB == CID["shirt"]) & (YB > y_lo) & (YB < y_hi) & (np.abs(XB) < half_w)
+    gx_ = np.clip(((XB[m_] + half_w) / (2 * half_w) * (gW - 1)).astype(int), 0, gW - 1)
+    gy_ = np.clip(((y_hi - YB[m_]) / (y_hi - y_lo) * (gH - 1)).astype(int), 0, gH - 1)
+    hit = gi[gy_, gx_]; yy_, xx_ = np.nonzero(m_); CB[yy_[hit], xx_[hit]] = CID["number"]
 def hull2(pts):
     pts = sorted(map(tuple, pts)); cr = lambda o, a, b: (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]); lo, up = [], []
     for p in pts:
@@ -324,13 +339,27 @@ def pj(jn):
         p = posed(jn); p = piv + (p - piv) * hs
     return P2(p)
 fw = k * SS * 0.28
+INK = tuple(int(v * 255) for v in ink); ROAR = CFG.get("face_style") == "roar"
+eyes = {s: np.array(pj(f"eye.{s}____head")) for s in ("L", "R")}
 for s in (("L", "R") if CFG.get("face", True) else ()):
-    ex, ey2 = pj(f"eye.{s}____head")
-    dr.ellipse([ex - fw * 0.28, ey2 - fw * 0.42, ex + fw * 0.28, ey2 + fw * 0.42], fill=tuple(int(v * 255) for v in ink))
-    dr.line([ex - fw * 0.55, ey2 - fw * 0.85, ex + fw * 0.5, ey2 - fw * 0.95], fill=tuple(int(v * 255) for v in ink), width=max(2, int(fw * 0.16)))
-em = np.mean([pj("eye.L____head"), pj("eye.R____head")], axis=0); ch = np.array(pj("jaw____tail"))
+    ex, ey2 = eyes[s]
+    if ROAR:   # 포효: 가늘게 뜬 눈, 미간 쪽이 내려간 눈썹
+        o = eyes["R" if s == "L" else "L"]; inw = 1 if o[0] > ex else -1
+        dr.ellipse([ex - fw * 0.3, ey2 - fw * 0.2, ex + fw * 0.3, ey2 + fw * 0.24], fill=INK)
+        dr.line([ex - inw * fw * 0.6, ey2 - fw * 1.0, ex + inw * fw * 0.45, ey2 - fw * 0.5], fill=INK, width=max(2, int(fw * 0.22)))
+    else:
+        dr.ellipse([ex - fw * 0.28, ey2 - fw * 0.42, ex + fw * 0.28, ey2 + fw * 0.42], fill=INK)
+        dr.line([ex - fw * 0.55, ey2 - fw * 0.85, ex + fw * 0.5, ey2 - fw * 0.95], fill=INK, width=max(2, int(fw * 0.16)))
+em = np.mean([eyes["L"], eyes["R"]], axis=0); ch = np.array(pj("jaw____tail"))
 mx, my = em + (ch - em) * CFG.get("mouth_at", 0.55)
-if CFG.get("mouth", True): dr.ellipse([mx - fw * 0.7, my - fw * 0.3, mx + fw * 0.7, my + fw * 1.2], fill=(150, 70, 70), outline=tuple(int(v * 255) for v in ink), width=max(2, int(fw * 0.12)))
+if CFG.get("mouth", True) and ROAR:   # 크게 벌린 입: 윗선은 곧고 아래는 둥글게, 윗니 띠
+    w_, h_ = fw * CFG.get("mouth_w", 0.9), fw * CFG.get("mouth_h", 1.3)
+    pts = [(mx - w_, my), (mx + w_, my)] + [(mx + w_ * np.cos(a), my + h_ * np.sin(a)) for a in np.linspace(0, np.pi, 17)]
+    dr.polygon(pts, fill=(120, 40, 46))
+    dr.rectangle([mx - w_ * 0.85, my, mx + w_ * 0.85, my + h_ * 0.18], fill=(250, 248, 244))
+    dr.ellipse([mx - w_ * 0.5, my + h_ * 0.55, mx + w_ * 0.5, my + h_ * 0.95], fill=(196, 92, 96))
+    dr.line(pts + [pts[0]], fill=INK, width=max(2, int(fw * 0.12)))
+elif CFG.get("mouth", True): dr.ellipse([mx - fw * 0.7, my - fw * 0.3, mx + fw * 0.7, my + fw * 1.2], fill=(150, 70, 70), outline=INK, width=max(2, int(fw * 0.12)))
 out = out.resize((Wd, Hd), Image.LANCZOS)
 out.save(OUT)
 print(json.dumps({"sec": round(time.time() - t0, 1), "shadow_px": int(sh.sum() / SS / SS)}))
