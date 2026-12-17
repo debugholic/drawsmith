@@ -132,7 +132,7 @@ for b in sorted(wts):
         j = remap[vi]; e = ai.get(eff[b], 0) if eff[b] else 0
         acc[j][e] = acc[j].get(e, 0) + w
         if w > best[j]: best[j] = w; bestb[j] = b
-K = 6
+K = 8   # 정점당 뼈 수 (어깨뼈 맞춤이 들어가면 6은 모자람)
 idx = np.zeros((m, K), np.uint8); wt = np.zeros((m, K), np.float32); mx = 0; lost = 0
 for j, d in enumerate(acc):
     if not d: d = {0: 1.0}
@@ -181,7 +181,7 @@ for z in bm.keep_zones(bm._expand(spec.get("keep", []), spec["sides"], "keep"), 
     keep.append({"p": ai.get(eff[z["parent"]], 0) if eff[z["parent"]] else 0, "c": ai[z["bone"]],
                  "I": b64(np.array([v for v, _ in sel], np.uint16)), "F": b64(np.array([f for _, f in sel], np.float32))})
 mesh = {"count": m, "keep": keep, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
-        "V": b64(Vl), "I": b64(tri), "BI": b64(idx), "BW": b64(wt), "HW": b64(hw), "PJ": b64(pj),
+        "V": b64(Vl), "I": b64(tri), "K": K, "BI": b64(idx), "BW": b64(wt), "HW": b64(hw), "PJ": b64(pj),
         "license": "MakeHuman 1.1 base mesh and targets, CC0"}
 print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘린 무게 최대", round(lost, 4), file=sys.stderr)
 

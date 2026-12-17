@@ -121,6 +121,76 @@
    "tail": "upperarm01.{S}____head"
   },
   {
+   "bone": "shoulder01.L",
+   "dir": {
+    "add": [
+     {
+      "mul": [
+       0.6,
+       {
+        "turn": [
+         "chest",
+         [
+          0.7353,
+          -0.412,
+          -0.5382
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "mul": [
+       0.4,
+       {
+        "unit": {
+         "sub": [
+          "elbow.left",
+          "shoulder.left"
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "bone": "shoulder01.R",
+   "dir": {
+    "add": [
+     {
+      "mul": [
+       0.6,
+       {
+        "turn": [
+         "chest",
+         [
+          -0.7353,
+          -0.412,
+          -0.5382
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "mul": [
+       0.4,
+       {
+        "unit": {
+         "sub": [
+          "elbow.right",
+          "shoulder.right"
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
    "bone": "upperarm01.{S}",
    "dir": {
     "sub": [
