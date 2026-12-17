@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>자세 편집기</title>
+<meta name="claude:search" content="A 3D pose editor with a shaded gray human body: tap a body part to get rotation rings, drag hands and feet so arms and legs follow by inverse kinematics, and orbit, zoom and pan the view. Shows side and front insets, a balance line and support area, joint range warnings, mirror copy and joint locks, then saves or copies the pose as a JSON pose file. Like a digital drawing mannequin or a posing app.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#191614,#ece7e1);--mute:light-dark(#6b645c,#a39b92);--line:light-dark(#d3cec7,#3a3531);--acc:#c8371e;--ok:#2f8a57;--paper:light-dark(#f4f1ec,#1d1a17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+h1{font-size:22px;margin:0 8px 0 0;line-height:1.1}
+select,input,button{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:6px 12px}
+button{cursor:pointer;font-weight:600}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12px 14px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#cv{display:block;width:100%;height:min(74vh,760px);touch-action:none}
+.inset{position:absolute;border:1px solid var(--line);border-radius:8px;pointer-events:none;background:transparent}
+.inset b{position:absolute;left:6px;top:2px;font-size:12px;color:var(--mute)}
+#views{position:absolute;right:10px;top:10px;max-width:60%;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#views button{min-height:40px;padding:4px 10px;font-size:14px}
+#load{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);color:var(--mute);font-size:14px}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:14px}
+aside h2{font-size:15px;margin:0 0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sl{display:grid;grid-template-columns:54px minmax(0,1fr) 64px;gap:8px;align-items:center;font-size:14px}
+.sl input[type=range]{min-height:0;padding:0;border:0;background:none;accent-color:var(--acc)}
+.sl output{text-align:right;font-variant-numeric:tabular-nums}
+.sl .num{width:64px;min-height:36px;padding:4px 6px;font-variant-numeric:tabular-nums;text-align:right}
+.meas{margin-top:10px;font-size:13px}.meas>b{display:block;margin-bottom:4px}
+.mr{display:grid;grid-template-columns:54px minmax(0,1fr) 48px;gap:8px;align-items:center;margin:4px 0}.mr>span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.mr.bad{color:#b3261e}.bar{position:relative;height:8px;border-radius:4px;background:#e4ddd3}.bar.none{background:none;border-top:1px dashed #d6cec3;height:0}
+.bar i{position:absolute;top:0;bottom:0;background:#9fc5a8;border-radius:4px}.bar b{position:absolute;top:-3px;width:4px;height:14px;margin-left:-2px;background:#2b2520;border-radius:2px}.mr.bad .bar b{background:#b3261e}
+#checks{margin:0;padding:0;list-style:none;font-size:14px;display:flex;flex-direction:column;gap:4px}
+#checks li{padding:6px 8px;border-radius:6px;background:light-dark(#f6f3ef,#2a2622)}
+#checks li.bad{background:light-dark(#fbe3dd,#4a2119);color:light-dark(#8d2412,#ffc8bb)}
+#checks li.good{color:var(--ok)}
+#selname{font-size:20px;font-weight:700}
+.hint{font-size:13px;color:var(--mute);margin:0}
+.how{font-size:14px;margin:0;padding-left:18px}
+textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,monospace;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px}
+#msg{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+<h1>자세 편집기</h1>
+<select id="preset" aria-label="자세 불러오기"></select>
+<button id="undo">되돌리기</button><button id="redo">다시</button>
+<input id="pname" placeholder="자세 이름" aria-label="자세 이름" style="width:150px">
+<button id="save" class="pri">저장</button><button id="copy">파일 복사</button>
+<span id="msg"></span>
+</header>
+<main>
+<section id="stage">
+<canvas id="cv"></canvas>
+<div class="inset" id="in0"><b>옆</b></div><div class="inset" id="in1"><b>앞</b></div>
+<div id="views"><button data-yaw="45">3/4</button><button data-yaw="90">옆</button><button data-yaw="0">앞</button><button data-yaw="180">뒤</button><button data-yaw="-45">반대 3/4</button></div>
+<div id="load">몸 불러오는 중…</div>
+</section>
+<aside>
+<div>
+<h2>고른 부위</h2>
+<div id="selname">없음</div>
+<p class="hint" id="selhint">몸을 눌러 부위를 고르세요.</p>
+<div id="sliders"></div>
+<div class="row" style="margin-top:8px"><button id="lock">잠그기</button><button id="desel">고르기 풀기</button></div>
+</div>
+<div><h2>무게와 관절</h2><ul id="checks"></ul><p class="hint" id="cominfo"></p><div class="row" style="margin-top:8px"><button id="balance">균형 맞추기</button><button id="fitrange">관절 범위 맞추기</button></div><p class="hint">균형: 잠긴 발은 그대로, 골반·몸통을 조금 옮겨 무게중심을 받침 안쪽으로. 범위: 넘은 관절만 범위 안으로. 둘 다 되돌리기로 취소됩니다.</p></div>
+<div>
+<h2>손·발 잠금</h2>
+<div class="row" id="locks"></div>
+<label style="margin-top:10px;font-size:14px;display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="assist" checked style="min-height:0;width:22px;height:22px;flex:none;margin:0"> 뻗기 도움: 팔이 모자라면 쇄골·가슴·허리가, 다리가 모자라면 골반이 따라옴</label>
+</div>
+<div>
+<h2>대칭 복사</h2>
+<div class="row"><button id="m_lr">왼쪽 → 오른쪽</button><button id="m_rl">오른쪽 → 왼쪽</button></div>
+</div>
+<div>
+<h2>보기</h2>
+<div class="row"><button id="t_mesh" class="on">몸</button><button id="t_bone">뼈대</button><button id="t_hand" class="on">손잡이</button></div>
+</div>
+<div>
+<h2>쓰는 법</h2>
+<ul class="how">
+<li>몸을 누르면 그 관절에 고리 3개가 뜹니다. 고리를 끌어 돌립니다.</li>
+<li>빨간 공(손·발)을 끌면 팔·다리가 따라옵니다. 주황 공은 팔꿈치·무릎이 향하는 쪽, 파란 공은 골반(몸 전체 이동)입니다.</li>
+<li>빈 곳을 짧게 누르면 공·고리가 숨고 몸만 보입니다. 마우스를 관절 근처로 가져가거나 몸 가까이 누르면 그 근처 공이 다시 나타납니다. 몸을 누르면 다 돌아옵니다.</li><li>빈 곳 끌기 = 돌려 보기, 휠·두 손가락 벌리기 = 확대, 오른쪽 끌기·두 손가락 끌기 = 옮겨 보기.</li>
+<li>잠근 손·발은 몸을 굽히거나 옮겨도 제자리에 있습니다. 처음엔 두 발만 잠겨 있고, 손은 가슴을 따라갑니다.</li><li>손을 팔 길이 너머로 끌면 팔이 곧게 펴지고, 뻗기 도움이 켜져 있으면 쇄골 → 가슴 → 허리 순서로 조금씩 따라 나옵니다. 팔 길이 자체는 늘지 않습니다.</li>
+</ul>
+</div>
+<details><summary>자세 파일 붙여 넣기</summary><textarea id="paste" placeholder="drawsmith.pose/1 JSON"></textarea><button id="loadp">불러오기</button></details>
+<p class="hint">몸 메시: MakeHuman CC0. 계산은 drawsmith 자세 계산과 몸 메시 자세(D-24)를 그대로 옮겼습니다.</p>
+</aside>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {TransformControls} from 'three/addons/controls/TransformControls.js';
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const N = D.names, PAR = D.parents, OFF = D.offsets, FR = D.frames, CH = D.chains, IDX = {};
+N.forEach((n, i) => IDX[n] = i);
+__SOLVER__
+const clone = o => JSON.parse(JSON.stringify(o));
+let pose = clone(D.presets[0].pose), S = solve(pose), undo = [], redo = [], sel = null;
+const SIDES = ['left', 'right'];
+const locks = new Set(['ankle.left', 'ankle.right']);
+__CHECKS__
+__APP__
+}
+</script>
+</body>
+</html>

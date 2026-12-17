@@ -1,0 +1,47 @@
+// ---------- 무게·검사 ----------
+const M = D.mass;
+function com() {
+  const P = S.P, j = n => P[IDX[n]], mid = (a, b) => mul(add(j(a), j(b)), 0.5);
+  const seg = [[M.head_neck, mid('head', 'head_top')], [M.trunk, mul(add(add(j('pelvis'), j('chest')), j('neck')), 1/3)]];
+  for (const s of SIDES) seg.push([M.upper_arm, mid('shoulder.'+s, 'elbow.'+s)], [M.forearm, mid('elbow.'+s, 'wrist.'+s)], [M.hand, mid('wrist.'+s, 'hand_tip.'+s)],
+    [M.thigh, mid('hip.'+s, 'knee.'+s)], [M.shin, mid('knee.'+s, 'ankle.'+s)], [M.foot, mid('ankle.'+s, 'ball_big.'+s)]);
+  const w = seg.reduce((a, s) => a + s[0], 0); return seg.reduce((a, s) => add(a, mul(s[1], s[0] / w)), [0,0,0]);
+}
+function support() {
+  const pts = []; for (const s of SIDES) for (const q of ['heel','ball_big','ball_small','toe']) pts.push(S.P[IDX[q+'.'+s]]);
+  const g = Math.min(...pts.map(p => p[1])); const c = pts.filter(p => p[1] < g + 0.12).map(p => [p[0], p[2]]);
+  c.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]), lo = [], up = [];
+  for (const p of c) { while (lo.length > 1 && cr(lo[lo.length-2], lo[lo.length-1], p) <= 0) lo.pop(); lo.push(p); }
+  for (const p of c.slice().reverse()) { while (up.length > 1 && cr(up[up.length-2], up[up.length-1], p) <= 0) up.pop(); up.push(p); }
+  return {g, hull: lo.slice(0, -1).concat(up.slice(0, -1))};
+}
+function inside(h, p) {
+  if (h.length < 3) { if (!h.length) return false; let best = 1e9; for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i+1)%h.length]; const ab = [b[0]-a[0], b[1]-a[1]], l = ab[0]*ab[0]+ab[1]*ab[1] || 1; const t = Math.max(0, Math.min(1, ((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1]) / l)); best = Math.min(best, Math.hypot(a[0]+t*ab[0]-p[0], a[1]+t*ab[1]-p[1])); } return best < 0.1; }
+  let s = 0; for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i+1)%h.length]; const c = (b[0]-a[0])*(p[1]-a[1]) - (b[1]-a[1])*(p[0]-a[0]); if (c < -0.03) return false; } return true;
+}
+const R = D.ranges, LIM = {
+  'elbow': {flex: [-R.elbow.extension, R.elbow.flexion], hinge: 12},
+  'knee': {flex: [-R.knee.extension, R.knee.flexion], hinge: 12},
+  'ankle': {flex: [-R.ankle.plantarflexion, R.ankle.dorsiflexion]},
+  'wrist': {flex: [-R.wrist.extension, R.wrist.flexion]},
+  'hip': {flex: [-R.hip.extension, R.hip.flexion], abL: [-R.hip.adduction, R.hip.abduction], twL: [-R.hip.external_rotation, R.hip.internal_rotation]},
+  'shoulder': {flex: [-R.shoulder.extension, R.shoulder.flexion], abL: [-R.shoulder.adduction, R.shoulder.abduction], twL: [-R.shoulder.external_rotation, R.shoulder.internal_rotation]},
+};
+const KO = {elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
+function checks() {
+  const out = [], bad = new Set(), c = com(), sp = support(), ok = inside(sp.hull, [c[0], c[2]]);
+  out.push([ok ? '무게중심이 받침(발) 위에 있습니다' : '무게중심이 받침 밖입니다. 이대로면 넘어집니다', ok ? 'good' : 'bad']);
+  for (const [nm, r] of Object.entries(S.reach)) if (!r) out.push([(nm.startsWith('arm') ? '팔' : '다리') + '(' + KO[nm.split('.')[1]] + ')이 목표에 닿지 않습니다', 'bad']);
+  for (const [b, L] of Object.entries(LIM)) for (const s of SIDES) {
+    const i = IDX[b + '.' + s], a = localAngles(mm(tr(S.W[PAR[i]]), S.W[i]), FR[i]), sg = s === 'left' ? 1 : -1, tol = 4, msgs = [];
+    if (a.flex < L.flex[0] - tol) msgs.push(b === 'elbow' || b === 'knee' ? '반대로 꺾임(과신전)' : '뒤로 너무 젖힘');
+    if (a.flex > L.flex[1] + tol) msgs.push('너무 많이 굽힘');
+    if (L.hinge && Math.abs(a.abduct) > L.hinge) msgs.push('옆으로 꺾임 (경첩 관절)');
+    if (L.abL) { const v = a.abduct * sg; if (v < L.abL[0] - tol || v > L.abL[1] + tol) msgs.push('벌림·모음 범위 밖'); }
+    if (L.twL) { const v = a.twist * sg; if (v < L.twL[0] - tol || v > L.twL[1] + tol) msgs.push('돌림 범위 밖'); }
+    if (msgs.length) { out.push([KO[s] + KO[b] + ': ' + msgs.join(', ') + ` (굽힘 ${a.flex.toFixed(0)}°)`, 'bad']); bad.add(i); }
+  }
+  if (out.length === 1 && ok) out.push(['관절 범위 문제 없음', 'good']);
+  return {out, bad, c, sp, ok};
+}

@@ -1,0 +1,429 @@
+// ---------- 3D ----------
+const $ = id => document.getElementById(id);
+const cvs = $('cv'), stage = $('stage');
+const renderer = new THREE.WebGLRenderer({canvas: cvs, antialias: true, alpha: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setScissorTest(false);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8178, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(4, 10, 7); scene.add(sun);
+const rim = new THREE.DirectionalLight(0xffffff, 0.7); rim.position.set(-6, 4, -6); scene.add(rim);
+const CT = new THREE.Vector3(0, 3.6, 0);
+const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 300);
+const setYaw = (yaw, pitch = 8, dist) => { const y = yaw / R2D, p = pitch / R2D, d = dist || cam.position.distanceTo(orbit ? orbit.target : CT) || 18;
+  const t = orbit ? orbit.target : CT; cam.position.set(t.x + d * Math.sin(y) * Math.cos(p), t.y + d * Math.sin(p), t.z + d * Math.cos(y) * Math.cos(p)); cam.lookAt(t); orbit && orbit.update(); };
+const ortho = yaw => { const c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100), y = yaw / R2D; c.position.set(30 * Math.sin(y), CT.y, 30 * Math.cos(y)); c.lookAt(CT.x, CT.y, CT.z); return c; };
+const insets = [{cam: ortho(90), el: $('in0')}, {cam: ortho(0), el: $('in1')}];
+// 손잡이·도움 그림은 먼저: 끌기를 컨트롤보다 먼저 받는다
+let orbit = null;
+const gizmo = new TransformControls(cam, cvs);
+gizmo.setMode('rotate'); gizmo.setSpace('local'); gizmo.setSize(1.25);
+const proxy = new THREE.Object3D(); scene.add(proxy);
+scene.add(gizmo.getHelper());
+orbit = new OrbitControls(cam, cvs); orbit.target.copy(CT); orbit.enableDamping = false;
+orbit.mouseButtons = {LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN};
+orbit.touches = {ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN};
+setYaw(45, 8, 19);
+gizmo.addEventListener('dragging-changed', e => { orbit.enabled = !e.value; });
+// 바닥·무게
+const ground = new THREE.GridHelper(12, 24, 0x9a9188, 0xc9c2b9); ground.material.transparent = true; ground.material.opacity = .45; scene.add(ground);
+const hullGeo = new THREE.BufferGeometry(), hullMat = new THREE.MeshBasicMaterial({color: 0x2f8a57, transparent: true, opacity: .35, side: THREE.DoubleSide, depthWrite: false});
+const hull = new THREE.Mesh(hullGeo, hullMat); scene.add(hull);
+const comBall = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshBasicMaterial({color: 0x2f8a57, depthTest: false}));
+comBall.renderOrder = 5; scene.add(comBall);
+const plumbGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+const plumb = new THREE.Line(plumbGeo, new THREE.LineDashedMaterial({color: 0x2f8a57, dashSize: .18, gapSize: .12, depthTest: false}));
+plumb.renderOrder = 5; scene.add(plumb);
+// 뼈대
+const boneGeo = new THREE.BufferGeometry(); boneGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((N.length - 1) * 6), 3));
+const bones = new THREE.LineSegments(boneGeo, new THREE.LineBasicMaterial({color: 0x3d63b8, depthTest: false}));
+bones.renderOrder = 4; bones.visible = false; scene.add(bones);
+// 손잡이
+const HCOL = {target: 0xc8371e, pole: 0xe39a2b, pelvis: 0x3d63b8};
+const handles = [];
+const mkH = (kind, nm) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({color: HCOL[kind], depthTest: false, transparent: true, opacity: .92}));
+  m.renderOrder = 6; scene.add(m); handles.push({kind, nm, m}); };
+for (const nm of Object.keys(CH)) { mkH('target', nm); mkH('pole', nm); }
+mkH('pelvis', 'pelvis');
+// ---------- 몸 메시 (bodymesh.pose와 같은 계산) ----------
+let MESH = null, geo = null, body = null;
+const b64 = (s, T) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
+function rotBetweenPy(a, b) {
+  a = unit(a); b = unit(b); const v = cross(a, b), c = dot(a, b), s = norm(v);
+  if (s < 1e-12) { if (c > 0) return I3(); return axisAngle(cross(a, Math.abs(a[0]) < 0.9 ? [1,0,0] : [0,1,0]), 180); }
+  return axisAngle(v, Math.atan2(s, c) * R2D);
+}
+function boneT() {
+  const off = S.P[0], T = [{R: I3(), t: [0,0,0]}], TS = [T[0]], J = n => S.P[IDX[n]];
+  const ex = e => typeof e === 'string' ? J(e) : Array.isArray(e) ? e : e.sub ? sub(ex(e.sub[0]), ex(e.sub[1])) : e.add ? e.add.map(ex).reduce(add) : mv(S.W[IDX[e.turn[0]]], ex(e.turn[1]));
+  const about = (A, ph, X) => ({R: mm(A, X.R), t: add(mv(A, sub(X.t, ph)), ph)});
+  for (const b of MESH.bones) {
+    let X = T[b.parent]; const h = add(b.head, off), tl = add(b.tail, off);
+    const ph = add(mv(X.R, h), X.t), cur = mv(X.R, sub(tl, h)), d = ex(b.dir);
+    if (norm(cur) > 1e-12) X = about(rotBetweenPy(cur, d), ph, X);
+    if (b.roll) {
+      const ax = unit(d), f = reject(mv(X.R, [0,0,1]), ax), g = reject(ex(b.roll), ax);
+      if (norm(f) > 1e-9 && norm(g) > 1e-9) X = about(axisAngle(ax, Math.atan2(dot(cross(f, g), ax), dot(f, g)) * R2D), ph, X);
+    }
+    if (b.at) X = {R: X.R, t: add(X.t, sub(ex(b.at), add(mv(X.R, h), X.t)))};
+    let XS = X;
+    if (b.stretch) { const L0 = norm(sub(tl, h)); if (L0 > 1e-12) { const a0 = mul(sub(tl, h), 1 / L0), k = norm(sub(ex(b.stretch), add(mv(X.R, h), X.t))) / L0;
+      const Sm = [0,1,2].map(i => [0,1,2].map(j => (i === j ? 1 : 0) + (k - 1) * a0[i] * a0[j]));
+      XS = {R: mm(X.R, Sm), t: add(mv(X.R, sub(h, mv(Sm, h))), X.t)}; } }
+    T.push(X); TS.push(XS);
+  }
+  return {T, TS};
+}
+function skin(out) {
+  const {T, TS} = boneT(), off = S.P[0], n = MESH.count, V = MESH.V, BI = MESH.BI, BW = MESH.BW, HW = MESH.HW, K = 6;
+  const Rf = TS.map(x => [x.R[0][0], x.R[0][1], x.R[0][2], x.R[1][0], x.R[1][1], x.R[1][2], x.R[2][0], x.R[2][1], x.R[2][2], x.t[0], x.t[1], x.t[2]]);
+  const sb = MESH.scale, hb = MESH.bones[sb.bone - 1], Th = T[sb.bone], piv = add(mv(Th.R, add(hb.head, off)), Th.t), kk = sb.factor - 1;
+  for (let i = 0; i < n; i++) {
+    const x = V[3*i] + off[0], y = V[3*i+1] + off[1], z = V[3*i+2] + off[2]; let ox = 0, oy = 0, oz = 0;
+    for (let k = 0; k < K; k++) { const w = BW[K*i+k]; if (!w) continue; const r = Rf[BI[K*i+k]];
+      ox += w * (r[0]*x + r[1]*y + r[2]*z + r[9]); oy += w * (r[3]*x + r[4]*y + r[5]*z + r[10]); oz += w * (r[6]*x + r[7]*y + r[8]*z + r[11]); }
+    const s = 1 + kk * HW[i];
+    out[3*i] = piv[0] + (ox - piv[0]) * s; out[3*i+1] = piv[1] + (oy - piv[1]) * s; out[3*i+2] = piv[2] + (oz - piv[2]) * s;
+  }
+  return out;
+}
+const BASE = [0.74, 0.72, 0.70], SELC = [0.95, 0.62, 0.25], BADC = [0.86, 0.25, 0.16];
+function paint(bad) {
+  if (!MESH) return; const c = geo.attributes.color.array, PJ = MESH.PJ, si = sel ? IDX[sel] : -1;
+  for (let i = 0; i < MESH.count; i++) { const j = PJ[i], col = bad.has(j) ? BADC : j === si ? SELC : BASE; c[3*i] = col[0]; c[3*i+1] = col[1]; c[3*i+2] = col[2]; }
+  geo.attributes.color.needsUpdate = true;
+}
+(async () => {
+  try {
+    const r = await fetch(new URLSearchParams(location.search).get('mesh') || 'mesh.json'); const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+    for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
+    const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
+    MESH = {count: m.count, bones: m.bones, scale: m.scale, V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
+    geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));
+    geo.setIndex(new THREE.BufferAttribute(MESH.I, 1));
+    body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0}));
+    scene.add(body); $('load').remove(); update();
+  } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
+})();
+// ---------- 갱신 ----------
+let C = null, need = true;
+function update() {
+  C = checks();
+  $('checks').innerHTML = C.out.map(([t, k]) => `<li class="${k}">${t}</li>`).join(''); showCom();
+  if (MESH) { skin(geo.attributes.position.array); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
+  const bp = boneGeo.attributes.position.array; let k = 0;
+  for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
+  boneGeo.attributes.position.needsUpdate = true;
+  const g = C.sp.g; ground.position.set(S.P[0][0], g, S.P[0][2]);
+  const pts = C.sp.hull, pos = [];
+  for (let i = 1; i < pts.length - 1; i++) for (const q of [pts[0], pts[i], pts[i+1]]) pos.push(q[0], g + 0.01, q[1]);
+  hullGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const col = C.ok ? 0x2f8a57 : 0xc8371e; hullMat.color.set(col); comBall.material.color.set(col); plumb.material.color.set(col);
+  comBall.position.set(...C.c); plumbGeo.setFromPoints([new THREE.Vector3(...C.c), new THREE.Vector3(C.c[0], g, C.c[2])]); plumb.computeLineDistances();
+  for (const h of handles) h.m.position.set(...handlePos(h));
+  need = true;
+}
+function handlePos(h) { if (h.kind === 'target') return pose.ik[h.nm].target; if (h.kind === 'pole') return S.P[CH[h.nm][1]]; return S.P[0]; }
+let fitted = false;
+function resize() {
+  const w = cvs.clientWidth, h = cvs.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  const iw = Math.max(72, Math.round(w * 0.15)), ih = Math.round(Math.min(h * 0.4, iw * 2.1));
+  if (!fitted) { fitted = true; setYaw(45, 8, 19 * Math.max(1, 0.85 / cam.aspect)); }
+  insets.forEach((s, i) => { s.rect = {x: 10 + i * (iw + 8), y: 10, w: iw, h: ih}; Object.assign(s.el.style, {left: s.rect.x + 'px', top: s.rect.y + 'px', width: iw + 'px', height: ih + 'px'});
+    const a = iw / ih, half = 4.6; Object.assign(s.cam, {left: -half * a, right: half * a, top: half, bottom: -half}); s.cam.updateProjectionMatrix(); });
+  need = true;
+}
+new ResizeObserver(resize).observe(cvs);
+function render() {
+  requestAnimationFrame(render);
+  if (!need) return; need = false;
+  const w = cvs.clientWidth, h = cvs.clientHeight, sc = cam.position.distanceTo(orbit.target) * 0.012;
+  for (const hd of handles) { let f = 1;
+    if (hidden) { const s = toScreen(handlePos(hd)), d = ptr ? Math.hypot(s[0] - ptr.x, s[1] - ptr.y) : 1e9; f = d < 90 ? 1 : d < 150 ? (150 - d) / 60 : 0; }
+    hd.m.material.opacity = 0.92 * f; hd.m.scale.setScalar((hd.kind === 'pole' ? sc * 0.85 : sc) * (0.6 + 0.4 * f)); hd.m.visible = showH && f > 0.02; }
+  renderer.setViewport(0, 0, w, h); renderer.setScissorTest(false); renderer.render(scene, cam);
+  const gh = gizmo.getHelper(), gv = gh.visible; gh.visible = false;
+  for (const hd of handles) hd.m.scale.multiplyScalar(0.7);
+  for (const s of insets) { if (!s.rect) continue; const r = s.rect, y = h - r.y - r.h;
+    s.cam.position.y = s.cam.position.y; renderer.setScissorTest(true); renderer.setScissor(r.x, y, r.w, r.h); renderer.setViewport(r.x, y, r.w, r.h);
+    renderer.setClearColor(0x000000, 0.04); renderer.clear(); renderer.render(scene, s.cam); }
+  renderer.setScissorTest(false); renderer.setClearColor(0x000000, 0); gh.visible = gv;
+}
+orbit.addEventListener('change', () => need = true); gizmo.addEventListener('change', () => need = true);
+let showH = true, hidden = false, ptr = null;
+// ---------- 부위 고르기·돌리기 ----------
+const CURVE = pose.curves[0].joints;
+const KOJ = {pelvis: '골반', waist: '허리', chest: '가슴', neck: '목', head: '머리', clavicle: '쇄골', shoulder: '어깨', elbow: '팔꿈치', wrist: '손목', hip: '엉덩이', knee: '무릎', ankle: '발목'};
+const jname = n => { const [b, s] = n.split('.'); return (s ? KO[s] : '') + KOJ[b]; };
+const FREE = {clavicle: ['flex', 'abduct', 'twist'], wrist: ['flex', 'abduct', 'twist'], ankle: ['flex', 'abduct', 'twist']};
+const AXK = {flex: '굽힘', abduct: '벌림', twist: '비틀림'};
+const ikOf = n => { for (const [nm, ch] of Object.entries(CH)) { const k = ch.indexOf(IDX[n]); if (k >= 0) return [nm, k]; } return null; };
+const childOf = n => { const k = CURVE.indexOf(n); if (k >= 0) return IDX[CURVE[k + 1]]; const ik = ikOf(n); if (ik && ik[1] < 2) return CH[ik[0]][ik[1] + 1]; return N.findIndex((x, i) => PAR[i] === IDX[n]); };
+function syncProxy() {
+  if (!sel) { gizmo.detach(); need = true; return; }
+  const W = S.W[IDX[sel]], m = new THREE.Matrix4().set(W[0][0], W[0][1], W[0][2], 0, W[1][0], W[1][1], W[1][2], 0, W[2][0], W[2][1], W[2][2], 0, 0, 0, 0, 1);
+  proxy.position.set(...S.P[IDX[sel]]); proxy.quaternion.setFromRotationMatrix(m); proxy.updateMatrixWorld();
+  if (locks.has(sel) && !sel.startsWith('ankle') && !sel.startsWith('wrist')) gizmo.detach(); else gizmo.attach(proxy);
+  need = true;
+}
+function select(n) {
+  sel = n; $('selname').textContent = n ? jname(n) : '없음';
+  $('selhint').textContent = !n ? '몸을 눌러 부위를 고르세요.' : locks.has(n) ? (/^(ankle|wrist)/.test(n) ? '잠김: 몸을 움직여도 이 손·발은 제자리에 있습니다. 고리로는 돌릴 수 있습니다.' : '잠김: 고리가 꺼져 있습니다.') : '고리를 끌어 돌립니다. 빨강 = 굽힘 축, 초록 = 비틀림(뼈 방향), 파랑 = 벌림 축.';
+  $('lock').textContent = n && locks.has(n) ? '잠금 풀기' : '잠그기'; $('lock').disabled = !n;
+  refreshSliders(); syncProxy(); if (C) paint(C.bad);
+}
+function decompose(R, a) {
+  const tr0 = R[0][0] + R[1][1] + R[2][2]; let w, x, y, z;
+  if (tr0 > 0) { const s = Math.sqrt(tr0 + 1) * 2; w = s / 4; x = (R[2][1] - R[1][2]) / s; y = (R[0][2] - R[2][0]) / s; z = (R[1][0] - R[0][1]) / s; }
+  else if (R[0][0] > R[1][1] && R[0][0] > R[2][2]) { const s = Math.sqrt(1 + R[0][0] - R[1][1] - R[2][2]) * 2; w = (R[2][1] - R[1][2]) / s; x = s / 4; y = (R[0][1] + R[1][0]) / s; z = (R[0][2] + R[2][0]) / s; }
+  else if (R[1][1] > R[2][2]) { const s = Math.sqrt(1 + R[1][1] - R[0][0] - R[2][2]) * 2; w = (R[0][2] - R[2][0]) / s; x = (R[0][1] + R[1][0]) / s; y = s / 4; z = (R[1][2] + R[2][1]) / s; }
+  else { const s = Math.sqrt(1 + R[2][2] - R[0][0] - R[1][1]) * 2; w = (R[1][0] - R[0][1]) / s; x = (R[0][2] + R[2][0]) / s; y = (R[1][2] + R[2][1]) / s; z = s / 4; }
+  const tw = 2 * Math.atan2(x * a[0] + y * a[1] + z * a[2], w) * R2D, t = ((tw + 540) % 360) - 180;
+  return [mm(R, axisAngle(a, -t)), t];
+}
+const rotAbout = (q, c, R) => add(c, mv(R, sub(q, c)));
+const carry = (names, c, R) => { for (const nm of names) { const e = N[CH[nm][2]]; if (locks.has(e)) continue; pose.ik[nm].target = rotAbout(pose.ik[nm].target, c, R); pose.ik[nm].pole = mv(R, pose.ik[nm].pole); } };
+const rot = n => (pose.rotations[n] = pose.rotations[n] || {});
+function applyRot(n, dR) {
+  const i = IDX[n], p = S.P[i], k = CURVE.indexOf(n), ik = ikOf(n);
+  if (k >= 0) {
+    const a = unit(sub(S.P[IDX[CURVE[k + 1]]], p)), [sw, tw] = decompose(dR, a), pts = pose.curves[0].points;
+    for (let q = k + 1; q < pts.length; q++) pts[q] = rotAbout(pts[q], p, sw);
+    rot(n).twist = (rot(n).twist || 0) + tw;
+    if (k <= 2) carry(k === 0 ? Object.keys(CH) : ['arm.left', 'arm.right'], p, dR);
+  } else if (ik && ik[1] === 0) {
+    const sp = pose.ik[ik[0]], a = unit(sub(S.P[CH[ik[0]][1]], p)), [, tw] = decompose(dR, a);
+    sp.target = rotAbout(sp.target, p, dR); sp.pole = mv(dR, sp.pole); rot(n).twist = (rot(n).twist || 0) + tw;
+  } else if (ik && ik[1] === 1) {
+    const sp = pose.ik[ik[0]], a = unit(sub(S.P[CH[ik[0]][2]], p)), [sw, tw] = decompose(dR, a);
+    sp.target = rotAbout(sp.target, p, sw); sp.pole = sub(p, S.P[CH[ik[0]][0]]); rot(n).twist = (rot(n).twist || 0) + tw;
+  } else {
+    const L = mm(tr(S.W[PAR[i]]), mm(dR, S.W[i])), g = localAngles(L, FR[i]); pose.rotations[n] = {flex: g.flex, abduct: g.abduct, twist: g.twist};
+  }
+  S = solve(pose);
+}
+let prevQ = null;
+gizmo.addEventListener('mouseDown', () => { push(); prevQ = proxy.quaternion.clone(); });
+gizmo.addEventListener('objectChange', () => {
+  if (!sel || !prevQ) return; const q = proxy.quaternion.clone(), d = q.clone().multiply(prevQ.clone().invert()); prevQ = q;
+  const e = new THREE.Matrix4().makeRotationFromQuaternion(d).elements, R = [[e[0], e[4], e[8]], [e[1], e[5], e[9]], [e[2], e[6], e[10]]];
+  applyRot(sel, R); update();
+});
+gizmo.addEventListener('mouseUp', () => { prevQ = null; refreshSliders(); syncProxy(); });
+// ---------- 뻗기 도움 ----------
+let assistOn = true, used = {};
+const reachOf = nm => { const ch = CH[nm]; return (norm(OFF[ch[1]]) + norm(OFF[ch[2]])) * 0.999; };
+const excess = nm => norm(sub(pose.ik[nm].target, S.P[CH[nm][0]])) - reachOf(nm);
+function turnToward(j, nm, deg) {   // 관절 j를 돌려 사슬 뿌리를 목표 쪽으로 (deg만큼)
+  const c = S.P[IDX[j]], r = S.P[CH[nm][0]], t = pose.ik[nm].target, ax = cross(sub(r, c), sub(t, c));
+  if (norm(ax) < 1e-9) return false; applyRot(j, axisAngle(ax, deg)); return true;
+}
+function assist(nm) {
+  S = solve(pose); if (excess(nm) <= 0) return;
+  const end = N[CH[nm][2]], had = locks.has(end); locks.add(end);          // 끄는 손·발은 몸이 돌아도 제자리
+  const side = nm.split('.')[1];
+  const steps = nm.startsWith('arm') ? [['clavicle.' + side, 25], ['chest', 20], ['waist', 15]] : [];
+  for (const [j, lim] of steps) {
+    while (excess(nm) > 1e-3 && (used[j] || 0) < lim) { const e = excess(nm), d = Math.min(1.5, lim - (used[j] || 0)), keep = clone(pose); if (!turnToward(j, nm, d)) break;
+      if (excess(nm) >= e - 1e-6) { pose = keep; S = solve(pose); break; } used[j] = (used[j] || 0) + d; }
+  }
+  if (nm.startsWith('leg') && excess(nm) > 1e-3) {   // 다리: 골반이 목표 쪽으로 (0.6H까지)
+    const r = S.P[CH[nm][0]], dir = unit(sub(pose.ik[nm].target, r)), amt = Math.min(excess(nm), 0.6 - (used.legMove || 0)); if (amt <= 0) { if (!had) locks.delete(end); return; } used.legMove = (used.legMove || 0) + amt; const mv0 = mul(dir, amt);
+    pose.curves[0].points = pose.curves[0].points.map(p => add(p, mv0));
+    for (const k of Object.keys(CH)) if (k !== nm && !locks.has(N[CH[k][2]])) pose.ik[k].target = add(pose.ik[k].target, mv0);
+    S = solve(pose);
+  }
+  if (!had) locks.delete(end);
+}
+function snapTarget(nm) {   // 닿지 않으면 손잡이를 손·발 자리로 되돌림
+  S = solve(pose); if (excess(nm) > 0) pose.ik[nm].target = S.P[CH[nm][2]].slice();
+}
+const LOCKN = [['wrist.left', '왼손'], ['wrist.right', '오른손'], ['ankle.left', '왼발'], ['ankle.right', '오른발']];
+function drawLocks() {
+  $('locks').innerHTML = LOCKN.map(([n, l]) => `<button data-n="${n}" class="${locks.has(n) ? 'on' : ''}" aria-pressed="${locks.has(n)}">${locks.has(n) ? '🔒' : '🔓'} ${l}</button>`).join('');
+  $('locks').querySelectorAll('button').forEach(b => b.onclick = () => { const n = b.dataset.n; locks.has(n) ? locks.delete(n) : locks.add(n); drawLocks(); if (sel) select(sel); });
+}
+drawLocks();
+$('assist').onchange = e => { assistOn = e.target.checked; };
+// ---------- 끌기·누르기 ----------
+const ray = new THREE.Raycaster();
+let drag = null, down = null;
+const ndc = e => { const r = cvs.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top, v: new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1)}; };
+const toScreen = p => { const v = new THREE.Vector3(...p).project(cam); return [(v.x + 1) / 2 * cvs.clientWidth, (1 - v.y) / 2 * cvs.clientHeight, v.z]; };
+const pts = new Set();
+cvs.addEventListener('pointerdown', e => {
+  pts.add(e.pointerId); const q = ndc(e); ptr = {x: q.x, y: q.y}; need = true;
+  if (pts.size > 1) { if (drag) { drag = null; orbit.enabled = true; } down = null; return; }
+  for (const s of insets) { const r = s.rect; if (r && q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h) { setYaw(s === insets[0] ? 90 : 0); e.stopImmediatePropagation(); return; } }
+  if (showH && !gizmo.axis) {
+    let best = null, bd = e.pointerType === 'mouse' ? 18 : 30;
+    for (const h of handles) { const s = toScreen(handlePos(h)), d = Math.hypot(s[0] - q.x, s[1] - q.y); if (s[2] < 1 && d < bd) { bd = d; best = h; } }
+    if (best) {
+      push(); const p0 = new THREE.Vector3(...handlePos(best)), n = new THREE.Vector3(); cam.getWorldDirection(n);
+      drag = {h: best, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, p0), last: p0}; used = {legMove: 0};
+      orbit.enabled = false; cvs.setPointerCapture(e.pointerId); e.stopImmediatePropagation(); return;
+    }
+  }
+  down = {x: q.x, y: q.y, t: performance.now()};
+}, true);
+cvs.addEventListener('pointermove', e => {
+  { const q0 = ndc(e); ptr = {x: q0.x, y: q0.y}; if (hidden) need = true; }
+  if (!drag) return; const q = ndc(e); ray.setFromCamera(q.v, cam); const hit = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(drag.plane, hit)) return;
+  const dw = [hit.x - drag.last.x, hit.y - drag.last.y, hit.z - drag.last.z]; drag.last = hit; const h = drag.h;
+  if (h.kind === 'target') { pose.ik[h.nm].target = add(pose.ik[h.nm].target, dw); if (assistOn) assist(h.nm); }
+  else if (h.kind === 'pole') pose.ik[h.nm].pole = sub(add(S.P[CH[h.nm][1]], dw), S.P[CH[h.nm][0]]);
+  else { pose.curves[0].points = pose.curves[0].points.map(p => add(p, dw)); for (const nm of Object.keys(CH)) if (!locks.has(N[CH[nm][2]])) pose.ik[nm].target = add(pose.ik[nm].target, dw); }
+  S = solve(pose); update(); if (sel) syncProxy();
+});
+const up = e => {
+  pts.delete(e.pointerId);
+  if (drag) { if (drag.h.kind === 'target') snapTarget(drag.h.nm); drag = null; orbit.enabled = true; S = solve(pose); update(); refreshSliders(); return; }
+  if (down && !gizmo.dragging) { const q = ndc(e);
+    if (Math.hypot(q.x - down.x, q.y - down.y) < 7 && performance.now() - down.t < 600 && body && body.visible) {
+      ray.setFromCamera(q.v, cam); const hit = ray.intersectObject(body)[0];
+      if (hit) { const f = hit.face, cand = [f.a, f.b, f.c].map(v => MESH.PJ[v]); hidden = false; select(N[cand[0]]); } else { hidden = true; select(null); need = true; }
+    } }
+  down = null;
+};
+cvs.addEventListener('pointerup', up); cvs.addEventListener('pointercancel', up);
+// ---------- 미세 조정 ----------
+function measured(n) { const i = IDX[n]; return localAngles(mm(tr(S.W[PAR[i]]), S.W[i]), FR[i]); }
+function limOf(n, ax) {   // 이 관절·축의 범위 [lo, hi] (몸 기준), 없으면 null
+  const [b, s] = n.split('.'), L = LIM[b]; if (!L) return null;
+  if (ax === 'flex') return L.flex; if (ax === 'abduct') return L.abL || (L.hinge ? [-L.hinge, L.hinge] : null); if (ax === 'twist') return L.twL || null; return null;
+}
+const sgn = n => n.endsWith('.right') ? -1 : 1;
+function refreshSliders() {
+  const n = sel, box = $('sliders'); if (!n) { box.innerHTML = ''; return; }
+  const ax = FREE[n.split('.')[0]] || ['twist'], g = rot(n), m = measured(n);
+  let h = ax.map(a => `<label class="sl">${AXK[a]}<input type="range" id="s_${a}" min="-180" max="180" step="1" value="${Math.round(g[a] || 0)}"><input type="number" class="num" id="o_${a}" step="1" value="${Math.round(g[a] || 0)}" aria-label="${AXK[a]} 값"></label>`).join('');
+  h += '<div class="meas"><b>지금 각도 (몸 기준)</b>' + ['flex', 'abduct', 'twist'].map(a => {
+    const v = (a === 'flex' ? 1 : sgn(n)) * m[a], L = limOf(n, a);
+    if (!L) return `<div class="mr"><span>${AXK[a]}</span><span class="bar none"></span><span>${v.toFixed(0)}°</span></div>`;
+    const lo = Math.min(L[0], v) - 10, hi = Math.max(L[1], v) + 10, X = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%', out = v < L[0] - 4 || v > L[1] + 4;
+    return `<div class="mr${out ? ' bad' : ''}"><span>${AXK[a]}</span><span class="bar" title="범위 ${L[0]}° ~ ${L[1]}°"><i style="left:${X(L[0])};width:calc(${X(L[1])} - ${X(L[0])})"></i><b style="left:${X(v)}"></b></span><span>${v.toFixed(0)}°</span></div>`;
+  }).join('') + '<p class="hint">막대의 밝은 칸 = 관절 범위, 점 = 지금 값.</p></div>';
+  box.innerHTML = h;
+  for (const a of ax) { const el = $('s_' + a), nb = $('o_' + a);
+    const set = v => { if (locks.has(n) && !/^(ankle|wrist)/.test(n)) return; rot(n)[a] = v; S = solve(pose); update(); syncProxy(); };
+    el.addEventListener('pointerdown', push); el.addEventListener('keydown', push);
+    el.addEventListener('input', () => { nb.value = el.value; set(+el.value); });
+    el.addEventListener('change', refreshSliders);
+    nb.addEventListener('focus', push);
+    nb.addEventListener('change', () => { const v = Math.max(-180, Math.min(180, +nb.value || 0)); el.value = v; set(v); refreshSliders(); }); }
+}
+// ---------- 무게중심 수치·균형·범위 맞추기 ----------
+function comInfo() {
+  const c = C.c, h = C.sp.hull; if (!h.length) return null;
+  const cen = h.reduce((s, p) => [s[0] + p[0] / h.length, s[1] + p[1] / h.length], [0, 0]);
+  const W0 = S.W[0], f = unit([W0[0][2], 0, W0[2][2]]), l = unit([W0[0][0], 0, W0[2][0]]), d = [c[0] - cen[0], 0, c[2] - cen[1]];
+  let edge = 1e9; if (h.length >= 3) for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i + 1) % h.length], ab = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(...ab) || 1;
+    edge = Math.min(edge, ((b[0] - a[0]) * (c[2] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / L); }
+  return {cen, fwd: dot(d, f), left: dot(d, l), edge: h.length >= 3 ? edge : null};
+}
+function showCom() {
+  const k = comInfo(); if (!k) { $('cominfo').textContent = ''; return; }
+  const fb = k.fwd >= 0 ? `앞 ${k.fwd.toFixed(2)}H` : `뒤 ${(-k.fwd).toFixed(2)}H`, lr = k.left >= 0 ? `왼쪽 ${k.left.toFixed(2)}H` : `오른쪽 ${(-k.left).toFixed(2)}H`;
+  $('cominfo').textContent = `무게중심: 받침 가운데에서 ${fb} · ${lr}` + (k.edge === null ? ' (받침이 선·점이라 아슬아슬)' : k.edge >= 0 ? `, 가장자리까지 ${k.edge.toFixed(2)}H 안쪽` : `, 가장자리 밖 ${(-k.edge).toFixed(2)}H`);
+}
+function balance() {
+  push(); const snap = clone(pose); let moved = 0;
+  for (let it = 0; it < 40; it++) {
+    C = checks(); const k = comInfo(); if (!k) break;
+    if (k.edge !== null && k.edge >= 0.12) break;
+    const d = [k.cen[0] - C.c[0], 0, k.cen[1] - C.c[2]], L = norm(d); if (L < 0.01) break;
+    if (0.6 - moved <= 1e-3) break;
+    const st = mul(d, Math.min(L * 0.5, 0.08, 0.6 - moved) / L);
+    const keep = clone(pose);
+    pose.curves[0].points = pose.curves[0].points.map(p => add(p, st));
+    for (const nm of Object.keys(CH)) if (nm.startsWith('arm') && !locks.has(N[CH[nm][2]])) pose.ik[nm].target = add(pose.ik[nm].target, st);
+    S = solve(pose);
+    if (!S.reach['leg.left'] || !S.reach['leg.right']) { pose = keep; S = solve(pose); break; }
+    moved += norm(st);
+  }
+  S = solve(pose); update(); syncProxy(); refreshSliders();
+  const k = comInfo(); setMsg(moved < 1e-3 ? '옮길 필요가 없거나, 다리가 닿는 범위에서 더 옮길 수 없습니다' : `골반·몸통을 ${moved.toFixed(2)}H 옮겼습니다` + (k && k.edge !== null && k.edge < 0 ? ' (다리 길이 때문에 받침 안까지는 못 옮김)' : ''));
+}
+function fitRanges() {
+  push(); const done = [], left = [];
+  for (const [b, L] of Object.entries(LIM)) for (const s of SIDES) {
+    const n = b + '.' + s;
+    for (const a of ['flex', 'abduct', 'twist']) {
+      const lim = limOf(n, a); if (!lim) continue;
+      const sg = a === 'flex' ? 1 : sgn(n), v = sg * measured(n)[a];
+      if (v >= lim[0] - 4 && v <= lim[1] + 4) continue;
+      const goal = Math.max(lim[0], Math.min(lim[1], v));
+      if (FREE[b] || a === 'twist') {   // 이 값은 직접 돌릴 수 있음
+        const g = rot(n), before = Math.abs(v - goal);
+        for (const t of [1, -1]) { const old = g[a] || 0; g[a] = old + t * sg * (goal - v); S = solve(pose);
+          const v2 = sg * measured(n)[a]; if (Math.abs(v2 - goal) < before - 1) break; g[a] = old; S = solve(pose); }
+        const v3 = sg * measured(n)[a]; (Math.abs(v3 - goal) < 5 ? done : left).push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}°→${v3.toFixed(0)}°`);
+      } else left.push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}° (손·발 공을 옮겨 고쳐 주세요)`);
+    }
+  }
+  S = solve(pose); update(); syncProxy(); refreshSliders();
+  setMsg(!done.length && !left.length ? '범위를 넘은 관절이 없습니다' : (done.length ? '고침: ' + done.join(', ') : '') + (left.length ? (done.length ? ' / ' : '') + '남음: ' + left.join(', ') : ''));
+}
+$('balance').onclick = balance; $('fitrange').onclick = fitRanges;
+// ---------- 단추 ----------
+const push = () => { undo.push(clone(pose)); if (undo.length > 200) undo.shift(); redo = []; };
+const setMsg = t => $('msg').textContent = t;
+const reset = () => { S = solve(pose); update(); refreshSliders(); syncProxy(); };
+$('undo').onclick = () => { if (!undo.length) return; redo.push(clone(pose)); pose = undo.pop(); reset(); };
+$('redo').onclick = () => { if (!redo.length) return; undo.push(clone(pose)); pose = redo.pop(); reset(); };
+$('desel').onclick = () => select(null);
+$('lock').onclick = () => { if (!sel) return; locks.has(sel) ? locks.delete(sel) : locks.add(sel); select(sel); drawLocks(); };
+document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw(+b.dataset.yaw));
+const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
+tog('t_mesh', on => { if (body) body.visible = on; });
+tog('t_bone', on => { bones.visible = on; });
+tog('t_hand', on => { showH = on; });
+function mirror(from, to) {
+  push(); const c = S.P[0], nx = unit(mv(S.W[0], [1, 0, 0]));
+  const mP = q => sub(q, mul(nx, 2 * dot(sub(q, c), nx))), mV = v => sub(v, mul(nx, 2 * dot(v, nx)));
+  for (const part of ['arm', 'leg']) { const a = pose.ik[part + '.' + from], b = pose.ik[part + '.' + to]; b.target = mP(a.target); b.pole = mV(a.pole); }
+  for (const base of ['clavicle', 'shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle']) {
+    const r = pose.rotations[base + '.' + from]; if (!r) { delete pose.rotations[base + '.' + to]; continue; }
+    const o = {}; if ('flex' in r) o.flex = r.flex; if ('abduct' in r) o.abduct = -r.abduct; if ('twist' in r) o.twist = -r.twist; pose.rotations[base + '.' + to] = o; }
+  reset(); setMsg((from === 'left' ? '왼쪽 → 오른쪽' : '오른쪽 → 왼쪽') + ' 복사했습니다');
+}
+$('m_lr').onclick = () => mirror('left', 'right'); $('m_rl').onclick = () => mirror('right', 'left');
+const psel = $('preset'); let saved = [];
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+function fillPresets() {
+  psel.innerHTML = '<option value="">자세 불러오기…</option>' + D.presets.map((p, i) => `<option value="p${i}">${esc(p.name)}</option>`).join('') +
+    saved.map((d, i) => `<option value="s${i}">저장: ${esc(d.name)}</option>`).join('');
+}
+fillPresets();
+function loadPose(p, name) {
+  if (!p || p.format !== 'drawsmith.pose/1' || !p.curves || !p.ik) { setMsg('IK 형식의 자세 파일이 아닙니다 (curves·ik 필요)'); return; }
+  push(); pose = clone(p); pose.rotations = pose.rotations || {}; $('pname').value = name || ''; reset(); setMsg('불러왔습니다: ' + (name || ''));
+}
+psel.addEventListener('change', () => { const v = psel.value; if (!v) return; const d = v[0] === 'p' ? D.presets[+v.slice(1)] : saved[+v.slice(1)]; loadPose(d.pose, d.name); psel.value = ''; });
+const exportPose = () => { const p = clone(pose); const nm = $('pname').value.trim() || '이름 없는 자세';
+  p.reference = {subject: nm, source: '자세 편집기 (총사령관 직접)', license: 'own'}; p.camera = p.camera || {view: 'three_quarter_left'};
+  const r6 = a => a.map(x => Math.round(x * 1e5) / 1e5); p.curves.forEach(c => c.points = c.points.map(r6)); for (const k in p.ik) { p.ik[k].target = r6(p.ik[k].target); p.ik[k].pole = r6(p.ik[k].pole); }
+  for (const j in p.rotations) { for (const a in p.rotations[j]) p.rotations[j][a] = Math.round(p.rotations[j][a] * 10) / 10; if (!Object.keys(p.rotations[j]).length) delete p.rotations[j]; }
+  return {nm, p}; };
+$('copy').onclick = async () => { const t = JSON.stringify(exportPose().p, null, 1); try { await navigator.clipboard.writeText(t); setMsg('자세 파일을 복사했습니다'); } catch { $('paste').value = t; $('paste').closest('details').open = true; setMsg('복사가 막혔습니다. 아래 칸에서 직접 복사하세요'); } };
+$('loadp').onclick = () => { try { loadPose(JSON.parse($('paste').value), ''); } catch { setMsg('JSON을 읽지 못했습니다'); } };
+let db = null;
+$('save').onclick = async () => {
+  const {nm, p} = exportPose(); if (!db) { setMsg('저장소에 연결되지 않았습니다. 파일 복사를 쓰세요'); return; }
+  let h = 0; for (const c of nm) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  const id = 'p' + h.toString(36);
+  try { await db.doc('poses/' + id).set({name: nm, json: JSON.stringify(p), updated: new Date().toISOString()}); setMsg('저장했습니다: ' + nm); }
+  catch (e) { setMsg('저장하지 못했습니다: ' + String(e && e.message || e).slice(0, 80)); }
+};
+(async () => { try { db = await window.claude?.use?.('db'); if (!db) return; db.collection('poses').onSnapshot(q => { saved = q.docs.map(d => { const v = d.data(); try { return v && v.json ? {name: v.name, updated: v.updated, pose: JSON.parse(v.json)} : null; } catch { return null; } }).filter(d => d && d.pose).sort((a, b) => String(b.updated).localeCompare(String(a.updated))); fillPresets(); }); } catch {} })();
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({pose, name: $('pname').value}));
+const start = d => { if (!d || !d.pose) {}  if (d && d.pose) { pose = d.pose; $('pname').value = d.name || ''; } else $('pname').value = D.presets[0].name; reset(); select(null); };
+hot?.ready ? hot.ready(start) : start(hot?.data);
+resize(); update(); render();
+window.__pe = {solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
+
+cvs.addEventListener('pointerleave', () => { ptr = null; need = true; });

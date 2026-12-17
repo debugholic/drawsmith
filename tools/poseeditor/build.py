@@ -1,0 +1,174 @@
+"""자세 편집기 만들기: 골격(체형 + 화풍) + 관절 범위 + 미리 넣을 자세 + 몸 메시 → index.html, mesh.json.
+
+usage: python tools/poseeditor/build.py --body <골격 체형> [--style <화풍>] --mesh-body <몸 파일>
+                                       [--preset "이름=자세.json" ...] -o <출력 폴더>
+mesh.json은 drawsmith body와 같은 계산(뼈 맞춤 + 선형 스키닝)을 브라우저에서 하도록 쉬는 자세 자료를 담는다.
+체형·자세 값은 입력 파일에서만 온다. 이 폴더에는 값을 두지 않는다."""
+import argparse, base64, json, math, sys
+from pathlib import Path
+import numpy as np
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent))
+from drawsmith.io import style as st
+from drawsmith.io.files import read_json, skeleton_from_data
+from drawsmith.skeleton.schema import parse_pose
+from drawsmith.skeleton.solve import solve
+from drawsmith.figure import bodymesh as bm
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--body", required=True); ap.add_argument("--style"); ap.add_argument("--mesh-body", required=True)
+ap.add_argument("--preset", action="append", default=[]); ap.add_argument("-o", "--out", required=True)
+ARGS = ap.parse_args()
+data = read_json(ARGS.body, "b")
+if ARGS.style: data, _ = st.apply(data, st.load(ARGS.style))
+sk = skeleton_from_data(data)
+N = sk.names
+out = {"names": list(N), "parents": list(sk.parents), "offsets": sk.offsets.round(6).tolist(),
+       "root": sk.root_position.round(6).tolist(), "frames": sk.frames.round(6).tolist(),
+       "chains": {k: list(v) for k, v in sk.chains.items()}, "ranges": data.get("joint_ranges", {}), "mass": data.get("segment_mass", {}),
+       "sign": data.get("sign_conventions", {})}
+
+def rot_about(W1, W0, d):
+    R = W0 @ W1.T
+    ang = math.degrees(math.atan2((R[2, 1] - R[1, 2]) * d[0] + (R[0, 2] - R[2, 0]) * d[1] + (R[1, 0] - R[0, 1]) * d[2], np.trace(R) - 1))
+    return ang
+
+def convert(path, label):
+    src = json.load(open(path))
+    s0 = solve(sk, parse_pose(src, sk))
+    P0, W0 = s0.positions, s0.rotations
+    ik = {}
+    for c, (r, m, e) in sk.chains.items():
+        ik[c] = {"target": P0[e].round(5).tolist(), "pole": (P0[m] - P0[r]).round(5).tolist()}
+    rots = {}
+    curve_j = {j for cv in src.get("curves", []) for j in cv["joints"]}
+    ikj = {N[i] for ch in sk.chains.values() for i in ch[:2]}
+    for j, v in src.get("rotations", {}).items():
+        if j in ikj: continue
+        if j in curve_j:
+            if "twist" in v: rots[j] = {"twist": v["twist"]}
+            continue
+        rots[j] = dict(v)
+    pose = {"format": "drawsmith.pose/1", "camera": src.get("camera", {"view": "three_quarter_left"}),
+            "curves": src["curves"], "ik": ik, "rotations": rots,
+            "reference": {"subject": label, "source": "자세 편집기 미리 넣은 자세", "license": "own"}}
+    # IK 뿌리·가운데 비틀림을 원래 손 방향에 맞춤
+    for c, (r, m, e) in sk.chains.items():
+        for j in (r, m):
+            s1 = solve(sk, parse_pose(pose, sk))
+            d = s1.positions[[k for k in range(len(N)) if sk.parents[k] == j][0]] - s1.positions[j]
+            d = d / np.linalg.norm(d)
+            tw = rot_about(s1.rotations[j], W0[j], d)
+            prev = pose["rotations"].get(N[j], {}).get("twist", 0.0)
+            pose["rotations"][N[j]] = {"twist": round(prev + tw, 3)}
+    s2 = solve(sk, parse_pose(pose, sk))
+    err = float(np.abs(s2.positions - P0).max())
+    print(label, "최대 차이", round(err, 6), file=sys.stderr)
+    return pose
+
+out["presets"] = []
+for p in ARGS.preset:
+    name, path = p.split("=", 1)
+    out["presets"].append({"name": name, "pose": convert(path, name)})
+
+# ---------- 몸 메시 ----------
+mb = Path(ARGS.mesh_body).resolve(); base = mb.parent
+spec = json.load(open(mb))
+V, F = bm.read_obj(bm._path(base, spec["mesh"]["obj"], "o"), spec["mesh"].get("groups"))
+n = len(V)
+for t in spec["targets"]:
+    V = V + t["weight"] * bm.read_target(bm._path(base, t["file"], "t"), n)
+sk = bm._json(base / spec["rig"]["skeleton"]); wts = bm._json(base / spec["rig"]["weights"])["weights"]
+joints = {k: V[np.asarray(i)].mean(0) for k, i in sk["joints"].items()}
+bones = sk["bones"]; unit = spec["place"]["unit"]; at = joints[spec["place"]["at"]]
+L = lambda p: (p - at) / unit
+aims = {}
+for it, w in bm._expand(spec["aim"], spec["sides"], "aim"):
+    aims[it["bone"]] = {"dir": it["dir"], "roll": it.get("roll"), "at": it.get("at"), "stretch": it.get("stretch"), "tailj": it.get("tail")}
+order = []
+def visit(b):
+    if b in order: return
+    p = bones[b].get("parent")
+    if p: visit(p)
+    order.append(b)
+for b in sorted(bones): visit(b)
+eff = {}
+for b in order:
+    p = bones[b].get("parent")
+    eff[b] = b if b in aims else (eff[p] if p else None)
+A = [b for b in order if b in aims]
+ai = {b: i + 1 for i, b in enumerate(A)}
+def apar(b):
+    p = bones[b].get("parent")
+    while p and p not in aims: p = bones[p].get("parent")
+    return ai[p] if p else 0
+bonelist = [{"name": b, "parent": apar(b), "head": L(joints[bones[b]["head"]]).round(6).tolist(),
+             "tail": L(joints[aims[b]["tailj"] or bones[b]["tail"]]).round(6).tolist(), **aims[b]} for b in A]
+used = sorted({i for f in F for i in f}); remap = {v: i for i, v in enumerate(used)}; m = len(used)
+acc = [dict() for _ in range(m)]
+best = np.full(m, -1.0); bestb = [None] * m
+for b in sorted(wts):
+    arr = np.asarray(wts[b], dtype=float).reshape(-1, 2)
+    for vi, w in arr:
+        vi = int(vi)
+        if vi not in remap: continue
+        j = remap[vi]; e = ai.get(eff[b], 0) if eff[b] else 0
+        acc[j][e] = acc[j].get(e, 0) + w
+        if w > best[j]: best[j] = w; bestb[j] = b
+K = 6
+idx = np.zeros((m, K), np.uint8); wt = np.zeros((m, K), np.float32); mx = 0; lost = 0
+for j, d in enumerate(acc):
+    if not d: d = {0: 1.0}
+    it = sorted(d.items(), key=lambda x: -x[1]); mx = max(mx, len(it)); s = sum(w for _, w in it)
+    lost = max(lost, sum(w for _, w in it[K:]) / s)
+    it = it[:K]; s2 = sum(w for _, w in it)
+    for k, (e, w) in enumerate(it): idx[j, k] = e; wt[j, k] = w / s2
+# 머리 배율 가중치
+sc = (spec.get("scale") or [{"bone": "head", "factor": 1.0}])[0]; sub = {sc["bone"]}
+for c in order:
+    if bones[c].get("parent") in sub: sub.add(c)
+hw = np.zeros(m); ws = np.zeros(m)
+for b in wts:
+    arr = np.asarray(wts[b], dtype=float).reshape(-1, 2)
+    for vi, w in arr:
+        if int(vi) in remap:
+            ws[remap[int(vi)]] += w
+            if b in sub: hw[remap[int(vi)]] += w
+hw = np.clip(hw / np.maximum(ws, 1e-12), 0, 1).astype(np.float32)
+def pick(b):
+    if b is None: return "pelvis"
+    s = {"L": "left", "R": "right"}.get(b[-1]) if b[-2:-1] == "." else None
+    k = b.split(".")[0]
+    for pre, j in [("upperarm", "shoulder"), ("lowerarm", "elbow"), ("wrist", "wrist"), ("finger", "wrist"), ("metacarpal", "wrist"),
+                   ("upperleg", "hip"), ("lowerleg", "knee"), ("foot", "ankle"), ("toe", "ankle"), ("clavicle", "clavicle"),
+                   ("shoulder01", "clavicle")]:
+        if k.startswith(pre): return f"{j}.{s}" if s else j
+    if k == "breast": return "chest"
+    if k in ("root", "pelvis", "spine05", "spine04"): return "pelvis"
+    if k in ("spine03", "spine02"): return "waist"
+    if k == "spine01": return "chest"
+    if k.startswith("neck"): return "neck"
+    return "head"
+names = out["names"]
+pj = np.array([names.index(pick(b)) for b in bestb], np.uint8)
+tri = []
+for f in F:
+    f = [remap[i] for i in f]
+    for k in range(1, len(f) - 1): tri.append([f[0], f[k], f[k + 1]])
+tri = np.array(tri, np.uint16)
+b64 = lambda a: base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
+Vl = L(V[used]).astype(np.float32)
+mesh = {"count": m, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
+        "V": b64(Vl), "I": b64(tri), "BI": b64(idx), "BW": b64(wt), "HW": b64(hw), "PJ": b64(pj),
+        "license": "MakeHuman 1.1 base mesh and targets, CC0"}
+print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘린 무게 최대", round(lost, 4), file=sys.stderr)
+
+# ---------- 쪽 ----------
+od = Path(ARGS.out); od.mkdir(parents=True, exist_ok=True)
+json.dump(mesh, open(od / "mesh.json", "w"))
+page = (HERE / "page.html").read_text(encoding="utf-8")
+for key, f in (("__SOLVER__", "solver.js"), ("__CHECKS__", "checks.js"), ("__APP__", "app.js")):
+    page = page.replace(key, (HERE / f).read_text(encoding="utf-8"))
+page = page.replace("__DATA__", json.dumps(out, ensure_ascii=False).replace("<", "\\u003c"))
+(od / "index.html").write_text(page, encoding="utf-8")
+print("→", od / "index.html", od / "mesh.json", file=sys.stderr)
