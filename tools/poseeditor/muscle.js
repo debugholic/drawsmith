@@ -7,7 +7,7 @@ function musLoad(m) {
   if (!m) return null;
   const f = (s, T) => b64(s, T);
   const M = {names: m.names, rest: m.rest, thick: m.thick, its: m.its, n: m.n,
-    EV: f(m.EV, Uint16Array), EK: f(m.EK, Uint16Array), EW: f(m.EW, Float32Array), ET: f(m.ET, Float32Array), ER: f(m.ER, Float32Array), EA: f(m.EA, Float32Array), EG: f(m.EG, Float32Array),
+    EV: f(m.EV, Uint16Array), EK: f(m.EK, Uint16Array), EW: f(m.EW, Float32Array), ET: f(m.ET, Float32Array), ER: f(m.ER, Float32Array), EA: f(m.EA, Float32Array), EG: f(m.EG, Float32Array), ED: m.ED ? f(m.ED, Float32Array) : null,
     m: f(m.m, Float32Array), sheets: m.sheets.map(s => ({its: s.its, M: f(s.M, Float32Array)})), edge: {its: m.edge.its, M: f(m.edge.M, Float32Array)},
     E: f(m.E, Uint16Array), mush: {its: m.mush.its, nb: f(m.mush.nb, Uint16Array), D: f(m.mush.D, Float32Array)},
     defm: m.defm ? f(m.defm, Float32Array) : new Float32Array(MESH.count).fill(1), groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)}, fat: {d: m.fat.d, M: f(m.fat.M, Float32Array)}};
@@ -75,7 +75,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     return {o, a, L, kk, qa, qb, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(1.6, Math.max(0.3, Math.pow(kk, -1.5)))};
   });
   // 2. 살을 가닥에 맞춰 옮기고 근육 두께를 더함
-  const th = M.thick * MUSC, bul = M.tmp; bul.fill(0);
+  const th = M.thick * MUSC, bul = M.tmp, Bd = M.Bd || (M.Bd = new Float32Array(n)); bul.fill(0); Bd.fill(0);
   for (let e = 0; e < M.n; e++) {
     const vi = M.EV[e], k = M.EK[e], s = M.strands[k], g = SS[k], t = M.ET[e], w = M.EW[e];
     const u = t * t * (3 - 2 * t); let q0 = g.qa, q1 = g.qb, d = q0[0]*q1[0] + q0[1]*q1[1] + q0[2]*q1[2] + q0[3]*q1[3], q;
@@ -87,12 +87,13 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     for (let c = 0; c < 3; c++) acc[3*vi+c] += w * (g.o[c] + along * g.a[c] + sc * rr[c]);
     const rl = norm(rr) || 1, bw = M.EG[e] * g.kf * th / rl;
     for (let c = 0; c < 3; c++) bul[3*vi+c] += bw * rr[c];
+    Bd[vi] += (M.ED ? M.ED[e] : M.EG[e]) * g.kf * th;   // 드러나는 세기는 근육마다 따로
   }
   // 3. 근육이 옮긴 몫(D)만 고르게 펴서 뼈 살 위에 더함
   for (let i = 0; i < n; i++) { const m = M.m[i]; for (let c = 0; c < 3; c++) { const k = 3*i+c; D[k] = (acc[k] - V[k]) * m + bul[k]; } }
   // 지방이 적을수록 살이 근육에 붙음: 근육 두께(B)에서 잔 굴곡(조금 편 것 - 많이 편 것)만 골라 법선 쪽으로 더함
   const tight = Math.max(0, Math.min(1, (1 - FAT) / 0.6)), Bs = M.Bs || (M.Bs = new Float32Array(3 * n)), Bh = M.Bh || (M.Bh = new Float32Array(3 * n));
-  if (tight > 0) { for (let i = 0; i < n; i++) { const k = 3 * i; Bs[k] = Bs[k+1] = Bs[k+2] = Math.hypot(bul[k], bul[k+1], bul[k+2]); }
+  if (tight > 0) { for (let i = 0; i < n; i++) { const k = 3 * i; Bs[k] = Bs[k+1] = Bs[k+2] = Bd[i]; }
     musSmooth(Bs, TIGHT_ITS, null); Bh.set(Bs); musSmooth(Bh, TIGHT_WIDE, null); }
   musSmooth(D, M.its, null);
   for (const sh of M.sheets) musSmooth(D, sh.its, sh.M);   // 넓은 근육은 한 판으로
