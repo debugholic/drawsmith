@@ -126,6 +126,26 @@ class BodyMeshTest(unittest.TestCase):
             self.assertTrue(np.all(np.sign(side[:, 1]) == roll[1]), side[:, 1])
             self.assertTrue(np.all(np.abs(side[:, 2]) < 1e-6))
 
+    def test_at_and_stretch_put_bone_on_joints(self):
+        # at: 뼈 머리를 관절 자리로 옮김, stretch: 뼈 끝이 그 점에 닿게 뼈 방향으로만 늘림 (메시와 골격 비례가 달라도 관절이 맞음)
+        J = self.joints()
+        spec = dict(self.spec, aim=[{"bone": "b", "dir": [1, 0, 0], "at": "arm.left.b",
+                                     "stretch": {"add": ["arm.left.b", [2, 0, 0]]}}])
+        _, m = self.body(spec)
+        V = np.array(m["vertices"])
+        np.testing.assert_allclose(V[RINGS * SEG + 1], J["arm.left.b"] + [2, 0, 0], atol=1e-6)   # 위 뚜껑 = 끝 점
+        ring = V[5 * SEG:6 * SEG]                                                               # b에만 붙은 고리 (쉼 y 1.25)
+        np.testing.assert_allclose(ring.mean(0), J["arm.left.b"] + [0.5, 0, 0], atol=1e-6)    # 0.25 × 2배
+        self.assertAlmostEqual(float(np.linalg.norm(ring[0] - ring.mean(0))), R, places=6)     # 굵기는 그대로
+        a_ring = V[2 * SEG:3 * SEG].mean(0)                                                     # a는 그대로 (늘림이 부모에 안 감)
+        np.testing.assert_allclose(a_ring - V[RINGS * SEG], [0, 0.5, 0], atol=1e-6)
+        # tail: 뼈 a를 a____head→b____tail(길이 2)로 보고 길이 4로 늘이면 b에 붙은 위 뚜껑도 따라 멀어짐
+        spec = dict(self.spec, aim=[{"bone": "a", "dir": [0, 1, 0], "tail": "b____tail",
+                                     "stretch": {"add": ["spine", [0, 4, 0]]}}])
+        _, m = self.body(spec)
+        V = np.array(m["vertices"])
+        np.testing.assert_allclose(V[2 * SEG:3 * SEG].mean(0) - V[RINGS * SEG], [0, 1.0, 0], atol=1e-6)  # 0.5 × 2배
+
     def test_side_expansion_and_errors(self):
         spec = dict(self.spec, sides={"left": "a", "right": "b"},
                     aim=[{"bone": "{S}", "dir": {"sub": ["arm.left.c", "arm.left.b"]}}])

@@ -322,6 +322,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
   - `rig: {"skeleton": 경로, "weights": 경로}`: 골격 JSON(`joints`: 이름 → 정점 번호 목록, 위치는 변형 뒤 정점 평균. `bones`: 이름 → `head`·`tail`·`parent`)과 가중치 JSON(`weights`: 뼈 → [[정점, 값]...]).
   - `place: {"joint": 골격 관절, "at": 메시 관절, "unit": 메시 단위 / H}`: 메시를 H 단위로 줄이고 메시 관절을 drawsmith 관절 자리에 놓는다.
   - `aim: [{"bone": 뼈, "dir": 식, "roll": 식(선택)}]`: 부모부터 차례로, 뼈(head→tail)를 `dir` 방향으로 최소 회전해 맞춘다. `roll`이 있으면 그다음 뼈 축 둘레로 돌려 뼈의 쉬는 자세 앞(+z)을 `roll`에 맞춘다. 식은 덩어리 파일과 같은 식(관절 이름, `turn`, `side` 등). `{side}`가 든 항목은 `left`·`right` 두 번 펼치고 `{S}`는 `sides`(예: `{"left": "L", "right": "R"}`) 값으로 바꾼다.
+  - aim 항목 `at`·`stretch` (선택, 2026-12-17): `at`(점 식)이 있으면 맞춘 뒤 뼈 머리를 그 점으로 옮긴다(자식 뼈가 따라옴). `stretch`(점 식)가 있으면 뼈 머리에서 그 점까지 닿게 뼈의 쉬는 자세 방향으로만 늘이거나 줄인다. 늘임은 이 뼈와, 맞추지 않은(aim이 없는) 자손 뼈의 정점에만 쓰고 자식 뼈 자세에는 물려주지 않는다. `tail`(메시 관절 이름)이 있으면 뼈 끝 대신 그 관절을 써서 맞추고 늘인다 (뼈가 두 토막인 넓적다리·팔: 첫 토막 머리부터 다음 관절까지). 메시 자산과 골격의 비례가 달라도 무릎·발목·팔꿈치가 관절 자리에 온다.
   - `scale: [{"bone": 뼈, "factor": 수}]`: 그 뼈와 자손 뼈 가중치만큼 정점을 자세 잡힌 뼈 머리 둘레로 키운다 (머리 배율 같은 데포르메).
   - 값(목표 비율, 배율, 맞출 뼈)은 모두 스킬 파일 몫이다. 도구는 어느 뼈가 머리·팔인지 모른다.
 - 명령 `body <체형> <자세> <몸파일> [--view --scale --origin|--fit --pad --style] -o <메시파일>`: 골격 계산은 `skeleton`과 같고 카메라·origin도 같게 정한다(`--fit`은 관절 기준). 결과 `drawsmith.mesh/1`: `camera`(skeleton과 같은 형식), `vertices`(H 단위, 소수 6자리), `faces`, `bones`(이름 목록), `vertex_bone`(정점마다 가중치가 가장 큰 뼈 번호).
@@ -545,3 +546,4 @@ graph TD
 | 2026-12-17 | 설계 | D-23 덩어리 매끈한 합침 확정 (B안: 그룹 `blend` 쌍별 2D smooth-min, 관 `caps` 둥근 끝). 포효 그림 이음새 진단 후속 (t55) |
 | 2026-12-17 | 설계 | 스펙 v3.1.0 반영. D-24 몸 메시(외부 CC0 메시 + 변형 목표 + 스키닝, 보이는 윤곽 모서리 → 선) 확정, 명령 `body`·`outline`, 형식 `drawsmith.bodymesh/1`·`drawsmith.mesh/1`, 폴리곤 파일 열린 선 |
 | 2026-12-17 | 개발 | t57·t58 반영. `body`·`outline` 구현, File Role Index에 `bodymesh.py`·`meshline.py`·`test_bodymesh.py`, 폴리곤 파일 항목 키 `closed`·`kind`·`bone`과 파일 키 `camera` |
+| 2026-12-17 | 개발 | D-24 몸 파일 aim에 `at`·`stretch` 추가: 메시 비례가 골격과 달라 무릎·발이 관절에서 벗어나고 O다리로 보이던 문제 (총사령관 지적). |
