@@ -26,6 +26,10 @@ keep: 그 뼈의 머리 관절을 크게 굽힐 때 섞임 자리(부모 쪽과 
 선형 스키닝은 두 뼈 자리를 직선으로 섞어 굽힘 자리를 오그라뜨린다. keep은 그 정점을 관절 둘레로 가중치만큼
 돌려 섞는다 (두 뼈 이중 쿼터니언 스키닝과 같은 생각). 늘림·옮김 차이는 가중치만큼 더한다.
 
+helpers: 골격 파일에 없는 도움 뼈를 더한다. `{"bone": 이름, "parent": 부모 뼈, "head": 메시 관절, "tail": 메시 관절}`.
+가중치는 처음에 없고 reweight로 옮겨 받으며, aim으로 움직인다. 예: 광배근 자리 정점을 위팔과 따로 움직이는 뼈
+(팔을 옆에 내렸을 때는 몸통을 따르고, 들 때만 위팔 쪽으로 돈다).
+
 경로는 몸 파일 기준. 메시 좌표는 x 몸 왼쪽, y 위, z 앞이라고 본다 (drawsmith 골격과 같음).
 """
 from __future__ import annotations
@@ -39,7 +43,7 @@ from drawsmith.figure import mass as fm
 
 FORMAT = "drawsmith.bodymesh/1"
 MESH_FORMAT = "drawsmith.mesh/1"
-KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "reweight", "note"}
+KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "reweight", "helpers", "note"}
 
 
 class BodyMeshError(Exception):
@@ -199,6 +203,21 @@ def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list
     return out
 
 
+def add_helpers(spec: dict, bones: dict, joints: dict) -> dict:
+    """helpers 항목을 뼈 목록에 더한 새 dict (가중치 없음)."""
+    for it, w in _expand(spec.get("helpers", []), spec.get("sides") or {}, "helpers"):
+        b = it["bone"]
+        if not isinstance(b, str) or b in bones:
+            raise BodyMeshError(f"도움 뼈 이름이 골격에 이미 있거나 문자열이 아닙니다: {b!r}", w + ".bone")
+        if it.get("parent") not in bones:
+            raise BodyMeshError(f"부모 뼈가 없습니다: {it.get('parent')!r}", w + ".parent")
+        for k in ("head", "tail"):
+            if it.get(k) not in joints:
+                raise BodyMeshError(f"메시 관절이 없습니다: {it.get(k)!r}", f"{w}.{k}")
+        bones[b] = {"head": it["head"], "tail": it["tail"], "parent": it["parent"]}
+    return bones
+
+
 def reweight(items, wts: dict, V: np.ndarray, joints: dict, bones: dict) -> dict:
     """reweight 항목대로 가중치를 옮긴 새 wts. 항목: {"bone": 받는 뼈, "from": [주는 뼈, ...],
     "center": [{"bone": 뼈, "t": 0~1, "w": 무게}, ...] (뼈 머리→꼬리 t 자리의 가중 평균), "offset": [x, y, z]
@@ -311,7 +330,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         if idx.size == 0 or idx.min() < 0 or idx.max() >= n:
             raise BodyMeshError(f"관절 정점 번호가 범위 밖입니다: {name}", "rig.skeleton")
         joints[name] = V[idx].mean(0)
-    bones = sk.get("bones", {})
+    bones = add_helpers(spec, dict(sk.get("bones", {})), joints)
     for b, d in bones.items():
         for k in ("head", "tail"):
             if d.get(k) not in joints:
