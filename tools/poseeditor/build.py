@@ -17,7 +17,7 @@ from drawsmith.figure import bodymesh as bm
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--body", required=True); ap.add_argument("--style"); ap.add_argument("--mesh-body", required=True)
-ap.add_argument("--preset", action="append", default=[]); ap.add_argument("-o", "--out", required=True)
+ap.add_argument("--preset", action="append", default=[]); ap.add_argument("--muscle", help="근육·지방 층 자료 (json, 몸 메시와 같은 정점 순서)"); ap.add_argument("-o", "--out", required=True)
 ARGS = ap.parse_args()
 data = read_json(ARGS.body, "b")
 if ARGS.style: data, _ = st.apply(data, st.load(ARGS.style))
@@ -198,14 +198,16 @@ for it in bm.correct_items(spec, base, bones, n):
 mesh = {"count": m, "keep": keep, "correct": corr, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
         "V": b64(Vl), "I": b64(tri), "K": K, "BI": b64(idx), "BW": b64(wt), "HW": b64(hw), "PJ": b64(pj),
         "license": "MakeHuman 1.1 base mesh and targets, CC0"}
+if ARGS.muscle:
+    mesh["muscle"] = json.load(open(ARGS.muscle))
 print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘린 무게 최대", round(lost, 4), file=sys.stderr)
 
 # ---------- 쪽 ----------
 od = Path(ARGS.out); od.mkdir(parents=True, exist_ok=True)
 json.dump(mesh, open(od / "mesh.json", "w"))
 page = (HERE / "page.html").read_text(encoding="utf-8")
-for key, f in (("__SOLVER__", "solver.js"), ("__CHECKS__", "checks.js"), ("__APP__", "app.js")):
-    page = page.replace(key, (HERE / f).read_text(encoding="utf-8"))
+for key, f in (("__SOLVER__", ("solver.js",)), ("__CHECKS__", ("checks.js",)), ("__APP__", ("muscle.js", "app.js"))):
+    page = page.replace(key, "\n".join((HERE / x).read_text(encoding="utf-8") for x in f))
 page = page.replace("__DATA__", json.dumps(out, ensure_ascii=False).replace("<", "\\u003c"))
 (od / "index.html").write_text(page, encoding="utf-8")
 print("→", od / "index.html", od / "mesh.json", file=sys.stderr)
