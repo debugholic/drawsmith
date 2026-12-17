@@ -55,7 +55,7 @@ function musNormals(X, N) {
 const TIGHT_ITS = 4, TIGHT_WIDE = 30, TIGHT_GAIN = 0.8;
 function musMush(V) {
   const M = MUS, n = MESH.count, Sm = M.tmp; Sm.set(V); musSmooth(Sm, M.mush.its, null); musNormals(Sm, M.N);
-  const nb = M.mush.nb, MD = M.mush.D, N = M.N;
+  const nb = M.mush.nb, MD = M.mush.D, N = M.N; (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
   for (let i = 0; i < n; i++) {
     const p = 3 * i, q = 3 * nb[i], nx = N[p], ny = N[p+1], nz = N[p+2];
     let tx = Sm[q] - Sm[p], ty = Sm[q+1] - Sm[p+1], tz = Sm[q+2] - Sm[p+2]; const dn = tx*nx + ty*ny + tz*nz; tx -= dn*nx; ty -= dn*ny; tz -= dn*nz;
@@ -100,11 +100,11 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   musSmooth(D, M.edge.its, M.edge.M);                     // 근육 사이 경계
   for (let k = 0; k < 3 * n; k++) V[k] += D[k];
   musMush(V);   // 살 전체를 고르게 펴고 쉬는 살결을 다시 얹음
-  if (tight > 0) { musNormals(V, M.N); const N = M.N, dm = M.defm, g = tight * TIGHT_GAIN;
+  if (tight > 0) { const N = M.Ns, dm = M.defm, g = tight * TIGHT_GAIN;
     for (let i = 0; i < n; i++) { const s = g * dm[i] * (Bs[3*i] - Bh[3*i]); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 5. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 6. 지방층
-  const N = M.N, def = Math.max(0, Math.min(2, 1 + 0.8 * (MUSC - 1) - 0.8 * (FAT - 1)));
-  if (def > 0) { musNormals(V, N); const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
-  if (FAT !== 1) { musNormals(V, N); const Fm = M.fat.M, fd = M.fat.d * (FAT - 1); for (let i = 0; i < n; i++) { const s = fd * Fm[i]; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
+  const N = M.Ns, def = Math.max(0, Math.min(2, 1 + 0.8 * (MUSC - 1) - 0.8 * (FAT - 1)));
+  if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
+  if (FAT !== 1) { const Fm = M.fat.M, fd = M.fat.d * (FAT - 1); for (let i = 0; i < n; i++) { const s = fd * Fm[i]; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   return V;
 }
