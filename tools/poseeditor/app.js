@@ -129,6 +129,19 @@ function skin(out) {
       out[3*i] += q * (sl[0] - lin[0]); out[3*i+1] += q * (sl[1] - lin[1]); out[3*i+2] += q * (sl[2] - lin[2]);
     }
   }
+  // correct: 크게 든 자세에서 다듬어 둔 모양을 뼈 방향에 따라 섞음 (drawsmith bodymesh correct와 같은 계산)
+  for (const cz of MESH.correct || []) {
+    const Rp = cz.p ? T[cz.p].R : I3(), Rc = cz.c ? T[cz.c].R : I3(), rel = unit(mv(tr(Rp), mv(Rc, cz.r))), sg = cz.s * Math.PI / 180;
+    const g = d => Math.exp(-Math.pow(Math.acos(Math.max(-1, Math.min(1, dot(rel, d)))) / sg, 2));
+    const gs = cz.K.map(k => g(k.d)), tot = Math.max(1, gs.reduce((a, b) => a + b, 0) + g(cz.r));
+    cz.K.forEach((k, j) => {
+      const q = gs[j] / tot; if (q <= 1e-6) return;
+      for (let a = 0; a < k.I.length; a++) {
+        const i = k.I[a], v = mv(Rp, [k.D[3*a], k.D[3*a+1], k.D[3*a+2]]);
+        out[3*i] += q * v[0]; out[3*i+1] += q * v[1]; out[3*i+2] += q * v[2];
+      }
+    });
+  }
   for (let i = 0; i < n; i++) {
     const s = 1 + kk * HW[i];
     out[3*i] = piv[0] + (out[3*i] - piv[0]) * s; out[3*i+1] = piv[1] + (out[3*i+1] - piv[1]) * s; out[3*i+2] = piv[2] + (out[3*i+2] - piv[2]) * s;
@@ -146,7 +159,7 @@ function paint(bad) {
     const r = await fetch(new URLSearchParams(location.search).get('mesh') || 'mesh.json'); const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
-    MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
+    MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
     geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));

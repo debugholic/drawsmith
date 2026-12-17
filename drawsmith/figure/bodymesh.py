@@ -30,6 +30,13 @@ axis [x, y, z]: 관절이 이 축 둘레로 도는 몫(|cos|)만큼만 고친다
 팔을 옆으로 벌릴 때는 고치고 앞으로 들 때는 거의 안 고친다 (앞으로 들 때 어깨 뒤가 불룩해지지 않게).
 예: 위팔 keep을 어깨 꼭대기에만 걸어 팔을 들 때 승모근 끝과 삼각근 윗선이 꺾이지 않고 이어지게 (등·겨드랑이는 그대로).
 
+correct: 자세별 보정 모양. `{"bone": 움직이는 뼈, "parent": 기준 뼈, "sigma": 도 (기본 45),
+"keys": [{"dir": [x, y, z], "file": 타깃 파일}, ...]}`. dir은 그 자세에서 뼈가 가리키는 방향을 부모 뼈 기준
+쉬는 자세 좌표로 적은 것 (오른쪽은 x가 뒤집힌다). 파일은 targets와 같은 꼴이고 쉬는 자세에서 부모 뼈 기준 메시 단위
+옮김이다. 지금 뼈 방향과 각 dir 사이 각도로 가우스 몫을 매기고 쉬는 방향(몫 0)과 함께 나눠 맞춰 더한다
+(어느 열쇠에서도 멀면 0으로 줄어든다).
+선형 스키닝으로 잡을 수 없는 큰 관절의 모양(팔을 들 때 어깨 접힘)을 자세마다 다듬어 둘 때 쓴다.
+
 helpers: 골격 파일에 없는 도움 뼈를 더한다. `{"bone": 이름, "parent": 부모 뼈, "head": 메시 관절, "tail": 메시 관절}`.
 가중치는 처음에 없고 reweight로 옮겨 받으며, aim으로 움직인다. 예: 광배근 자리 정점을 위팔과 따로 움직이는 뼈
 (팔을 옆에 내렸을 때는 몸통을 따르고, 들 때만 위팔 쪽으로 돈다).
@@ -51,7 +58,7 @@ from drawsmith.figure import mass as fm
 
 FORMAT = "drawsmith.bodymesh/1"
 MESH_FORMAT = "drawsmith.mesh/1"
-KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "reweight", "helpers", "note"}
+KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "reweight", "helpers", "correct", "note"}
 
 
 class BodyMeshError(Exception):
@@ -222,6 +229,42 @@ def keep_axis(z: dict):
     if z["w"].endswith(".right"):
         ax = ax * [1, -1, -1]   # 회전축은 좌우 거울에서 x는 그대로, y·z가 뒤집힌다
     return ax / np.linalg.norm(ax)
+
+
+def correct_items(spec: dict, base: Path, bones: dict, n: int) -> list:
+    """correct 항목 → [{w, parent, bone, sigma, keys: [(dir, delta)]}] (delta는 메시 단위, 쉴 때 부모 뼈 기준)."""
+    out = []
+    for it, w in _expand(spec.get("correct", []), spec.get("sides") or {}, "correct"):
+        p, c = it.get("parent"), it["bone"]
+        if c not in bones:
+            raise BodyMeshError(f"뼈가 없습니다: {c!r}", w + ".bone")
+        if p not in bones:
+            raise BodyMeshError(f"부모 뼈가 없습니다: {p!r}", w + ".parent")
+        sg = it.get("sigma", 45)
+        if not isinstance(sg, (int, float)) or isinstance(sg, bool) or not 1 <= sg <= 180:
+            raise BodyMeshError("sigma는 1~180 도여야 합니다.", w + ".sigma")
+        keys = it.get("keys")
+        if not isinstance(keys, list) or not keys:
+            raise BodyMeshError("keys는 비어 있지 않은 목록이어야 합니다.", w + ".keys")
+        ks = []
+        for j, k in enumerate(keys):
+            kw = f"{w}.keys[{j}]"
+            d = np.asarray(k.get("dir") if isinstance(k, dict) else None, dtype=np.float64)
+            if d.shape != (3,) or not np.all(np.isfinite(d)) or np.linalg.norm(d) < 1e-12:
+                raise BodyMeshError("dir은 0이 아닌 [x, y, z]여야 합니다.", kw + ".dir")
+            if w.endswith(".right"):
+                d = d * [-1, 1, 1]   # 방향은 좌우 거울에서 x가 뒤집힌다
+            ks.append((d / np.linalg.norm(d), read_target(_path(base, k.get("file"), kw + ".file"), n)))
+        out.append({"w": w, "parent": p, "bone": c, "sigma": float(sg), "keys": ks})
+    return out
+
+
+def correct_weights(rel, rest, dirs, sigma: float) -> np.ndarray:
+    """자세별 보정 모양의 섞는 몫: 지금 방향과 각 열쇠 방향 사이 각도의 가우스를 쉬는 방향(몫 0)과 함께 나눠 맞춤.
+    합이 1보다 작으면(어느 열쇠에서도 멀면) 나누지 않아 몫이 0으로 줄어든다."""
+    g = lambda d: float(np.exp(-(np.arccos(np.clip(float(rel @ d), -1.0, 1.0)) / np.radians(sigma)) ** 2))
+    ks = np.array([g(d) for d in dirs])
+    return ks / max(1.0, ks.sum() + g(rest))
 
 
 def add_helpers(spec: dict, bones: dict, joints: dict) -> dict:
@@ -519,6 +562,18 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
                 dl = dl * abs(float(k @ (W[p][:3, :3] @ ax)) / np.linalg.norm(k))
         P[idx] += dl
 
+    # correct: 크게 든 자세에서 다듬어 둔 모양을 관절 방향에 따라 섞어 더함 (부모 뼈를 따라 돎)
+    for it in correct_items(spec, base, bones, n):
+        p, c = it["parent"], it["bone"]
+        rest = tail[c] - head[c]
+        rest = rest / np.linalg.norm(rest)
+        cur = W[c][:3, :3] @ rest
+        rel = W[p][:3, :3].T @ cur
+        wk = correct_weights(rel / np.linalg.norm(rel), rest, [d for d, _ in it["keys"]], it["sigma"])
+        for q, (_, D) in zip(wk, it["keys"]):
+            if q > 1e-6:
+                P += q * (D @ W[p][:3, :3].T) / unit
+
     scaled = []
     for it, w in _expand(spec.get("scale", []), sides, "scale"):
         b, k = it["bone"], it.get("factor")
@@ -542,6 +597,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
 
     used = sorted({i for f in F for i in f})
     return {"vertices": P, "faces": F, "bones": names, "vertex_bone": vb, "used": used,
+            "rot": {b: W[b][:3, :3] for b in names},
             "info": {"vertices": n, "faces": len(F), "aimed": len(aims), "scaled": scaled,
                      "kept": [z["bone"] for z in zones], "bent": sorted(bends),
                      "targets": len(spec.get("targets", []))}}
