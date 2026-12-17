@@ -120,11 +120,12 @@ function skin(out) {
     const th = Math.acos(Math.max(-1, Math.min(1, (Rr[0][0] + Rr[1][1] + Rr[2][2] - 1) / 2)));
     let ax = [Rr[2][1] - Rr[1][2], Rr[0][2] - Rr[2][0], Rr[1][0] - Rr[0][1]]; const an = norm(ax);
     if (th < 1e-9 || an < 1e-12) continue; ax = mul(ax, 1 / an);
+    const g = kz.A ? Math.abs(dot(ax, mv(T[kz.p].R, kz.A))) : 1;   // axis: 이 축 둘레로 도는 몫만큼만
     for (let j = 0; j < kz.I.length; j++) {
       const i = kz.I[j], f = kz.F[j], v = [V[3*i] + off[0], V[3*i+1] + off[1], V[3*i+2] + off[2]];
       const a = add(mv(Xp.R, v), Xp.t), c = add(mv(Xc.R, v), Xc.t), u = sub(a, piv), rest = sub(sub(c, piv), mv(Rr, u));
       const lin = add(mul(a, 1 - f), mul(c, f)), sl = add(add(piv, rodr(ax, f * th, u)), mul(rest, f));
-      const q = kz.M ? kz.M[j] : 1;   // where: 타원체 안만
+      const q = (kz.M ? kz.M[j] : 1) * g;   // where: 타원체 안만
       out[3*i] += q * (sl[0] - lin[0]); out[3*i+1] += q * (sl[1] - lin[1]); out[3*i+2] += q * (sl[2] - lin[2]);
     }
   }
@@ -145,7 +146,7 @@ function paint(bad) {
     const r = await fetch(new URLSearchParams(location.search).get('mesh') || 'mesh.json'); const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
-    MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
+    MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
     geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));

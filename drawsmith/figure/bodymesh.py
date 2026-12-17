@@ -26,6 +26,8 @@ keep: 그 뼈의 머리 관절을 크게 굽힐 때 섞임 자리(부모 쪽과 
 선형 스키닝은 두 뼈 자리를 직선으로 섞어 굽힘 자리를 오그라뜨린다. keep은 그 정점을 관절 둘레로 가중치만큼
 돌려 섞는다 (두 뼈 이중 쿼터니언 스키닝과 같은 생각). 늘림·옮김 차이는 가중치만큼 더한다.
 `"where": {"center", "offset", "radius"}`(reweight와 같은 타원체)를 주면 그 안 정점만 고친다 (가운데 전부, 밖으로 갈수록 0).
+axis [x, y, z]: 관절이 이 축 둘레로 도는 몫(|cos|)만큼만 고친다. 예: 위팔 keep에 axis [0, 0, 1]이면
+팔을 옆으로 벌릴 때는 고치고 앞으로 들 때는 거의 안 고친다 (앞으로 들 때 어깨 뒤가 불룩해지지 않게).
 예: 위팔 keep을 어깨 꼭대기에만 걸어 팔을 들 때 승모근 끝과 삼각근 윗선이 꺾이지 않고 이어지게 (등·겨드랑이는 그대로).
 
 helpers: 골격 파일에 없는 도움 뼈를 더한다. `{"bone": 이름, "parent": 부모 뼈, "head": 메시 관절, "tail": 메시 관절}`.
@@ -205,8 +207,21 @@ def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list
                 np.add.at(cw, arr[:, 0].astype(int), arr[:, 1])
         f = cw / np.maximum(tot, 1e-12)
         idx = np.nonzero((f > 1e-6) & (f < 1 - 1e-6))[0]
-        out.append({"parent": p, "bone": c, "vertices": idx, "frac": f[idx], "where": it.get("where"), "w": w})
+        out.append({"parent": p, "bone": c, "vertices": idx, "frac": f[idx], "where": it.get("where"),
+                    "axis": it.get("axis"), "w": w})
     return out
+
+
+def keep_axis(z: dict):
+    """keep 항목의 axis → 단위 벡터 (쉴 때 몸 기준, 오른쪽은 좌우 거울) 또는 None."""
+    if z.get("axis") is None:
+        return None
+    ax = np.asarray(z["axis"], dtype=np.float64)
+    if ax.shape != (3,) or not np.all(np.isfinite(ax)) or np.linalg.norm(ax) < 1e-12:
+        raise BodyMeshError("axis는 0이 아닌 [x, y, z]여야 합니다.", z["w"] + ".axis")
+    if z["w"].endswith(".right"):
+        ax = ax * [1, -1, -1]   # 회전축은 좌우 거울에서 x는 그대로, y·z가 뒤집힌다
+    return ax / np.linalg.norm(ax)
 
 
 def add_helpers(spec: dict, bones: dict, joints: dict) -> dict:
@@ -496,6 +511,12 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
             if not isinstance(z["where"], dict):
                 raise BodyMeshError("where는 {center, offset, radius}여야 합니다.", z["w"] + ".where")
             dl = dl * ellipsoid(z["where"], z["w"] + ".where", Vraw[idx], jraw, bones)[:, None]
+        ax = keep_axis(z)
+        if ax is not None:   # axis: 관절이 이 축 둘레로 도는 몫만큼만 고침 (팔 벌림은 고치고 앞으로 들기는 덜)
+            Rr = W[c][:3, :3] @ W[p][:3, :3].T
+            k = np.array([Rr[2, 1] - Rr[1, 2], Rr[0, 2] - Rr[2, 0], Rr[1, 0] - Rr[0, 1]])
+            if np.linalg.norm(k) > 1e-12:
+                dl = dl * abs(float(k @ (W[p][:3, :3] @ ax)) / np.linalg.norm(k))
         P[idx] += dl
 
     scaled = []

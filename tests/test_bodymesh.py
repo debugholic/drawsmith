@@ -311,6 +311,20 @@ class BodyMeshTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("keep[0].where", out)
 
+    def test_keep_axis_scales_by_rotation_axis(self):
+        # axis: 관절이 그 축 둘레로 도는 몫만큼만 고친다 (도는 축과 나란하면 전부, 수직이면 0)
+        spec = dict(self.spec, aim=[{"bone": "b", "dir": [0.766, -0.643, 0.0]}])
+        _, lin = self.body(spec)
+        _, full = self.body(dict(spec, keep=[{"bone": "b"}]))
+        _, m = self.body(dict(spec, keep=[{"bone": "b", "axis": [0, 0, 2]}]))
+        np.testing.assert_allclose(np.array(m["vertices"]), np.array(full["vertices"]), atol=1e-9)
+        _, m = self.body(dict(spec, keep=[{"bone": "b", "axis": [1, 0, 0]}]))
+        np.testing.assert_allclose(np.array(m["vertices"]), np.array(lin["vertices"]), atol=1e-9)
+        p = write(self.tmp / "bad.json", dict(spec, keep=[{"bone": "b", "axis": [0, 0, 0]}]))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("keep[0].axis", out)
+
     def test_keep_where_offset_mirrors_on_right(self):
         # keep where는 "keep[i].right.where" 이름으로 와도 오른쪽에서 offset x를 뒤집는다
         from drawsmith.figure.bodymesh import ellipsoid
