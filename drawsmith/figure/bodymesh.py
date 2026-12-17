@@ -239,7 +239,7 @@ def ellipsoid(it: dict, w: str, V: np.ndarray, joints: dict, bones: dict) -> np.
     off = np.asarray(it.get("offset", [0, 0, 0]), dtype=np.float64)
     if off.shape != (3,):
         raise BodyMeshError("offset은 [x, y, z]여야 합니다.", w + ".offset")
-    if w.endswith(".right"):
+    if w.endswith(".right") or ".right." in w:   # keep where는 "keep[i].right.where"
         off = off * [-1, 1, 1]
     ctr = ctr + off
     rad = np.asarray(it.get("radius"), dtype=np.float64)
