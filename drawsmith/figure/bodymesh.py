@@ -18,7 +18,8 @@
 
 bend: 맞추지 않는 뼈(손가락 등)를 부모를 따른 뒤 제 머리 관절에서 축 둘레로 더 굽힌다.
 `{"bone", "axis": 식 (쉬는 자세 메시 좌표 방향, 부모 회전을 따라 돎), "angle": 숫자 또는 {"pose": [관절, "flex"]},
-"factor": 배수}`. `pose`는 자세 파일 rotations의 그 관절 값 (없으면 0). 예: 손가락 마디마다 같은 관절 값에 배수를 달리 준다.
+"factor": 배수}`. `pose`는 자세 파일 rotations의 그 관절 값 (없으면 0). angle은 `{"value": 이름, "default": 각도}`도 된다:
+자세 파일 `values`의 그 이름 값, 없으면 default. 예: 손가락마다 `hand.right.index` 같은 값을 두고 마디마다 배수를 달리 준다.
 
 keep: 그 뼈의 머리 관절을 크게 굽힐 때 섞임 자리(부모 쪽과 이 뼈 쪽 가중치가 섞인 정점)의 굵기를 지킨다.
 선형 스키닝은 두 뼈 자리를 직선으로 섞어 굽힘 자리를 오그라뜨린다. keep은 그 정점을 관절 둘레로 가중치만큼
@@ -139,15 +140,22 @@ def _about(R, p) -> np.ndarray:
     return T
 
 
-def bend_angle(a, angles: dict, w: str) -> float:
-    """bend 각도: 숫자, 또는 {"pose": [관절, 축]} = 자세 파일 rotations 값 (없으면 0)."""
+def bend_angle(a, angles: dict, w: str, values: dict | None = None) -> float:
+    """bend 각도: 숫자, {"pose": [관절, 축]} = 자세 rotations 값 (없으면 0),
+    {"value": 이름, "default": 각도} = 자세 values 값 (없으면 default, 그것도 없으면 0)."""
     if isinstance(a, (int, float)) and not isinstance(a, bool):
         return float(a)
     if isinstance(a, dict) and set(a) == {"pose"} and isinstance(a["pose"], list) and len(a["pose"]) == 2 \
             and all(isinstance(x, str) for x in a["pose"]) and a["pose"][1] in ("flex", "abduct", "twist"):
         v = (angles.get(a["pose"][0]) or {}).get(a["pose"][1], 0.0)
         return float(v)
-    raise BodyMeshError('angle은 숫자이거나 {"pose": [관절, "flex"|"abduct"|"twist"]}여야 합니다.', w)
+    if isinstance(a, dict) and "value" in a and set(a) <= {"value", "default"} and isinstance(a["value"], str):
+        vals = values or {}
+        if a["value"] in vals:
+            return float(vals[a["value"]])
+        return bend_angle(a.get("default", 0), angles, w + ".default", values)
+    raise BodyMeshError('angle은 숫자, {"pose": [관절, "flex"|"abduct"|"twist"]}, '
+                        '{"value": 이름, "default": 각도} 중 하나여야 합니다.', w)
 
 
 def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list:
@@ -207,7 +215,8 @@ def keep_delta(Vz, f, Xp, Xc, Rrel, piv):
     return sl - lin
 
 
-def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, angles: dict | None = None) -> dict:
+def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, angles: dict | None = None,
+         values: dict | None = None) -> dict:
     """몸 파일 → {"vertices" (H 단위 월드), "faces", "bones", "vertex_bone", "info"}."""
     if not isinstance(spec, dict) or spec.get("format") != FORMAT:
         raise BodyMeshError(f"format은 {FORMAT!r}이어야 합니다.", "format")
@@ -306,7 +315,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
             raise BodyMeshError(exc.message, exc.where) from None
         if np.linalg.norm(ax) < 1e-12:
             raise BodyMeshError("axis가 0 벡터입니다.", w + ".axis")
-        ang = bend_angle(it.get("angle", 0), angles or {}, w + ".angle")
+        ang = bend_angle(it.get("angle", 0), angles or {}, w + ".angle", values)
         fac = it.get("factor", 1.0)
         if not isinstance(fac, (int, float)) or isinstance(fac, bool):
             raise BodyMeshError("factor는 숫자여야 합니다.", w + ".factor")

@@ -144,6 +144,26 @@ class BodyMeshTest(unittest.TestCase):
         code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "m.json", "--json")
         self.assertNotEqual(code, 0); self.assertIn("bend[0].angle", out)
 
+    def test_bend_angle_from_pose_values(self):
+        # {"value": 이름}: 자세 파일 values 값, 없으면 default (손가락마다 다른 굽힘)
+        top = RINGS * SEG + 1
+        _, m0 = self.body(self.spec)
+        piv = np.array(m0["vertices"])[4 * SEG:5 * SEG].mean(0)
+        pose = json.loads((FIX / "stick.pose.json").read_text())
+        spec = dict(self.spec, bend=[{"bone": "b", "axis": [0, 0, 1], "angle": {"value": "hand.x", "default": {"pose": ["arm.left.a", "flex"]}}}])
+        b = write(self.tmp / "b.json", spec)
+        for vals, deg in (({"hand.x": 90}, 90.0), (None, 20.0)):
+            pp = dict(pose, **({"values": vals} if vals else {}))
+            pf = write(self.tmp / "p.json", pp)
+            code, out = run("body", FIX / "stick.skeleton.json", pf, b, "-o", self.tmp / "m.json", "--json")
+            self.assertEqual(code, 0, out)
+            got = np.array(json.loads((self.tmp / "m.json").read_text())["vertices"])[top] - piv
+            a = np.radians(deg)
+            np.testing.assert_allclose(got, [-np.sin(a), np.cos(a), 0], atol=1e-6)
+        pf = write(self.tmp / "p.json", dict(pose, values={"hand.x": "a"}))
+        code, out = run("body", FIX / "stick.skeleton.json", pf, b, "-o", self.tmp / "m.json", "--json")
+        self.assertNotEqual(code, 0); self.assertIn("values", out)
+
     def test_at_and_stretch_put_bone_on_joints(self):
         # at: 뼈 머리를 관절 자리로 옮김, stretch: 뼈 끝이 그 점에 닿게 뼈 방향으로만 늘림 (메시와 골격 비례가 달라도 관절이 맞음)
         J = self.joints()
