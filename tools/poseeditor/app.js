@@ -87,7 +87,8 @@ function boneT() {
     if (b.at) X = {R: X.R, t: add(X.t, sub(ex(b.at), add(mv(X.R, h), X.t)))};
     let XS = X;
     if (b.stretch) { const L0 = norm(sub(tl, h)); if (L0 > 1e-12) { const a0 = mul(sub(tl, h), 1 / L0), k = norm(sub(ex(b.stretch), add(mv(X.R, h), X.t))) / L0;
-      const Sm = [0,1,2].map(i => [0,1,2].map(j => (i === j ? 1 : 0) + (k - 1) * a0[i] * a0[j]));
+      const q = (b.girth ?? 1) * (k > 1e-9 ? Math.pow(k, -(b.volume ?? 0) / 2) : 1);   // 굵기: girth × k^(-volume/2)
+      const Sm = [0,1,2].map(i => [0,1,2].map(j => (i === j ? q : 0) + (k - q) * a0[i] * a0[j]));
       XS = {R: mm(X.R, Sm), t: add(mv(X.R, sub(h, mv(Sm, h))), X.t)}; } }
     T.push(X); TS.push(XS);
   }

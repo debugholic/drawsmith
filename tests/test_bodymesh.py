@@ -253,6 +253,24 @@ class BodyMeshTest(unittest.TestCase):
         V = np.array(m["vertices"])
         np.testing.assert_allclose(V[2 * SEG:3 * SEG].mean(0) - V[RINGS * SEG], [0, 1.0, 0], atol=1e-6)  # 0.5 × 2배
 
+    def test_stretch_volume_and_girth_set_thickness(self):
+        # volume 1: 길이 2배면 굵기 1/√2배 (부피 지킴). girth: 굵기에 곱함. 둘 다 stretch 없이 쓰면 오류
+        J = self.joints()
+        aim = {"bone": "b", "dir": [1, 0, 0], "at": "arm.left.b", "stretch": {"add": ["arm.left.b", [2, 0, 0]]}}
+        for extra, want in (({"volume": 1}, R / np.sqrt(2)), ({"girth": 1.5}, R * 1.5), ({"volume": 2, "girth": 2}, R)):
+            _, m = self.body(dict(self.spec, aim=[dict(aim, **extra)]))
+            ring = np.array(m["vertices"])[5 * SEG:6 * SEG]
+            np.testing.assert_allclose(ring.mean(0), J["arm.left.b"] + [0.5, 0, 0], atol=1e-6)   # 길이 방향은 그대로 2배
+            self.assertAlmostEqual(float(np.linalg.norm(ring[0] - ring.mean(0))), want, places=6, msg=str(extra))
+        for bad in ({"volume": 3}, {"girth": 0.2}, {"volume": True}):
+            p = write(self.tmp / "bad.json", dict(self.spec, aim=[dict(aim, **bad)]))
+            code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+            self.assertEqual(code, 1, out)
+            self.assertIn("aim[0]", out)
+        p = write(self.tmp / "bad.json", dict(self.spec, aim=[{"bone": "b", "dir": [1, 0, 0], "volume": 1}]))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+        self.assertEqual(code, 1, out)
+
     def test_keep_holds_thickness_at_bend(self):
         # keep: 크게 굽힌 관절의 섞임 고리(가중치 반반)가 오그라들지 않고 쉬는 굵기(둥근 고리)를 지킨다
         spec = dict(self.spec, aim=[{"bone": "b", "dir": [0.766, -0.643, 0.0]}])   # 130° 굽힘
