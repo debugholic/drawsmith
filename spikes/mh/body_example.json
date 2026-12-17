@@ -414,84 +414,6 @@
     ]
    },
    "at": "shoulder.right"
-  },
-  {
-   "bone": "trap.L",
-   "dir": {
-    "sub": [
-     {
-      "add": [
-       "shoulder.left",
-       {
-        "turn": [
-         "chest",
-         [
-          -0.323,
-          0.179,
-          0.047
-         ]
-        ]
-       }
-      ]
-     },
-     "clavicle.left"
-    ]
-   },
-   "at": "clavicle.left",
-   "stretch": {
-    "add": [
-     "shoulder.left",
-     {
-      "turn": [
-       "chest",
-       [
-        -0.323,
-        0.179,
-        0.047
-       ]
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "bone": "trap.R",
-   "dir": {
-    "sub": [
-     {
-      "add": [
-       "shoulder.right",
-       {
-        "turn": [
-         "chest",
-         [
-          0.323,
-          0.179,
-          0.047
-         ]
-        ]
-       }
-      ]
-     },
-     "clavicle.right"
-    ]
-   },
-   "at": "clavicle.right",
-   "stretch": {
-    "add": [
-     "shoulder.right",
-     {
-      "turn": [
-       "chest",
-       [
-        0.323,
-        0.179,
-        0.047
-       ]
-      ]
-     }
-    ]
-   }
   }
  ],
  "bend": [
@@ -2355,55 +2277,6 @@
     0.9
    ],
    "share": 0.45
-  },
-  {
-   "bone": "trap.{S}",
-   "from": [
-    "clavicle.{S}",
-    "spine01",
-    "shoulder01.{S}",
-    "upperarm01.{S}"
-   ],
-   "center": [
-    {
-     "bone": "shoulder01.{S}",
-     "t": 0
-    }
-   ],
-   "offset": [
-    -0.2,
-    0.5,
-    -0.1
-   ],
-   "radius": [
-    1.0,
-    0.7,
-    0.8
-   ],
-   "share": 1.0
-  },
-  {
-   "bone": "trap.{S}",
-   "from": [
-    "neck01"
-   ],
-   "center": [
-    {
-     "bone": "shoulder01.{S}",
-     "t": 0
-    }
-   ],
-   "offset": [
-    -0.2,
-    0.5,
-    -0.1
-   ],
-   "radius": [
-    1.8,
-    1.1,
-    1.2
-   ],
-   "share": 0.5
   }
  ],
  "helpers": [
@@ -2412,12 +2285,6 @@
    "parent": "spine01",
    "head": "upperarm01.{S}____head",
    "tail": "upperarm01.{S}____tail"
-  },
-  {
-   "bone": "trap.{S}",
-   "parent": "spine01",
-   "head": "clavicle.{S}____head",
-   "tail": "clavicle.{S}____tail"
   }
  ]
 }
