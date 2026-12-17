@@ -36,6 +36,44 @@ const R = D.ranges, LIM = {
   'neck': (G => ({flex: [-G.extension, G.flexion], abL: [-G.lateral_flexion, G.lateral_flexion], twL: [-G.rotation, G.rotation]}))(R.neck && R.neck.flexion != null ? R.neck : {flexion: 45, extension: 45, lateral_flexion: 45, rotation: 60}),
   'head': {flex: [-30, 35], abL: [-20, 20], twL: [-40, 40]},   // 머리 = 목 위 (환추·축추) 몫 (판단값)
 };
+// 어깨 (공 관절): 오일러 굽힘·벌림은 팔을 90° 넘게 들면 뒤엉킨다 (머리 위로 든 팔이 「굽힘 -60°」로 읽혀 멈춤).
+// 그래서 어깨는 가슴 기준 위팔 방향으로 잰다: 들림 e (아래로 내린 팔 0°, 머리 위 180°)와 방향 φ (앞 0°, 바깥 90°, 뒤 ±180°, 안쪽 -90°).
+// 방향마다 들 수 있는 끝 L(φ): 앞(굽힘) 180, 옆(벌림) 180, 뒤(젖힘) 60, 안쪽(모음) 40은 체형 파일 범위.
+// 가로 모음(팔을 가슴 앞으로 가로질러, -45°) 135, 뒤 바깥(135°) 120, 뒤 안쪽(-135°) 50은 판단값.
+// 머리 위 둘레(수직에서 SHC(φ)° 안)는 어느 쪽에서 왔든 됨 (뒤로 20°, 뒤 바깥 30°, 그 밖 35°, 판단값).
+// 비틀림: 내린 팔(가슴 기준 아래)에서 지금 방향까지 가장 짧게 돌린 기준 틀과 견준 위팔 제 축 돌림 (팔을 앞·옆 어느 쪽으로 들어도 0에서 안 바뀜).
+// 0점은 팔을 곧게 내리고 팔꿈치가 뒤를 향한 자세 (shoulderCalib). 머리 위(수직 근처)는 기준이 갈리므로 들림 120°부터 범위를 넓혀 165°에서 풉니다.
+const SHL = (() => { const r = R.shoulder; return [[-180, r.extension], [-135, 50], [-90, r.adduction], [-45, 135], [0, r.flexion], [90, r.abduction], [135, 120], [180, r.extension]]; })();
+const SHC = [[-180, 20], [-135, 25], [-90, 35], [-45, 35], [0, 35], [90, 35], [135, 30], [180, 20]];
+const lerpT = (T, x) => { for (let k = 1; k < T.length; k++) if (x <= T[k][0]) { const [a, va] = T[k - 1], [b, vb] = T[k]; return va + (vb - va) * (x - a) / (b - a); } return T[T.length - 1][1]; };
+function swingVec(a, b, v) {   // a→b로 가장 짧게 돌리는 회전을 v에 적용
+  const ax = cross(a, b), s = norm(ax), c = dot(a, b); if (s < 1e-9) return c > 0 ? v : mul(v, -1);
+  return mv(axisAngle(mul(ax, 1 / s), Math.atan2(s, c) * 180 / Math.PI), v);
+}
+function shoulderCalib() {   // 팔을 곧게 내리고 팔꿈치가 뒤를 향한 자세의 비틀림 = 0
+  const keep = S, p = clone(pose); p.rotations = {}; const S0 = solve(p);
+  for (const s of SIDES) { const sh = S0.P[IDX['shoulder.' + s]], up = unit(sub(S0.P[IDX['neck']], S0.P[IDX['chest']])), back = unit(reject(mv(S0.W[IDX['chest']], [0, 0, -1]), up));
+    const len = norm(sub(S0.P[IDX['elbow.' + s]], sh)) + norm(sub(S0.P[IDX['wrist.' + s]], S0.P[IDX['elbow.' + s]]));
+    p.ik['arm.' + s] = {target: add(sh, mul(up, -0.97 * len)), pole: back, hinge: true}; }
+  S = solve(p); SHT0.left = SHT0.right = 0; for (const s of SIDES) SHT0[s] = shoulderROM('shoulder.' + s).raw; S = keep;
+}
+function shoulderROM(n) {
+  if (SHT0.left === undefined && pose.ik) shoulderCalib();
+  const s = n.split('.')[1], sg = s === 'right' ? -1 : 1, i = IDX[n], Wc = S.W[IDX['chest']];
+  const fwd = unit(mv(Wc, [0, 0, 1])), up = unit(reject(sub(S.P[IDX['neck']], S.P[IDX['chest']]), fwd));
+  let lat = unit(cross(up, fwd)); if (dot(lat, sub(S.P[i], S.P[IDX['chest']])) < 0) lat = mul(lat, -1);
+  const u = unit(sub(S.P[IDX['elbow.' + s]], S.P[i]));
+  const e = Math.acos(Math.max(-1, Math.min(1, -dot(u, up)))) * 180 / Math.PI;
+  const phi = Math.atan2(dot(u, lat), dot(u, fwd)) * 180 / Math.PI;
+  const L = lerpT(SHL, phi), cap = 180 - lerpT(SHC, phi), over = Math.max(0, Math.min(e - L, cap - e));
+  const W = mm(S.W[i], FR[i]), p = unit(reject([W[0][0], W[1][0], W[2][0]], u)), down = mul(up, -1);
+  const ref = unit(reject(swingVec(down, u, fwd), u));
+  const raw = sg * Math.atan2(dot(cross(ref, p), u), dot(ref, p)) * 180 / Math.PI;
+  const twist = ((raw - (SHT0[s] || 0)) % 360 + 540) % 360 - 180;
+  const TL = LIM.shoulder.twL, w = Math.max(0, Math.min(1, (e - 120) / 45)), twOver = w >= 1 ? 0 : Math.max(0, TL[0] - 90 * w - twist, twist - TL[1] - 90 * w);
+  return {e, phi, L, cap, over, twist, twOver, raw};
+}
+const SHT0 = {};   // 어깨 비틀림 0점 (쪽마다 뼈 틀이 달라서): 앱이 처음에 shoulderCalib으로 잰다
 const SPINE = ['waist', 'chest', 'neck', 'head'];
 const namesOf = b => SPINE.includes(b) ? [b] : SIDES.map(s => b + '.' + s);
 const KO = {head: '머리', waist: '허리', chest: '가슴', neck: '목', clavicle: '견갑', elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
@@ -45,6 +83,12 @@ function checks() {
   for (const [nm, r] of Object.entries(S.reach)) if (!r) out.push([(nm.startsWith('arm') ? '팔' : '다리') + '(' + KO[nm.split('.')[1]] + ')이 목표에 닿지 않습니다', 'bad']);
   for (const [b, L] of Object.entries(LIM)) for (const n of namesOf(b)) {
     const s = n.split('.')[1], i = IDX[n]; if (i === undefined) continue;
+    if (b === 'shoulder') { const r = shoulderROM(n), msgs = [];   // 공 관절: 방향(들림·쪽)과 비틀림
+      if (r.over > 4) msgs.push(Math.abs(r.phi) > 112 ? '뒤로 너무 젖힘' : r.phi < -22 ? '안쪽으로 너무 모음' : '너무 들어 올림');
+      if (r.twOver > 4) msgs.push('돌림 범위 밖');
+      const side = Math.abs(r.phi) > 112 ? '뒤로' : r.phi < -67 ? '안쪽으로' : r.phi < -22 ? '앞 안쪽으로' : r.phi < 22 ? '앞으로' : r.phi < 67 ? '앞 옆으로' : '옆으로';
+      if (msgs.length) { out.push([KO[s] + KO[b] + ': ' + msgs.join(', ') + ` (${side} ${r.e.toFixed(0)}° 들림, 비틀림 ${r.twist.toFixed(0)}°)`, 'bad']); bad.add(i); }
+      continue; }
     const a = localAngles(mm(tr(S.W[PAR[i]]), S.W[i]), FR[i]), sg = s === 'right' ? -1 : 1, tol = 4, msgs = [], sp = SPINE.includes(b);
     if (a.flex < L.flex[0] - tol) msgs.push(b === 'clavicle' ? '너무 내림' : b === 'elbow' || b === 'knee' ? '반대로 꺾임(과신전)' : '뒤로 너무 젖힘');
     if (a.flex > L.flex[1] + tol) msgs.push(b === 'clavicle' ? '너무 올림' : sp ? '너무 숙임' : '너무 많이 굽힘');

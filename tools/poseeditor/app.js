@@ -411,7 +411,7 @@ cvs.addEventListener('pointermove', e => {
   else if (h.kind === 'nape') dragNape(dw);
   else if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'); dragTip(sd, f, dw); }
   else { pose.curves[0].points = pose.curves[0].points.map(p => add(p, dw)); for (const nm of Object.keys(CH)) if (!locks.has(N[CH[nm][2]])) pose.ik[nm].target = add(pose.ik[nm].target, dw); }
-  });
+  }, h.kind === 'target' && h.nm.startsWith('arm') ? new RegExp('^shoulder\\.' + h.nm.split('.')[1] + ' twist$') : null);
   S = solve(pose); update(); if (sel) syncProxy();
 });
 const up = e => {
@@ -428,16 +428,19 @@ cvs.addEventListener('pointerup', up); cvs.addEventListener('pointercancel', up)
 // ---------- 미세 조정 ----------
 function measured(n) { const i = IDX[n]; return localAngles(PAR[i] < 0 ? S.W[i] : mm(tr(S.W[PAR[i]]), S.W[i]), FR[i]); }   // 골반(뿌리)은 세계 기준
 // 범위 넘음 (몸 기준, 관절·축마다). 조작이 어느 하나라도 더 넘게 하면 그러지 않는 데까지만 움직임 (예전 자세가 이미 넘었어도 더 넘지 않게).
-function overs() { const o = {}; for (const b of Object.keys(LIM)) for (const nm of namesOf(b)) { if (IDX[nm] === undefined) continue; const m = measured(nm);
+function overs() { const o = {}; for (const b of Object.keys(LIM)) for (const nm of namesOf(b)) { if (IDX[nm] === undefined) continue;
+  if (b === 'shoulder') { const r = shoulderROM(nm); o[nm + ' flex'] = r.over; o[nm + ' abduct'] = 0; o[nm + ' twist'] = r.twOver; continue; }   // 어깨는 방향·비틀림으로 (checks.js shoulderROM)
+  const m = measured(nm);
   for (const a of ['flex', 'abduct', 'twist']) { const L = limOf(nm, a); if (!L) continue; const x = (a === 'flex' ? 1 : sgn(nm)) * m[a]; o[nm + ' ' + a] = Math.max(0, L[0] - x, x - L[1]); } } return o; }
-const worse = (o0, o1) => Object.keys(o1).some(k => o1[k] > (o0[k] || 0) + 0.05);
+const worse = (o0, o1, skip) => Object.keys(o1).some(k => !(skip && skip.test(k)) && o1[k] > (o0[k] || 0) + 0.05);
 const snap = () => ({p: clone(pose), u: JSON.stringify(used), a: JSON.stringify(autoC)});   // 조작 전 상태 (견갑 자동 몫 autoC 포함: 빼면 되돌린 뒤 견갑이 어긋남)
 const restore = k => { pose = clone(k.p); used = JSON.parse(k.u); autoC = JSON.parse(k.a); S = solve(pose); };
-function limited(step) {   // step(t): 지금 자세에서 조작의 t 몫을 적용. 더 넘지 않는 가장 큰 t (8번 반으로 나눠 찾음)
+// skip: 이 조작이 다루지 않는 축은 막지 않음 (손 공 끌기는 위팔 비틀림을 팔꿈치 공이 정하므로, 머리 위를 지나며 비틀림이 뒤집혀도 멈추지 않음. 비틀림은 검사 목록에 남음)
+function limited(step, skip) {   // step(t): 지금 자세에서 조작의 t 몫을 적용. 더 넘지 않는 가장 큰 t (8번 반으로 나눠 찾음)
   const o0 = overs(), k0 = snap();
-  step(1); S = solve(pose); if (!worse(o0, overs())) return 1;
+  step(1); S = solve(pose); if (!worse(o0, overs(), skip)) return 1;
   let lo = 0, hi = 1;
-  for (let k = 0; k < 8; k++) { const t = (lo + hi) / 2; restore(k0); step(t); S = solve(pose); if (!worse(o0, overs())) lo = t; else hi = t; }
+  for (let k = 0; k < 8; k++) { const t = (lo + hi) / 2; restore(k0); step(t); S = solve(pose); if (!worse(o0, overs(), skip)) lo = t; else hi = t; }
   restore(k0); if (lo > 0) { step(lo); S = solve(pose); }
   return lo;
 }
@@ -461,8 +464,11 @@ function refreshSliders() {
   const sp = SPJ.includes(n), ax = sp ? ['flex', 'abduct', 'twist'] : FREE[n.split('.')[0]] || ['twist'], m = measured(n), g = sp ? m : rot(n);
   let h = ax.map(a => `<label class="sl">${axLabel(n, a)}<input type="range" id="s_${a}" min="-180" max="180" step="1" value="${Math.round(g[a] || 0)}"><input type="number" class="num" id="o_${a}" step="1" value="${Math.round(g[a] || 0)}" aria-label="${axLabel(n, a)} 값"></label>`).join('');
   if (n === 'pelvis') h += '<p class="hint">골반 각도는 바닥 기준입니다. 파란 공을 끌면 골반이 옮겨지고, 잠긴 발은 제자리라 다리가 맞춰 굽습니다.</p>';
-  h += '<div class="meas"><b>지금 각도 (몸 기준)</b>' + ['flex', 'abduct', 'twist'].map(a => {
-    const v = (a === 'flex' ? 1 : sgn(n)) * m[a], L = limOf(n, a);
+  const shR = n.startsWith('shoulder.') ? shoulderROM(n) : null;   // 어깨: 들림(이 방향의 끝까지)·비틀림
+  h += '<div class="meas"><b>지금 각도 (몸 기준)</b>' + (shR ? ['lift', 'twist'] : ['flex', 'abduct', 'twist']).map(a => {
+    const v = shR ? (a === 'lift' ? shR.e : shR.twist) : (a === 'flex' ? 1 : sgn(n)) * m[a], L = limOf(n, shR ? 'twist' : a);
+    if (shR && a === 'lift') { const lo = -10, hi = 190, X = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%', out = shR.over > 4;
+      return `<div class="mr${out ? ' bad' : ''}"><span>들림</span><span class="bar" title="이 방향 범위 0° ~ ${Math.min(shR.L, 180).toFixed(0)}° (머리 위 ${shR.cap.toFixed(0)}°부터도 됨)"><i style="left:${X(0)};width:calc(${X(Math.min(shR.L, 180))} - ${X(0)})"></i>${shR.L < shR.cap ? `<i style="left:${X(shR.cap)};width:calc(${X(180)} - ${X(shR.cap)})"></i>` : ''}<b style="left:${X(v)}"></b></span><span>${v.toFixed(0)}°</span></div>`; }
     if (!L) return `<div class="mr"><span>${axLabel(n, a)}</span><span class="bar none"></span><span>${v.toFixed(0)}°</span></div>`;
     const lo = Math.min(L[0], v) - 10, hi = Math.max(L[1], v) + 10, X = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%', out = v < L[0] - 4 || v > L[1] + 4;
     return `<div class="mr${out ? ' bad' : ''}"><span>${axLabel(n, a)}</span><span class="bar" title="범위 ${L[0]}° ~ ${L[1]}°"><i style="left:${X(L[0])};width:calc(${X(L[1])} - ${X(L[0])})"></i><b style="left:${X(v)}"></b></span><span>${v.toFixed(0)}°</span></div>`;
@@ -539,10 +545,12 @@ function clampAxes() {   // 범위 밖 축을 범위 끝으로 (가까운 자세
   }
   for (const [b, L] of Object.entries(LIM)) for (const n of namesOf(b)) {
     if (IDX[n] === undefined) continue;
+    if (b === 'shoulder') { const r = shoulderROM(n); if (r.over > 4) left.push(`${jname(n)} 들림 ${r.e.toFixed(0)}° (이 방향 끝 ${Math.min(r.L, 180).toFixed(0)}°, 손 공을 옮겨 고쳐 주세요)`); }
     for (const a of ['flex', 'abduct', 'twist']) {
       const lim = limOf(n, a); if (!lim) continue;
-      const sg = a === 'flex' ? 1 : sgn(n), v = sg * measured(n)[a];
-      if (v >= lim[0] - 4 && v <= lim[1] + 4) continue;
+      const sh = b === 'shoulder'; if (sh && a !== 'twist') continue;
+      const sg = a === 'flex' ? 1 : sgn(n), val = () => sh ? shoulderROM(n).twist : sg * measured(n)[a], v = val();
+      if (sh ? shoulderROM(n).twOver <= 4 : v >= lim[0] - 4 && v <= lim[1] + 4) continue;
       const goal = Math.max(lim[0], Math.min(lim[1], v));
       const ikr = ikOf(n), hg = a === 'twist' && ikr && ikr[1] === 0 && pose.ik[ikr[0]] && pose.ik[ikr[0]].hinge;
       if (SPJ.includes(n)) {   // 척추: 그 축 둘레로 범위 끝까지 돌림
@@ -550,13 +558,13 @@ function clampAxes() {   // 범위 밖 축을 범위 끝으로 (가까운 자세
       } else if (hg) {   // 경첩 사슬 뿌리의 돌림: 팔(다리)을 제 뼈 축으로 돌려서 맞춤
         const sp = pose.ik[ikr[0]], r0 = S.P[CH[ikr[0]][0]], ax = unit(sub(S.P[CH[ikr[0]][1]], r0)), keepT = sp.target.slice(), keepP = sp.pole.slice(), before = Math.abs(v - goal);
         for (const t of [1, -1]) { const R = axisAngle(ax, t * (goal - v)); sp.target = rotAbout(keepT, r0, R); sp.pole = mv(R, keepP); S = solve(pose);
-          if (Math.abs(sg * measured(n)[a] - goal) < before - 1) break; sp.target = keepT.slice(); sp.pole = keepP.slice(); S = solve(pose); }
-        const v3 = sg * measured(n)[a]; (Math.abs(v3 - goal) < 5 ? done : left).push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}°→${v3.toFixed(0)}° (팔·다리째 돌림)`);
+          if (Math.abs(val() - goal) < before - 1) break; sp.target = keepT.slice(); sp.pole = keepP.slice(); S = solve(pose); }
+        const v3 = val(); (Math.abs(v3 - goal) < 5 ? done : left).push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}°→${v3.toFixed(0)}° (팔·다리째 돌림)`);
       } else if (FREE[b] || a === 'twist') {   // 이 값은 직접 돌릴 수 있음
         const g = rot(n), before = Math.abs(v - goal);
         for (const t of [1, -1]) { const old = g[a] || 0; g[a] = old + t * sg * (goal - v); S = solve(pose);
-          const v2 = sg * measured(n)[a]; if (Math.abs(v2 - goal) < before - 1) break; g[a] = old; S = solve(pose); }
-        const v3 = sg * measured(n)[a]; (Math.abs(v3 - goal) < 5 ? done : left).push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}°→${v3.toFixed(0)}°`);
+          const v2 = val(); if (Math.abs(v2 - goal) < before - 1) break; g[a] = old; S = solve(pose); }
+        const v3 = val(); (Math.abs(v3 - goal) < 5 ? done : left).push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}°→${v3.toFixed(0)}°`);
       } else left.push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}° (손·발 공을 옮겨 고쳐 주세요)`);
     }
   }
@@ -695,6 +703,6 @@ function fuzz(n = 300, seed = 1) {
     for (const [key, e] of Object.entries(overs())) { const d = e - (base[key] || 0); if (d > worst[0]) worst = [d, key]; } }
   pose = keep; reset(); return {over: +worst[0].toFixed(2), at: worst[1], ok: worst[0] <= 4};
 }
-window.__pe = {measured: n => measured(n), limOf, setSpine, fuzz, fitRanges, clampAxes, dragNape, limited: f => limited(f), overs: () => overs(), get lastFit() { return lastFit; }, dragTip, tipPos, fingerVal, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
+window.__pe = {shoulderROM: n => shoulderROM(n), measured: n => measured(n), limOf, setSpine, fuzz, fitRanges, clampAxes, dragNape, limited: (f, skip) => limited(f, skip), overs: () => overs(), get lastFit() { return lastFit; }, dragTip, tipPos, fingerVal, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
 
 cvs.addEventListener('pointerleave', () => { ptr = null; need = true; });
