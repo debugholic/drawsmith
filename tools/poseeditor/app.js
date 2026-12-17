@@ -55,7 +55,10 @@ function rotBetweenPy(a, b) {
 }
 function boneT() {
   const off = S.P[0], T = [{R: I3(), t: [0,0,0]}], TS = [T[0]], J = n => S.P[IDX[n]];
-  const ex = e => typeof e === 'string' ? J(e) : Array.isArray(e) ? e : e.sub ? sub(ex(e.sub[0]), ex(e.sub[1])) : e.add ? e.add.map(ex).reduce(add) : mv(S.W[IDX[e.turn[0]]], ex(e.turn[1]));
+  const ml = (x, y) => typeof x === 'number' ? (typeof y === 'number' ? x * y : y.map(v => v * x)) : typeof y === 'number' ? x.map(v => v * y) : x.map((v, i) => v * y[i]);
+  const ex = e => typeof e === 'number' ? e : typeof e === 'string' ? J(e) : Array.isArray(e) ? e : e.sub ? sub(ex(e.sub[0]), ex(e.sub[1])) : e.add ? e.add.map(ex).reduce((a, b) => typeof a === 'number' ? a + b : add(a, b))
+    : e.mid ? mul(add(ex(e.mid[0]), ex(e.mid[1])), 0.5) : e.mul ? ml(ex(e.mul[0]), ex(e.mul[1])) : e.unit ? unit(ex(e.unit)) : e.neg ? mul(ex(e.neg), -1)
+    : e.cross ? cross(ex(e.cross[0]), ex(e.cross[1])) : e.reject ? reject(ex(e.reject[0]), unit(ex(e.reject[1]))) : mv(S.W[IDX[e.turn[0]]], ex(e.turn[1]));
   const about = (A, ph, X) => ({R: mm(A, X.R), t: add(mv(A, sub(X.t, ph)), ph)});
   for (const b of MESH.bones) {
     let X = T[b.parent]; const h = add(b.head, off), tl = add(b.tail, off);
@@ -175,7 +178,7 @@ let showH = true, hidden = false, ptr = null;
 const CURVE = pose.curves[0].joints;
 const KOJ = {pelvis: '골반', waist: '허리', chest: '가슴', neck: '목', head: '머리', clavicle: '쇄골', shoulder: '어깨', elbow: '팔꿈치', wrist: '손목', hip: '엉덩이', knee: '무릎', ankle: '발목'};
 const jname = n => { const [b, s] = n.split('.'); return (s ? KO[s] : '') + KOJ[b]; };
-const FREE = {clavicle: ['flex', 'abduct', 'twist'], wrist: ['flex', 'abduct', 'twist'], ankle: ['flex', 'abduct', 'twist']};
+const FREE = {clavicle: ['flex', 'abduct', 'twist'], wrist: ['flex', 'abduct'], ankle: ['flex', 'abduct', 'twist']};   // 손목 비틀림은 아래팔(팔꿈치 비틀림)이 맡음
 const AXK = {flex: '굽힘', abduct: '벌림', twist: '비틀림'};
 const ikOf = n => { for (const [nm, ch] of Object.entries(CH)) { const k = ch.indexOf(IDX[n]); if (k >= 0) return [nm, k]; } return null; };
 const childOf = n => { const k = CURVE.indexOf(n); if (k >= 0) return IDX[CURVE[k + 1]]; const ik = ikOf(n); if (ik && ik[1] < 2) return CH[ik[0]][ik[1] + 1]; return N.findIndex((x, i) => PAR[i] === IDX[n]); };
@@ -204,6 +207,10 @@ function decompose(R, a) {
 const rotAbout = (q, c, R) => add(c, mv(R, sub(q, c)));
 const carry = (names, c, R) => { for (const nm of names) { const e = N[CH[nm][2]]; if (locks.has(e)) continue; pose.ik[nm].target = rotAbout(pose.ik[nm].target, c, R); pose.ik[nm].pole = mv(R, pose.ik[nm].pole); } };
 const rot = n => (pose.rotations[n] = pose.rotations[n] || {});
+function clampTw(n, v) {   // 비틀림 범위가 있는 관절은 고리로 범위 밖까지 못 돌림 (몸 기준 값 = 값 × 왼 1·오른 -1)
+  const L = limOf(n, 'twist'); if (!L || !n.startsWith('elbow')) return v; const s = n.endsWith('.right') ? -1 : 1;
+  return s * Math.max(L[0], Math.min(L[1], s * v));
+}
 function applyRot(n, dR) {
   const i = IDX[n], p = S.P[i], k = CURVE.indexOf(n), ik = ikOf(n);
   if (k >= 0) {
@@ -216,7 +223,11 @@ function applyRot(n, dR) {
     sp.target = rotAbout(sp.target, p, dR); sp.pole = mv(dR, sp.pole); rot(n).twist = (rot(n).twist || 0) + tw;
   } else if (ik && ik[1] === 1) {
     const sp = pose.ik[ik[0]], a = unit(sub(S.P[CH[ik[0]][2]], p)), [sw, tw] = decompose(dR, a);
-    sp.target = rotAbout(sp.target, p, sw); sp.pole = sub(p, S.P[CH[ik[0]][0]]); rot(n).twist = (rot(n).twist || 0) + tw;
+    sp.target = rotAbout(sp.target, p, sw); sp.pole = sub(p, S.P[CH[ik[0]][0]]); rot(n).twist = clampTw(n, (rot(n).twist || 0) + tw);
+  } else if (n.startsWith('wrist.')) {   // 손 돌리기: 아래팔 축 둘레 몫은 아래팔(팔꿈치 비틀림)로, 나머지만 손목 굽힘·기울기로
+    const el = 'elbow.' + n.split('.')[1], a = unit(sub(p, S.P[IDX[el]])), [sw, tw] = decompose(dR, a);
+    rot(el).twist = clampTw(el, (rot(el).twist || 0) + tw); S = solve(pose);
+    const L = mm(tr(S.W[PAR[i]]), mm(sw, S.W[i])), g = localAngles(L, FR[i]); pose.rotations[n] = {flex: g.flex, abduct: g.abduct, twist: 0};
   } else {
     const L = mm(tr(S.W[PAR[i]]), mm(dR, S.W[i])), g = localAngles(L, FR[i]); pose.rotations[n] = {flex: g.flex, abduct: g.abduct, twist: g.twist};
   }
@@ -382,6 +393,11 @@ function balance() {
 }
 function fitRanges() {
   push(); const done = [], left = [];
+  for (const s of SIDES) {   // 손목 비틀림은 아래팔로 옮김 (손 방향은 거의 그대로)
+    const w = pose.rotations['wrist.' + s]; if (!w || !w.twist || Math.abs(w.twist) < 1) continue;
+    const e = rot('elbow.' + s), t = w.twist; e.twist = (e.twist || 0) + t; w.twist = 0; S = solve(pose);
+    done.push(`${jname('wrist.' + s)} 비틀림 ${t.toFixed(0)}° → 아래팔`);
+  }
   for (const [b, L] of Object.entries(LIM)) for (const s of SIDES) {
     const n = b + '.' + s;
     for (const a of ['flex', 'abduct', 'twist']) {
