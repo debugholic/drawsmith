@@ -328,364 +328,616 @@
  ],
  "bend": [
   {
-   "bone": "finger2-1.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger2-1.L",
+   "axis": [
+    0.5641,
+    -0.6422,
+    -0.519
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.index",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 1.0
   },
   {
-   "bone": "finger2-2.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger2-2.L",
+   "axis": [
+    0.5478,
+    -0.6242,
+    -0.557
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.index",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 1.1
   },
   {
-   "bone": "finger2-3.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger2-3.L",
+   "axis": [
+    0.5482,
+    -0.6247,
+    -0.5561
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.index",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 0.8
   },
   {
-   "bone": "finger3-1.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger3-1.L",
+   "axis": [
+    0.4401,
+    -0.5045,
+    -0.7428
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.middle",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 1.0
   },
   {
-   "bone": "finger3-2.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger3-2.L",
+   "axis": [
+    0.4714,
+    -0.5394,
+    -0.6978
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.middle",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 1.1
   },
   {
-   "bone": "finger3-3.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger3-3.L",
+   "axis": [
+    0.4542,
+    -0.5202,
+    -0.7233
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.middle",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 0.8
   },
   {
-   "bone": "finger4-1.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger4-1.L",
+   "axis": [
+    0.3442,
+    -0.3974,
+    -0.8506
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.ring",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 1.0
   },
   {
-   "bone": "finger4-2.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger4-2.L",
+   "axis": [
+    0.3895,
+    -0.448,
+    -0.8048
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.ring",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 1.1
   },
   {
-   "bone": "finger4-3.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger4-3.L",
+   "axis": [
+    0.3438,
+    -0.3969,
+    -0.851
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.ring",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 0.8
   },
   {
-   "bone": "finger5-1.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger5-1.L",
+   "axis": [
+    0.2717,
+    -0.3161,
+    -0.909
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.little",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 1.0
   },
   {
-   "bone": "finger5-2.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger5-2.L",
+   "axis": [
+    0.3026,
+    -0.3507,
+    -0.8863
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.little",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 1.1
   },
   {
-   "bone": "finger5-3.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger5-3.L",
+   "axis": [
+    0.2892,
+    -0.3357,
+    -0.8965
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.little",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
    "factor": 0.8
   },
   {
-   "bone": "finger1-2.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
-     ]
-    ]
-   },
+   "bone": "finger1-1.L",
+   "axis": [
+    0.6761,
+    0.1594,
+    0.7193
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
-   },
-   "factor": 0.35
-  },
-  {
-   "bone": "finger1-3.{S}",
-   "axis": {
-    "side": [
-     [
-      0.39,
-      -0.42,
-      -0.82
-     ],
-     [
-      0.39,
-      0.42,
-      0.82
+    "value": "hand.left.thumb",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
      ]
-    ]
-   },
-   "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    }
    },
    "factor": 0.5
   },
   {
-   "bone": "finger1-1.{S}",
-   "axis": {
-    "side": [
-     [
-      0.28,
-      -0.27,
-      0.92
-     ],
-     [
-      0.28,
-      0.27,
-      -0.92
-     ]
-    ]
-   },
+   "bone": "finger1-2.L",
+   "axis": [
+    0.8975,
+    0.1545,
+    0.4131
+   ],
    "angle": {
-    "pose": [
-     "hand_tip.{side}",
-     "flex"
-    ]
+    "value": "hand.left.thumb",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
    },
-   "factor": 0.55
+   "factor": 0.35
+  },
+  {
+   "bone": "finger1-3.L",
+   "axis": [
+    0.9471,
+    0.0895,
+    0.3082
+   ],
+   "angle": {
+    "value": "hand.left.thumb",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.5
+  },
+  {
+   "bone": "finger2-1.R",
+   "axis": [
+    0.5641,
+    0.6422,
+    0.519
+   ],
+   "angle": {
+    "value": "hand.right.index",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 1.0
+  },
+  {
+   "bone": "finger2-2.R",
+   "axis": [
+    0.5478,
+    0.6242,
+    0.557
+   ],
+   "angle": {
+    "value": "hand.right.index",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 1.1
+  },
+  {
+   "bone": "finger2-3.R",
+   "axis": [
+    0.5482,
+    0.6247,
+    0.5561
+   ],
+   "angle": {
+    "value": "hand.right.index",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.8
+  },
+  {
+   "bone": "finger3-1.R",
+   "axis": [
+    0.4401,
+    0.5045,
+    0.7428
+   ],
+   "angle": {
+    "value": "hand.right.middle",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 1.0
+  },
+  {
+   "bone": "finger3-2.R",
+   "axis": [
+    0.4714,
+    0.5394,
+    0.6978
+   ],
+   "angle": {
+    "value": "hand.right.middle",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 1.1
+  },
+  {
+   "bone": "finger3-3.R",
+   "axis": [
+    0.4542,
+    0.5202,
+    0.7233
+   ],
+   "angle": {
+    "value": "hand.right.middle",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.8
+  },
+  {
+   "bone": "finger4-1.R",
+   "axis": [
+    0.3442,
+    0.3974,
+    0.8506
+   ],
+   "angle": {
+    "value": "hand.right.ring",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 1.0
+  },
+  {
+   "bone": "finger4-2.R",
+   "axis": [
+    0.3895,
+    0.448,
+    0.8048
+   ],
+   "angle": {
+    "value": "hand.right.ring",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 1.1
+  },
+  {
+   "bone": "finger4-3.R",
+   "axis": [
+    0.3438,
+    0.3969,
+    0.851
+   ],
+   "angle": {
+    "value": "hand.right.ring",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.8
+  },
+  {
+   "bone": "finger5-1.R",
+   "axis": [
+    0.2717,
+    0.3161,
+    0.909
+   ],
+   "angle": {
+    "value": "hand.right.little",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 1.0
+  },
+  {
+   "bone": "finger5-2.R",
+   "axis": [
+    0.3026,
+    0.3507,
+    0.8863
+   ],
+   "angle": {
+    "value": "hand.right.little",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 1.1
+  },
+  {
+   "bone": "finger5-3.R",
+   "axis": [
+    0.2892,
+    0.3357,
+    0.8965
+   ],
+   "angle": {
+    "value": "hand.right.little",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.8
+  },
+  {
+   "bone": "finger1-1.R",
+   "axis": [
+    0.6761,
+    -0.1594,
+    -0.7193
+   ],
+   "angle": {
+    "value": "hand.right.thumb",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.5
+  },
+  {
+   "bone": "finger1-2.R",
+   "axis": [
+    0.8975,
+    -0.1545,
+    -0.4131
+   ],
+   "angle": {
+    "value": "hand.right.thumb",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.35
+  },
+  {
+   "bone": "finger1-3.R",
+   "axis": [
+    0.9471,
+    -0.0895,
+    -0.3082
+   ],
+   "angle": {
+    "value": "hand.right.thumb",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.5
+  },
+  {
+   "bone": "metacarpal3.L",
+   "axis": [
+    0.4904,
+    -0.443,
+    0.7505
+   ],
+   "angle": {
+    "value": "hand.left.ring",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.12
+  },
+  {
+   "bone": "metacarpal3.R",
+   "axis": [
+    0.4904,
+    0.443,
+    -0.7505
+   ],
+   "angle": {
+    "value": "hand.right.ring",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.12
+  },
+  {
+   "bone": "metacarpal4.L",
+   "axis": [
+    0.5709,
+    -0.6688,
+    0.4762
+   ],
+   "angle": {
+    "value": "hand.left.little",
+    "default": {
+     "pose": [
+      "hand_tip.left",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.192
+  },
+  {
+   "bone": "metacarpal4.R",
+   "axis": [
+    0.5709,
+    0.6688,
+    -0.4762
+   ],
+   "angle": {
+    "value": "hand.right.little",
+    "default": {
+     "pose": [
+      "hand_tip.right",
+      "flex"
+     ]
+    }
+   },
+   "factor": 0.192
   }
  ],
  "keep": [

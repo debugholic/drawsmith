@@ -25,7 +25,8 @@
      "rotations": {"arm.left.shoulder": {"flex": 20, "abduct": 10}},
      "overrides": {"arm.left.elbow": {"flex": 40}},
      "camera": {"view": "three_quarter_left", "pitch": -5},
-     "reference": {"source": "...", "subject": "...", "trial": "...", "frame": 0, "license": "..."}}
+     "reference": {"source": "...", "subject": "...", "trial": "...", "frame": 0, "license": "..."},
+     "values": {"hand.right.index": 90}}
 
 - `curves[].joints`: 이웃한 두 관절이 부모·자식 사이인 관절 사슬. 한 관절은 곡선 하나에만 놓인다.
 - `ik`: 골격의 `chains` 이름 → 목표점과 굽힘 방향 힌트(`pole`, 가운데 관절이 나갈 방향).
@@ -36,6 +37,8 @@
 - `rotations`, `overrides`: 관절 이름 → `flex`/`abduct`/`twist`(도) 중 하나 이상.
 - `camera`: 키 모양만 검사한다. 시점 이름은 카메라(geometry 층)가 검사한다.
 - `reference`: 레퍼런스 출처. 쓰면 `source`와 `license`가 있어야 한다.
+- `values`: 이름 → 숫자. 골격 계산은 쓰지 않고, 몸 파일(`bend`의 `{"value": 이름}`)처럼 다른 파일이 읽는다.
+  이름 뜻은 그 파일이 정한다 (예: 손가락 마디 굽힘).
 - 가동 범위는 검사하지 않는다 (스킬 규칙이 측정으로 검사한다).
 
 오류는 `SkeletonError`이고 `where`는 JSON 경로다. 이름 키는 `rotations["arm.left.shoulder"].flex`처럼 쓴다.
@@ -61,7 +64,7 @@ PARALLEL_SIN = math.sin(math.radians(1.0))
 ROOT_KEYS = ("name", "position", "bone", "flex_axis")
 JOINT_KEYS = ("name", "parent", "length", "direction", "bone", "flex_axis")
 SKELETON_KEYS = ("format", "joints", "chains")
-POSE_KEYS = ("format", "curves", "ik", "rotations", "overrides", "camera", "reference")
+POSE_KEYS = ("format", "curves", "ik", "rotations", "overrides", "camera", "reference", "values")
 CURVE_KEYS = ("id", "points", "joints")
 IK_KEYS = ("target", "pole", "hinge")
 IK_REQUIRED = ("target", "pole")
@@ -123,6 +126,7 @@ class Pose:
     overrides: dict[int, dict[str, float]]
     camera: dict | None
     reference: dict | None
+    values: dict[str, float] = field(default_factory=dict)
 
 
 # ---------- 골격 ----------
@@ -347,7 +351,18 @@ def parse_pose(obj, skeleton: Skeleton, where: str = "") -> Pose:
             raise SkeletonError(f"0 이상 정수여야 합니다: {frame!r}", join(rw, "frame"))
         reference = dict(ref)
 
-    return Pose(tuple(curves), ik, rotations, overrides, camera, reference)
+    values: dict[str, float] = {}
+    if "values" in obj:
+        vw = join(where, "values")
+        if not isinstance(obj["values"], dict):
+            raise SkeletonError("객체(이름 → 숫자)여야 합니다.", vw)
+        for name, v in obj["values"].items():
+            check_name(name, key_path(vw, name))
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or not np.isfinite(v):
+                raise SkeletonError(f"숫자여야 합니다: {v!r}", key_path(vw, name))
+            values[name] = float(v)
+
+    return Pose(tuple(curves), ik, rotations, overrides, camera, reference, values)
 
 
 def _rotation_map(obj, key, where, joint_id) -> dict[int, dict[str, float]]:

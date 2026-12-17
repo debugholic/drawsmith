@@ -378,7 +378,7 @@ def _run_body(args) -> int:
         named = {n: P[i] for i, n in enumerate(sk.names)}
         turns = {n: solved.rotations[i] for i, n in enumerate(sk.names)}
         angles = {sk.names[i]: dict(v) for i, v in pose.rotations.items()}
-        res = bodymesh.pose(data, Path(args.spec).resolve().parent, named, body, turns, angles)
+        res = bodymesh.pose(data, Path(args.spec).resolve().parent, named, body, turns, angles, pose.values)
     except (SkeletonError, bodymesh.BodyMeshError) as exc:
         return _fail(args, exc.message, exc.where)
     except (ValueError, OSError) as exc:

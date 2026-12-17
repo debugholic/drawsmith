@@ -5,7 +5,8 @@ usage: python paint_spike.py '<설정 JSON>' out.png
 설정: sk (drawsmith skeleton 출력, 필수), posed (drawsmith body 출력, 있으면 이 정점을 씀), palette, shadow,
 muscle·weight·extra (쉬는 몸 변형 목표, 옷 경계 계산용), hat, shoes, face, normal_smooth, shadow_merge 등.
 nude: 옷·머리카락 없이 몸만 (회색 입체 단계). focus: "L"/"R" 그 손만 화면에 맞춤 (손 확대 확인).
-cast: 드리운 그림자 (true 또는 {"res", "bias"}).
+cast: 드리운 그림자 (true 또는 {"res", "bias"}). hand_smooth: 손 정점은 법선을 이 횟수만 다듬음.
+finger_lines: 손가락 사이 선과 마디 주름 (finger_depth, crease_lit).
 island: 화면 px 반지름. 그림자 속 작은 밝은 섬(귀 등)과 밝은 곳 속 작은 그림자 섬을 둘레에 합침.
 예시는 paint_example.json."""
 import json, sys, time
@@ -222,17 +223,27 @@ fn = np.cross(P3[tris[:, 1]] - P3[tris[:, 0]], P3[tris[:, 2]] - P3[tris[:, 0]])
 vn = np.zeros((n, 3))
 for j in range(3): np.add.at(vn, tris[:, j], fn)
 vn /= np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12
-for _ in range(CFG.get("normal_smooth", 0)):
+HANDV = np.array([str(b).startswith(("finger", "metacarpal", "wrist")) for b in vb])
+vn_hand = vn.copy() if CFG.get("hand_smooth", None) == 0 else None
+for it_ in range(CFG.get("normal_smooth", 0)):
+    if it_ == CFG.get("hand_smooth", -1): vn_hand = vn.copy()   # 손은 덜 뭉개서 마디·너클·엄지 두덩이가 명암에 남게
     acc_ = np.zeros_like(vn); cnt_ = np.zeros(n)
     for a_, b_ in ((0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)):
         np.add.at(acc_, tris[:, a_], vn[tris[:, b_]]); np.add.at(cnt_, tris[:, a_], 1)
     vn = (vn + acc_) / (1 + cnt_)[:, None]; vn /= np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12
+if vn_hand is not None: vn[HANDV] = vn_hand[HANDV]
+# 손가락 무리: 손가락 n번 마디 k → 10n+k, 손바닥(손바닥뼈·손목) → 1, 나머지 0
+def _fg(b):
+    b = str(b)
+    if b.startswith("finger"): return int(b[6]) * 10 + int(b[8])
+    return 1 if b.startswith(("metacarpal", "wrist")) else 0
+FG = np.array([_fg(b) for b in vb])
 L = np.array(CFG.get("light", [0.55, 0.6, 0.6])); L /= np.linalg.norm(L)
 lit = vn @ L
 CID = {c_: i for i, c_ in enumerate(PAL)}
 
 # z 버퍼 래스터 (보간한 깊이와 밝기)
-Z = np.full((Hd * SS, Wd * SS), -np.inf); LB = np.zeros_like(Z); CB = np.full(Z.shape, -1)
+Z = np.full((Hd * SS, Wd * SS), -np.inf); LB = np.zeros_like(Z); CB = np.full(Z.shape, -1); GB = np.zeros(Z.shape, int)
 TB = np.zeros_like(Z); YB = np.zeros_like(Z); ZB = np.zeros_like(Z); XB = np.zeros_like(Z); RB = np.full(Z.shape, -1)
 for t in tris:
     xs, ys = px[t], py[t]
@@ -257,6 +268,7 @@ for t in tris:
     # 같은 부위끼리면 t를 보간, 아니면 가까운 정점 값
     same = rr[0] == rr[1] == rr[2]
     RB[y0:y1 + 1, x0:x1 + 1][upd] = rr[near_i][upd]
+    GB[y0:y1 + 1, x0:x1 + 1][upd] = FG[t][near_i][upd]
     tv = (a * TT[t[0]] + b * TT[t[1]] + g * TT[t[2]]) if same else TT[t][near_i]
     TB[y0:y1 + 1, x0:x1 + 1][upd] = tv[upd]
     YB[y0:y1 + 1, x0:x1 + 1][upd] = (a * REST[t[0], 1] + b * REST[t[1], 1] + g * REST[t[2], 1])[upd]
@@ -395,12 +407,28 @@ cb = np.zeros(Z.shape, bool)
 for dy, dx in ((0, 1), (1, 0)):
     Cs = np.roll(np.roll(CB, dy, 0), dx, 1)
     cb |= (CB != Cs) & body & (Cs >= 0)
+if CFG.get("finger_lines"):
+    # 손가락 사이를 가르는 선: 다른 손가락끼리 맞닿은 자리, 손가락이 손바닥 위에 접힌 자리(깊이 차가 있을 때)
+    fl = np.zeros(Z.shape, bool); kn = np.zeros(Z.shape, bool)
+    for dy, dx in ((0, 1), (1, 0)):
+        Gs = np.roll(np.roll(GB, dy, 0), dx, 1); Zs_ = np.roll(np.roll(Z, dy, 0), dx, 1)
+        a_, b_ = GB // 10, Gs // 10
+        both = body & (GB > 0) & (Gs > 0)
+        fl |= both & (a_ > 0) & (b_ > 0) & (a_ != b_)
+        fl |= both & (((a_ > 0) & (Gs == 1)) | ((b_ > 0) & (GB == 1))) & (np.abs(Z - Zs_) > CFG.get("finger_depth", 0.03))
+        kn |= both & (a_ > 0) & (a_ == b_) & (GB != Gs) & (GB % 10 >= 2) & (LB < CFG.get("crease_lit", 0.5))   # 마디 주름 (안쪽·그늘 쪽만)
+    cb = cb | fl
+    KN = kn
+else:
+    KN = None
 ink = np.array(CFG.get("ink", [70, 58, 60])) / 255.0
 lm = Image.fromarray((dz * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(0.8))
 la = np.asarray(lm) / 255.0 * 0.95
 cm = Image.fromarray((cb * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.7))
 ca = np.asarray(cm) / 255.0 * 0.55
-for al in (ca, la):
+als = [ca, la]
+if KN is not None: als.append(np.asarray(Image.fromarray((KN * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.7))) / 255.0 * 0.3)
+for al in als:
     img = img * (1 - al[..., None]) + ink * al[..., None]
 out = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
 # 얼굴: 단순 눈·눈썹·벌린 입
