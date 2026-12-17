@@ -221,6 +221,7 @@ function applyRot(n, dR) {
     const L = mm(tr(S.W[PAR[i]]), mm(dR, S.W[i])), g = localAngles(L, FR[i]); pose.rotations[n] = {flex: g.flex, abduct: g.abduct, twist: g.twist};
   }
   S = solve(pose);
+  if (n.startsWith('shoulder.')) clavFollow(n.split('.')[1]);
 }
 let prevQ = null;
 gizmo.addEventListener('mouseDown', () => { push(); prevQ = proxy.quaternion.clone(); });
@@ -255,6 +256,19 @@ function assist(nm) {
   }
   if (!had) locks.delete(end);
 }
+// 쇄골 따라 올리기 (견갑상완 리듬): 위팔이 몸통 아래쪽에서 30°를 넘어 들리면 넘은 만큼의 1/5을 쇄골 굽힘으로 (최대 30°).
+// 손·사람이 준 쇄골 값은 그대로 두고 자동 몫(autoC)만 바꾼다. 자세 파일에 값으로 남아 drawsmith가 같은 자리를 계산한다.
+let clavOn = true, autoC = {};
+const elevOf = side => { const u = sub(S.P[IDX['elbow.' + side]], S.P[IDX['shoulder.' + side]]), d = sub(S.P[IDX['chest']], S.P[IDX['neck']]);
+  return Math.acos(Math.max(-1, Math.min(1, dot(u, d) / (norm(u) * norm(d) || 1)))) * R2D; };
+const rhythm = side => Math.max(0, Math.min(30, 0.2 * (elevOf(side) - 30)));
+function clavInit() { autoC = {}; for (const side of ['left', 'right']) { const f = (pose.rotations['clavicle.' + side] || {}).flex || 0; autoC[side] = Math.max(0, Math.min(f, rhythm(side))); } }
+function clavFollow(side) {
+  if (!clavOn || !IDX['clavicle.' + side]) return;
+  S = solve(pose);
+  for (let it = 0; it < 3; it++) { const c = +rhythm(side).toFixed(2), r = rot('clavicle.' + side), prev = autoC[side] || 0;
+    if (Math.abs(c - prev) < 0.01) break; r.flex = +((r.flex || 0) - prev + c).toFixed(2); autoC[side] = c; S = solve(pose); }
+}
 function snapTarget(nm) {   // 닿지 않으면 손잡이를 손·발 자리로 되돌림
   S = solve(pose); if (excess(nm) > 0) pose.ik[nm].target = S.P[CH[nm][2]].slice();
 }
@@ -265,6 +279,7 @@ function drawLocks() {
 }
 drawLocks();
 $('assist').onchange = e => { assistOn = e.target.checked; };
+$('clav').onchange = e => { clavOn = e.target.checked; clavInit(); };
 // ---------- 끌기·누르기 ----------
 const ray = new THREE.Raycaster();
 let drag = null, down = null;
@@ -291,8 +306,8 @@ cvs.addEventListener('pointermove', e => {
   if (!drag) return; const q = ndc(e); ray.setFromCamera(q.v, cam); const hit = new THREE.Vector3();
   if (!ray.ray.intersectPlane(drag.plane, hit)) return;
   const dw = [hit.x - drag.last.x, hit.y - drag.last.y, hit.z - drag.last.z]; drag.last = hit; const h = drag.h;
-  if (h.kind === 'target') { pose.ik[h.nm].target = add(pose.ik[h.nm].target, dw); if (assistOn) assist(h.nm); }
-  else if (h.kind === 'pole') pose.ik[h.nm].pole = sub(add(S.P[CH[h.nm][1]], dw), S.P[CH[h.nm][0]]);
+  if (h.kind === 'target') { pose.ik[h.nm].target = add(pose.ik[h.nm].target, dw); if (h.nm.startsWith('arm')) clavFollow(h.nm.split('.')[1]); if (assistOn) assist(h.nm); }
+  else if (h.kind === 'pole') { pose.ik[h.nm].pole = sub(add(S.P[CH[h.nm][1]], dw), S.P[CH[h.nm][0]]); if (h.nm.startsWith('arm')) clavFollow(h.nm.split('.')[1]); }
   else { pose.curves[0].points = pose.curves[0].points.map(p => add(p, dw)); for (const nm of Object.keys(CH)) if (!locks.has(N[CH[nm][2]])) pose.ik[nm].target = add(pose.ik[nm].target, dw); }
   S = solve(pose); update(); if (sel) syncProxy();
 });
@@ -389,7 +404,7 @@ $('balance').onclick = balance; $('fitrange').onclick = fitRanges;
 // ---------- 단추 ----------
 const push = () => { undo.push(clone(pose)); if (undo.length > 200) undo.shift(); redo = []; };
 const setMsg = t => $('msg').textContent = t;
-const reset = () => { S = solve(pose); update(); refreshSliders(); syncProxy(); };
+const reset = () => { S = solve(pose); clavInit(); update(); refreshSliders(); syncProxy(); };
 $('undo').onclick = () => { if (!undo.length) return; redo.push(clone(pose)); pose = undo.pop(); reset(); };
 $('redo').onclick = () => { if (!redo.length) return; undo.push(clone(pose)); pose = redo.pop(); reset(); };
 $('desel').onclick = () => select(null);
@@ -442,6 +457,6 @@ hot?.snapshot?.(() => ({pose, name: $('pname').value}));
 const start = d => { if (!d || !d.pose) {}  if (d && d.pose) { pose = d.pose; $('pname').value = d.name || ''; } else $('pname').value = D.presets[0].name; reset(); select(null); };
 hot?.ready ? hot.ready(start) : start(hot?.data);
 resize(); update(); render();
-window.__pe = {measured: n => measured(n), limOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
+window.__pe = {measured: n => measured(n), limOf, clavFollow, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
 
 cvs.addEventListener('pointerleave', () => { ptr = null; need = true; });
