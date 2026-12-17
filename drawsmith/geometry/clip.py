@@ -8,6 +8,7 @@
 
 폴리곤 파일
 - `drawsmith.polygons/1`: {"format": "drawsmith.polygons/1", "polygons": [{"id": ..., "points": [[x, y], ...]}]}.
+  항목에 `closed: false`면 열린 선(D-24 `outline`), `kind`·`bone`은 설명값. 영역으로 쓰는 곳(`read_polygons`)은 열린 선을 뺀다.
   `drawsmith shape --json` 출력도 그대로 받는다 (`ok`, `command`, `warnings` 키는 무시).
 - `drawsmith.shape/1` 도형 파일도 받는다. 윤곽을 계산해서 쓴다.
 
@@ -25,7 +26,8 @@ from drawsmith.geometry import shape2d
 from drawsmith.geometry.shape2d import GeometryError, check_id, check_point, is_number, join, require_object
 
 POLYGONS_FORMAT = "drawsmith.polygons/1"
-POLYGON_FILE_KEYS = ("format", "polygons", "ok", "command", "warnings")
+POLYGON_FILE_KEYS = ("format", "polygons", "ok", "command", "warnings", "camera")
+POLYGON_ITEM_KEYS = ("id", "points", "closed", "kind", "bone")
 PER_POINT_KEYS = ("width", "alpha")
 EPS = 1e-12
 
@@ -33,10 +35,15 @@ EPS = 1e-12
 # ---------- 폴리곤 읽기 ----------
 
 def read_polygons(obj, where: str = "") -> list[tuple[str, np.ndarray]]:
-    """폴리곤 파일 또는 도형 파일에서 (ID, 점 (M, 2)) 목록."""
+    """폴리곤 파일 또는 도형 파일에서 (ID, 점 (M, 2)) 목록. 열린 선(`closed: false`, D-24)은 영역이 아니라서 뺀다."""
+    return [(i, p) for i, p, closed in read_items(obj, where) if closed]
+
+
+def read_items(obj, where: str = "") -> list[tuple[str, np.ndarray, bool]]:
+    """폴리곤 파일 또는 도형 파일에서 (ID, 점 (M, 2), 닫힘) 목록. 열린 선은 점 2개 이상, 닫힌 선은 3개 이상."""
     if isinstance(obj, dict) and obj.get("format") == shape2d.FORMAT:
         shapes = shape2d.parse_shape_file(obj, where)
-        return [(o.id, o.points) for o in shape2d.outlines(shapes, join(where, "shapes"))]
+        return [(o.id, o.points, True) for o in shape2d.outlines(shapes, join(where, "shapes"))]
     require_object(obj, where, POLYGON_FILE_KEYS, required=("format", "polygons"))
     if obj["format"] != POLYGONS_FORMAT:
         raise GeometryError(f"형식이 {POLYGONS_FORMAT} 또는 {shape2d.FORMAT}이어야 합니다: {obj['format']!r}",
@@ -48,17 +55,21 @@ def read_polygons(obj, where: str = "") -> list[tuple[str, np.ndarray]]:
     out = []
     for i, p in enumerate(items):
         w = f"{here}[{i}]"
-        require_object(p, w, ("id", "points"), required=("id", "points"))
+        require_object(p, w, POLYGON_ITEM_KEYS, required=("id", "points"))
         check_id(p["id"], f"{w}.id")
+        closed = p.get("closed", True)
+        if not isinstance(closed, bool):
+            raise GeometryError("closed는 참·거짓이어야 합니다.", f"{w}.closed")
+        need = 3 if closed else 2
         pts = p["points"]
-        if not (isinstance(pts, list) and len(pts) >= 3):
-            raise GeometryError("[x, y] 점 3개 이상의 목록이어야 합니다.", f"{w}.points")
+        if not (isinstance(pts, list) and len(pts) >= need):
+            raise GeometryError(f"[x, y] 점 {need}개 이상의 목록이어야 합니다.", f"{w}.points")
         for j, q in enumerate(pts):
             check_point(q, f"{w}.points[{j}]")
         arr = shape2d.dedupe(np.asarray(pts, dtype=np.float64))
-        if len(arr) < 3:
-            raise GeometryError("서로 다른 점이 3개 이상이어야 합니다.", f"{w}.points")
-        out.append((p["id"], arr))
+        if len(arr) < need:
+            raise GeometryError(f"서로 다른 점이 {need}개 이상이어야 합니다.", f"{w}.points")
+        out.append((p["id"], arr, closed))
     return out
 
 

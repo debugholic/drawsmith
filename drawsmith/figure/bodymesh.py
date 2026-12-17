@@ -1,0 +1,289 @@
+"""몸 메시 자세 (ARCHITECTURE.md D-24).
+
+몸 파일(`drawsmith.bodymesh/1`)은 아트 담당 스킬의 데이터다. 메시, 변형 목표와 값, 골격, 스킨 가중치,
+뼈를 어느 방향에 맞출지(aim), 부위 배율(scale)을 적는다. 도구는 파일을 읽고, 변형 목표를 더하고,
+골격 계산(`skeleton`)이 낸 관절 위치·회전으로 뼈를 맞춰 선형 스키닝을 한다. 어느 뼈가 머리·팔인지는 모른다.
+
+    {"format": "drawsmith.bodymesh/1",
+     "mesh": {"obj": "base.obj", "groups": ["body"]},
+     "targets": [{"file": "a.target", "weight": 0.5}],
+     "rig": {"skeleton": "default.mhskel", "weights": "default_weights.mhw"},
+     "place": {"joint": "pelvis", "at": "root____head", "unit": 2.36},
+     "sides": {"left": "L", "right": "R"},
+     "aim": [{"bone": "upperarm01.{S}", "dir": {"sub": ["elbow.{side}", "shoulder.{side}"]}},
+             {"bone": "head", "dir": {"sub": ["head_top", "head"]}, "roll": {"turn": ["head", [0, 0, 1]]}}],
+     "scale": [{"bone": "head", "factor": 1.08}]}
+
+경로는 몸 파일 기준. 메시 좌표는 x 몸 왼쪽, y 위, z 앞이라고 본다 (drawsmith 골격과 같음).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from drawsmith.figure import mass as fm
+
+FORMAT = "drawsmith.bodymesh/1"
+MESH_FORMAT = "drawsmith.mesh/1"
+KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "scale", "note"}
+
+
+class BodyMeshError(Exception):
+    def __init__(self, message: str, where: str = ""):
+        super().__init__(f"{where}: {message}" if where else message)
+        self.message, self.where = message, where
+
+
+def _path(base: Path, p, w) -> Path:
+    if not isinstance(p, str) or not p:
+        raise BodyMeshError("파일 경로(문자열)가 필요합니다.", w)
+    q = Path(p)
+    q = q if q.is_absolute() else base / q
+    if not q.is_file():
+        raise BodyMeshError(f"파일이 없습니다: {q}", w)
+    return q
+
+
+def read_obj(path: Path, groups) -> tuple[np.ndarray, list]:
+    """OBJ의 v·g·f만 읽는다. groups가 있으면 그 묶음의 면만. 면 정점 번호는 0부터."""
+    V, F, grp = [], [], None
+    want = set(groups) if groups else None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if line.startswith("v "):
+                V.append([float(x) for x in line.split()[1:4]])
+            elif line.startswith("g "):
+                grp = line.split()[1] if len(line.split()) > 1 else None
+            elif line.startswith("f ") and (want is None or grp in want):
+                F.append([int(p.split("/")[0]) - 1 for p in line.split()[1:]])
+    if not V or not F:
+        raise BodyMeshError(f"정점이나 면이 없습니다 (groups {sorted(want) if want else '전체'})", "mesh")
+    return np.asarray(V, dtype=np.float64), F
+
+
+def read_target(path: Path, n: int) -> np.ndarray:
+    d = np.zeros((n, 3))
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for k, line in enumerate(fh, 1):
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            parts = s.split()
+            if len(parts) != 4:
+                raise BodyMeshError(f"줄 {k}: '정점 dx dy dz'가 아닙니다", str(path))
+            i = int(parts[0])
+            if not 0 <= i < n:
+                raise BodyMeshError(f"줄 {k}: 정점 번호가 범위 밖입니다: {i}", str(path))
+            d[i] = [float(x) for x in parts[1:]]
+    return d
+
+
+def _json(path: Path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _expand(items, sides: dict, w: str) -> list:
+    """{side}가 든 항목을 left·right 두 번 펼친다. {S}는 sides 값."""
+    out = []
+    for i, it in enumerate(items):
+        if not isinstance(it, dict) or "bone" not in it:
+            raise BodyMeshError("항목은 bone이 있는 객체여야 합니다.", f"{w}[{i}]")
+        text = json.dumps(it, ensure_ascii=False)
+        if "{side}" in text or "{S}" in text:
+            for side in ("left", "right"):
+                if side not in sides:
+                    raise BodyMeshError(f"sides에 {side!r}가 없습니다.", f"{w}[{i}]")
+                t = text.replace("{side}", side).replace("{S}", str(sides[side]))
+                out.append((json.loads(t), f"{w}[{i}].{side}"))
+        else:
+            out.append((it, f"{w}[{i}]"))
+    return out
+
+
+def _rot_between(a, b) -> np.ndarray:
+    a = a / np.linalg.norm(a)
+    b = b / np.linalg.norm(b)
+    v = np.cross(a, b)
+    c = float(a @ b)
+    s = float(np.linalg.norm(v))
+    if s < 1e-12:
+        if c > 0:
+            return np.eye(3)
+        p = np.cross(a, [1.0, 0, 0] if abs(a[0]) < 0.9 else [0, 1.0, 0])
+        return _axis_angle(p / np.linalg.norm(p), np.pi)
+    return _axis_angle(v / s, float(np.arctan2(s, c)))
+
+
+def _axis_angle(k, ang) -> np.ndarray:
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    return np.eye(3) + np.sin(ang) * K + (1 - np.cos(ang)) * (K @ K)
+
+
+def _about(R, p) -> np.ndarray:
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = p - R @ p
+    return T
+
+
+def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -> dict:
+    """몸 파일 → {"vertices" (H 단위 월드), "faces", "bones", "vertex_bone", "info"}."""
+    if not isinstance(spec, dict) or spec.get("format") != FORMAT:
+        raise BodyMeshError(f"format은 {FORMAT!r}이어야 합니다.", "format")
+    unknown = set(spec) - KEYS
+    if unknown:
+        raise BodyMeshError(f"모르는 키가 있습니다: {sorted(unknown)}", "")
+    m = spec.get("mesh") or {}
+    V, F = read_obj(_path(base, m.get("obj"), "mesh.obj"), m.get("groups"))
+    n = len(V)
+    for i, t in enumerate(spec.get("targets", [])):
+        w = f"targets[{i}]"
+        wt = t.get("weight") if isinstance(t, dict) else None
+        if not isinstance(wt, (int, float)) or isinstance(wt, bool):
+            raise BodyMeshError("weight는 숫자여야 합니다.", w + ".weight")
+        if wt:
+            V = V + float(wt) * read_target(_path(base, t.get("file"), w + ".file"), n)
+    rig = spec.get("rig") or {}
+    sk = _json(_path(base, rig.get("skeleton"), "rig.skeleton"))
+    wts = _json(_path(base, rig.get("weights"), "rig.weights")).get("weights", {})
+    joints = {}
+    for name, idx in sk.get("joints", {}).items():
+        idx = np.asarray(idx, dtype=int)
+        if idx.size == 0 or idx.min() < 0 or idx.max() >= n:
+            raise BodyMeshError(f"관절 정점 번호가 범위 밖입니다: {name}", "rig.skeleton")
+        joints[name] = V[idx].mean(0)
+    bones = sk.get("bones", {})
+    for b, d in bones.items():
+        for k in ("head", "tail"):
+            if d.get(k) not in joints:
+                raise BodyMeshError(f"뼈 {b}의 {k} 관절이 없습니다: {d.get(k)!r}", "rig.skeleton")
+    order: list = []
+    seen = set()
+
+    def visit(b, stack=()):
+        if b in seen:
+            return
+        if b in stack:
+            raise BodyMeshError(f"뼈 부모가 돌고 있습니다: {b}", "rig.skeleton")
+        p = bones[b].get("parent")
+        if p is not None:
+            if p not in bones:
+                raise BodyMeshError(f"부모 뼈가 없습니다: {p}", f"rig.skeleton.bones.{b}")
+            visit(p, stack + (b,))
+        seen.add(b)
+        order.append(b)
+
+    for b in sorted(bones):
+        visit(b)
+
+    # 놓기: 메시 단위 → H, 메시 관절을 골격 관절 자리에
+    pl = spec.get("place") or {}
+    unit = pl.get("unit")
+    if not isinstance(unit, (int, float)) or isinstance(unit, bool) or unit <= 0:
+        raise BodyMeshError("unit은 양수여야 합니다 (메시 단위 / H).", "place.unit")
+    if pl.get("at") not in joints:
+        raise BodyMeshError(f"메시 관절이 없습니다: {pl.get('at')!r}", "place.at")
+    if pl.get("joint") not in positions:
+        raise BodyMeshError(f"골격 관절이 없습니다: {pl.get('joint')!r}", "place.joint")
+    off = np.asarray(positions[pl["joint"]], dtype=np.float64) - joints[pl["at"]] / unit
+    V = V / unit + off
+    joints = {k: v / unit + off for k, v in joints.items()}
+    head = {b: joints[bones[b]["head"]] for b in bones}
+    tail = {b: joints[bones[b]["tail"]] for b in bones}
+
+    ev = fm.Evaluator(positions, body, "left", rotations)
+    sides = spec.get("sides") or {}
+    aims = {}
+    for it, w in _expand(spec.get("aim", []), sides, "aim"):
+        if it["bone"] not in bones:
+            raise BodyMeshError(f"뼈가 없습니다: {it['bone']!r}", w + ".bone")
+        try:
+            d = ev.vec(it["dir"], w + ".dir")
+            r = ev.vec(it["roll"], w + ".roll") if "roll" in it else None
+        except fm.MassError as exc:
+            raise BodyMeshError(exc.message, exc.where) from None
+        if np.linalg.norm(d) < 1e-12:
+            raise BodyMeshError("dir이 0 벡터입니다.", w + ".dir")
+        aims[it["bone"]] = (d, r)
+
+    W = {}
+    for b in order:
+        p = bones[b].get("parent")
+        T = W[p] if p is not None else np.eye(4)
+        if b in aims:
+            ph = T[:3, :3] @ head[b] + T[:3, 3]
+            cur = T[:3, :3] @ (tail[b] - head[b])
+            if np.linalg.norm(cur) > 1e-12:
+                T = _about(_rot_between(cur, aims[b][0]), ph) @ T
+            r = aims[b][1]
+            if r is not None:
+                ax = aims[b][0] / np.linalg.norm(aims[b][0])
+                f = T[:3, :3] @ np.array([0.0, 0.0, 1.0])
+                f, g = f - (f @ ax) * ax, r - (r @ ax) * ax
+                if np.linalg.norm(f) > 1e-9 and np.linalg.norm(g) > 1e-9:
+                    ang = float(np.arctan2(np.cross(f, g) @ ax, f @ g))
+                    T = _about(_axis_angle(ax, ang), ph) @ T
+        W[b] = T
+
+    names = sorted(bones)
+    bi = {b: i for i, b in enumerate(names)}
+    acc = np.zeros((n, 3))
+    ws = np.zeros(n)
+    best = np.full(n, -1.0)
+    vb = np.full(n, -1)
+    Vh = np.c_[V, np.ones(n)]
+    for b in sorted(wts):
+        if b not in W:
+            continue
+        arr = np.asarray(wts[b], dtype=np.float64).reshape(-1, 2)
+        idx = arr[:, 0].astype(int)
+        w = arr[:, 1]
+        if idx.size and (idx.min() < 0 or idx.max() >= n):
+            raise BodyMeshError(f"가중치 정점 번호가 범위 밖입니다: {b}", "rig.weights")
+        np.add.at(acc, idx, w[:, None] * (Vh[idx] @ W[b].T)[:, :3])
+        np.add.at(ws, idx, w)
+        upd = w > best[idx]
+        best[idx[upd]] = w[upd]
+        vb[idx[upd]] = bi[b]
+    P = np.where(ws[:, None] > 0, acc / np.maximum(ws, 1e-12)[:, None], V)
+
+    scaled = []
+    for it, w in _expand(spec.get("scale", []), sides, "scale"):
+        b, k = it["bone"], it.get("factor")
+        if b not in bones:
+            raise BodyMeshError(f"뼈가 없습니다: {b!r}", w + ".bone")
+        if not isinstance(k, (int, float)) or isinstance(k, bool) or k <= 0:
+            raise BodyMeshError("factor는 양수여야 합니다.", w + ".factor")
+        sub = {b}
+        for c in order:
+            if bones[c].get("parent") in sub:
+                sub.add(c)
+        hw = np.zeros(n)
+        for c in sorted(sub):
+            if c in wts:
+                arr = np.asarray(wts[c], dtype=np.float64).reshape(-1, 2)
+                np.add.at(hw, arr[:, 0].astype(int), arr[:, 1])
+        hw = np.clip(hw / np.maximum(ws, 1e-12), 0.0, 1.0)
+        piv = W[b][:3, :3] @ head[b] + W[b][:3, 3]
+        P = piv + (P - piv) * (1.0 + (float(k) - 1.0) * hw)[:, None]
+        scaled.append(b)
+
+    used = sorted({i for f in F for i in f})
+    return {"vertices": P, "faces": F, "bones": names, "vertex_bone": vb, "used": used,
+            "info": {"vertices": n, "faces": len(F), "aimed": len(aims), "scaled": scaled,
+                     "targets": len(spec.get("targets", []))}}
+
+
+def to_file(res: dict, camera: dict) -> dict:
+    """자세 잡힌 메시 → drawsmith.mesh/1 객체. 면에 쓰인 정점만 남기고 번호를 다시 매긴다."""
+    used = res["used"]
+    remap = {v: i for i, v in enumerate(used)}
+    P = res["vertices"][used]
+    return {"format": MESH_FORMAT, "camera": camera,
+            "vertices": [[round(float(c), 6) for c in p] for p in P],
+            "faces": [[remap[i] for i in f] for f in res["faces"]],
+            "bones": res["bones"],
+            "vertex_bone": [int(res["vertex_bone"][v]) for v in used]}
