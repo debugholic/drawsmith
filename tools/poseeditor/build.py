@@ -90,7 +90,8 @@ for t in spec["targets"]:
     V = V + t["weight"] * bm.read_target(bm._path(base, t["file"], "t"), n)
 sk = bm._json(base / spec["rig"]["skeleton"]); wts = bm._json(base / spec["rig"]["weights"])["weights"]
 joints = {k: V[np.asarray(i)].mean(0) for k, i in sk["joints"].items()}
-bones = sk["bones"]; unit = spec["place"]["unit"]; at = joints[spec["place"]["at"]]
+bones = sk["bones"]; wts = bm.reweight(bm._expand(spec.get("reweight", []), spec["sides"], "reweight"), wts, V, joints, bones)
+unit = spec["place"]["unit"]; at = joints[spec["place"]["at"]]
 L = lambda p: (p - at) / unit
 aims = {}
 for it, w in bm._expand(spec["aim"], spec["sides"], "aim"):

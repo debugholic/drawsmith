@@ -39,7 +39,7 @@ from drawsmith.figure import mass as fm
 
 FORMAT = "drawsmith.bodymesh/1"
 MESH_FORMAT = "drawsmith.mesh/1"
-KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "note"}
+KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "reweight", "note"}
 
 
 class BodyMeshError(Exception):
@@ -199,6 +199,65 @@ def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list
     return out
 
 
+def reweight(items, wts: dict, V: np.ndarray, joints: dict, bones: dict) -> dict:
+    """reweight 항목대로 가중치를 옮긴 새 wts. 항목: {"bone": 받는 뼈, "from": [주는 뼈, ...],
+    "center": [{"bone": 뼈, "t": 0~1, "w": 무게}, ...] (뼈 머리→꼬리 t 자리의 가중 평균), "offset": [x, y, z]
+    (x는 몸 왼쪽 +, {S} 항목의 오른쪽은 x를 뒤집음), "radius": [rx, ry, rz], "share": 0~1}.
+    타원체 안 정점에서 주는 뼈 가중치의 share × (1 - 부드러운 거리) 만큼을 받는 뼈로 옮긴다 (합은 그대로)."""
+    if not items:
+        return wts
+    n = len(V)
+    out = {b: np.asarray(a, dtype=np.float64).reshape(-1, 2) for b, a in wts.items()}
+    dense = {}
+    def col(b):
+        if b not in dense:
+            c = np.zeros(n)
+            if b in out and len(out[b]):
+                np.add.at(c, out[b][:, 0].astype(int), out[b][:, 1])
+            dense[b] = c
+        return dense[b]
+    for it, w in items:
+        to = it["bone"]
+        if to not in bones:
+            raise BodyMeshError(f"뼈가 없습니다: {to!r}", w + ".bone")
+        src = it.get("from")
+        if not isinstance(src, list) or not src or not all(isinstance(b, str) and b in bones for b in src):
+            raise BodyMeshError("from은 뼈 이름 목록이어야 합니다.", w + ".from")
+        cs = it.get("center")
+        if not isinstance(cs, list) or not cs:
+            raise BodyMeshError("center는 [{bone, t, w}, ...]이어야 합니다.", w + ".center")
+        acc, tw = np.zeros(3), 0.0
+        for k, c in enumerate(cs):
+            if not isinstance(c, dict) or c.get("bone") not in bones:
+                raise BodyMeshError("center 항목에 있는 뼈가 없습니다.", f"{w}.center[{k}]")
+            b = bones[c["bone"]]; t = float(c.get("t", 0)); cw = float(c.get("w", 1))
+            acc += cw * ((1 - t) * joints[b["head"]] + t * joints[b["tail"]]); tw += cw
+        ctr = acc / tw
+        off = np.asarray(it.get("offset", [0, 0, 0]), dtype=np.float64)
+        if off.shape != (3,):
+            raise BodyMeshError("offset은 [x, y, z]여야 합니다.", w + ".offset")
+        if w.endswith(".right"):
+            off = off * [-1, 1, 1]
+        ctr = ctr + off
+        rad = np.asarray(it.get("radius"), dtype=np.float64)
+        if rad.shape != (3,) or np.any(rad <= 0):
+            raise BodyMeshError("radius는 양수 [rx, ry, rz]여야 합니다.", w + ".radius")
+        sh = it.get("share")
+        if not isinstance(sh, (int, float)) or isinstance(sh, bool) or not 0 <= sh <= 1:
+            raise BodyMeshError("share는 0~1이어야 합니다.", w + ".share")
+        d = np.linalg.norm((V - ctr) / rad, axis=1)
+        x = np.clip(1 - d, 0, 1)
+        f = sh * x * x * (3 - 2 * x)
+        tc = col(to)
+        for b in src:
+            c = col(b); mv = c * f
+            c -= mv; tc += mv
+    for b, c in dense.items():
+        idx = np.nonzero(c > 1e-9)[0]
+        out[b] = np.c_[idx, c[idx]]
+    return out
+
+
 def keep_delta(Vz, f, Xp, Xc, Rrel, piv):
     """섞임 정점의 고침값: 두 뼈 사이를 직선으로 섞는 대신 관절 둘레로 돌려 섞은 자리와의 차이.
 
@@ -257,6 +316,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         for k in ("head", "tail"):
             if d.get(k) not in joints:
                 raise BodyMeshError(f"뼈 {b}의 {k} 관절이 없습니다: {d.get(k)!r}", "rig.skeleton")
+    wts = reweight(_expand(spec.get("reweight", []), spec.get("sides") or {}, "reweight"), wts, V, joints, bones)
     order: list = []
     seen = set()
 
