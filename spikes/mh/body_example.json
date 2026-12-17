@@ -238,5 +238,13 @@
    },
    "at": "ankle.{side}"
   }
+ ],
+ "keep": [
+  {
+   "bone": "lowerarm01.{S}"
+  },
+  {
+   "bone": "lowerleg01.{S}"
+  }
  ]
 }

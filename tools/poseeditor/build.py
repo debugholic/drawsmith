@@ -67,6 +67,16 @@ def convert(path, label):
     return pose
 
 out["presets"] = []
+if not ARGS.preset:   # 자세 파일을 안 주면 골격 쉬는 자리로 선 자세 하나
+    s0 = solve(sk, parse_pose({"format": "drawsmith.pose/1", "rotations": {}}, sk))
+    J = {nm: s0.positions[i].round(5).tolist() for i, nm in enumerate(N)}
+    curve = [j for j in ("pelvis", "waist", "chest", "neck", "head", "head_top") if j in J]
+    # 곧게 편 팔다리는 닿음 경계: 팔은 손을 조금 안쪽으로, 다리는 몸통을 조금 내려 무릎을 살짝 굽힘
+    ik = {c: {"target": (s0.positions[r] + (0.98 if c.startswith("arm") else 1.0) * (s0.positions[e] - s0.positions[r])).round(5).tolist(),
+               "pole": (s0.positions[m] - s0.positions[r] + [0, 0, -0.3 if c.startswith("arm") else 0.3]).round(5).tolist()}
+          for c, (r, m, e) in sk.chains.items()}   # 팔꿈치는 뒤, 무릎은 앞
+    out["presets"].append({"name": "선 자세", "pose": {"format": "drawsmith.pose/1", "camera": {"view": "three_quarter_left"},
+                           "curves": [{"id": "gesture", "points": [[x, round(y - 0.02, 5), z] for x, y, z in (J[j] for j in curve)], "joints": curve}], "ik": ik, "rotations": {}}})
 for p in ARGS.preset:
     name, path = p.split("=", 1)
     out["presets"].append({"name": name, "pose": convert(path, name)})
@@ -158,7 +168,12 @@ for f in F:
 tri = np.array(tri, np.uint16)
 b64 = lambda a: base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 Vl = L(V[used]).astype(np.float32)
-mesh = {"count": m, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
+keep = []
+for z in bm.keep_zones(bm._expand(spec.get("keep", []), spec["sides"], "keep"), bones, wts, n, aims, order):
+    sel = [(remap[v], f) for v, f in zip(z["vertices"], z["frac"]) if v in remap]
+    keep.append({"p": ai.get(eff[z["parent"]], 0) if eff[z["parent"]] else 0, "c": ai[z["bone"]],
+                 "I": b64(np.array([v for v, _ in sel], np.uint16)), "F": b64(np.array([f for _, f in sel], np.float32))})
+mesh = {"count": m, "keep": keep, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
         "V": b64(Vl), "I": b64(tri), "BI": b64(idx), "BW": b64(wt), "HW": b64(hw), "PJ": b64(pj),
         "license": "MakeHuman 1.1 base mesh and targets, CC0"}
 print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘린 무게 최대", round(lost, 4), file=sys.stderr)
