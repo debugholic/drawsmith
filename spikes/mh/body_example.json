@@ -150,6 +150,18 @@
      "elbow.{side}"
     ]
    },
+   "at": "elbow.{side}",
+   "stretch": "wrist.{side}",
+   "tail": "wrist.{S}____head"
+  },
+  {
+   "bone": "lowerarm02.{S}",
+   "dir": {
+    "sub": [
+     "wrist.{side}",
+     "elbow.{side}"
+    ]
+   },
    "roll": {
     "turn": [
      "elbow.{side}",
@@ -160,7 +172,12 @@
      ]
     ]
    },
-   "at": "elbow.{side}",
+   "at": {
+    "mid": [
+     "elbow.{side}",
+     "wrist.{side}"
+    ]
+   },
    "stretch": "wrist.{side}",
    "tail": "wrist.{S}____head"
   },
@@ -242,6 +259,9 @@
  "keep": [
   {
    "bone": "lowerarm01.{S}"
+  },
+  {
+   "bone": "lowerarm02.{S}"
   },
   {
    "bone": "lowerleg01.{S}"

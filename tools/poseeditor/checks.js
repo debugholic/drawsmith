@@ -21,10 +21,10 @@ function inside(h, p) {
   let s = 0; for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i+1)%h.length]; const c = (b[0]-a[0])*(p[1]-a[1]) - (b[1]-a[1])*(p[0]-a[0]); if (c < -0.03) return false; } return true;
 }
 const R = D.ranges, LIM = {
-  'elbow': {flex: [-R.elbow.extension, R.elbow.flexion], hinge: 12},
+  'elbow': {flex: [-R.elbow.extension, R.elbow.flexion], hinge: 12, ...(R.forearm ? {twL: [-R.forearm.supination, R.forearm.pronation]} : {})},   // 비틀림 = 아래팔 엎침(+)·뒤침(-)
   'knee': {flex: [-R.knee.extension, R.knee.flexion], hinge: 12},
   'ankle': {flex: [-R.ankle.plantarflexion, R.ankle.dorsiflexion]},
-  'wrist': {flex: [-R.wrist.extension, R.wrist.flexion]},
+  'wrist': {flex: [-R.wrist.extension, R.wrist.flexion], ...(R.wrist.ulnar_deviation != null ? {abL: [-R.wrist.ulnar_deviation, R.wrist.radial_deviation]} : {}), twL: [-5, 5]},   // 손목 자체 비틀림은 거의 없음
   'hip': {flex: [-R.hip.extension, R.hip.flexion], abL: [-R.hip.adduction, R.hip.abduction], twL: [-R.hip.external_rotation, R.hip.internal_rotation]},
   'shoulder': {flex: [-R.shoulder.extension, R.shoulder.flexion], abL: [-R.shoulder.adduction, R.shoulder.abduction], twL: [-R.shoulder.external_rotation, R.shoulder.internal_rotation]},
 };
