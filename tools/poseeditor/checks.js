@@ -45,6 +45,10 @@ function checks() {
     const val = b === 'clavicle' ? `올림 ${a.flex.toFixed(0)}°, ${a.abduct * sg < 0 ? '내밈 ' + (-a.abduct * sg).toFixed(0) : '모음 ' + (a.abduct * sg).toFixed(0)}°` : `굽힘 ${a.flex.toFixed(0)}°`;
     if (msgs.length) { out.push([KO[s] + KO[b] + ': ' + msgs.join(', ') + ` (${val})`, 'bad']); bad.add(i); }
   }
+  // 손가락 (자세 values): 굽힘 0~95 (엄지 0~70), 벌림 -10~25
+  const FK = {thumb: ['엄지', 70], index: ['검지', 95], middle: ['중지', 95], ring: ['약지', 95], little: ['소지', 95], spread: ['손가락 벌림', 25]};
+  for (const [k, v] of Object.entries(pose.values || {})) { const m = /^hand\.(left|right)\.(\w+)$/.exec(k); if (!m || !FK[m[2]]) continue;
+    const lo = m[2] === 'spread' ? -10 : 0, hi = FK[m[2]][1]; if (v < lo - 4 || v > hi + 4) out.push([KO[m[1]] + '손 ' + FK[m[2]][0] + ': 범위 밖 (' + v + ', ' + lo + '~' + hi + ')', 'bad']); }
   if (out.length === 1 && ok) out.push(['관절 범위 문제 없음', 'good']);
   return {out, bad, c, sp, ok};
 }

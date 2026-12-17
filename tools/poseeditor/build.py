@@ -100,7 +100,7 @@ for it, w in bm._expand(spec.get("bend", []), spec["sides"], "bend"):
     ax = it["axis"]
     if isinstance(ax, dict) and "side" in ax: ax = ax["side"][0 if w.endswith(".left") else 1]
     ax = np.asarray(ax, float); ax = (ax / np.linalg.norm(ax)).round(6).tolist()
-    bends[it["bone"]] = {"bend": {"axis": ax, "angle": it.get("angle", 0), "factor": it.get("factor", 1.0)}}
+    bends.setdefault(it["bone"], {"bend": []})["bend"].append({"axis": ax, "angle": it.get("angle", 0), "factor": it.get("factor", 1.0)})
 OWN = set(aims) | set(bends)
 order = []
 def visit(b):
@@ -176,7 +176,7 @@ tri = np.array(tri, np.uint16)
 b64 = lambda a: base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 Vl = L(V[used]).astype(np.float32)
 keep = []
-for z in bm.keep_zones(bm._expand(spec.get("keep", []), spec["sides"], "keep"), bones, wts, n, aims, order):
+for z in bm.keep_zones(bm._expand(spec.get("keep", []), spec["sides"], "keep"), bones, wts, n, OWN, order):
     sel = [(remap[v], f) for v, f in zip(z["vertices"], z["frac"]) if v in remap]
     keep.append({"p": ai.get(eff[z["parent"]], 0) if eff[z["parent"]] else 0, "c": ai[z["bone"]],
                  "I": b64(np.array([v for v, _ in sel], np.uint16)), "F": b64(np.array([f for _, f in sel], np.float32))})
