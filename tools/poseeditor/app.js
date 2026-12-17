@@ -62,6 +62,11 @@ function boneT() {
   const about = (A, ph, X) => ({R: mm(A, X.R), t: add(mv(A, sub(X.t, ph)), ph)});
   for (const b of MESH.bones) {
     let X = T[b.parent]; const h = add(b.head, off), tl = add(b.tail, off);
+    if (b.bend) {   // 손가락 등: 부모를 따른 뒤 제 머리 관절에서 축 둘레로 (drawsmith bodymesh bend와 같음)
+      const a = b.bend.angle, deg = (typeof a === 'number' ? a : ((pose.rotations || {})[a.pose[0]] || {})[a.pose[1]] || 0) * b.bend.factor;
+      if (deg) X = about(axisAngle(mv(X.R, b.bend.axis), deg), add(mv(X.R, h), X.t), X);
+      T.push(X); TS.push(X); continue;
+    }
     const ph = add(mv(X.R, h), X.t), cur = mv(X.R, sub(tl, h)), d = ex(b.dir);
     if (norm(cur) > 1e-12) X = about(rotBetweenPy(cur, d), ph, X);
     if (b.roll) {
@@ -350,7 +355,18 @@ function refreshSliders() {
     const lo = Math.min(L[0], v) - 10, hi = Math.max(L[1], v) + 10, X = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%', out = v < L[0] - 4 || v > L[1] + 4;
     return `<div class="mr${out ? ' bad' : ''}"><span>${AXK[a]}</span><span class="bar" title="범위 ${L[0]}° ~ ${L[1]}°"><i style="left:${X(L[0])};width:calc(${X(L[1])} - ${X(L[0])})"></i><b style="left:${X(v)}"></b></span><span>${v.toFixed(0)}°</span></div>`;
   }).join('') + '<p class="hint">막대의 밝은 칸 = 관절 범위, 점 = 지금 값.</p></div>';
+  if (n.startsWith('wrist.')) {   // 손가락 굽힘 = hand_tip 관절의 flex (0 편 손 ~ 90 주먹), 몸 파일 bend가 읽음
+    const ht = 'hand_tip.' + n.split('.')[1], gv = Math.round(((pose.rotations[ht] || {}).flex) || 0);
+    h += `<div class="fingers"><b>손가락</b> <label class="sl">굽힘<input type="range" id="s_grip" min="0" max="95" step="1" value="${gv}"><input type="number" class="num" id="o_grip" min="0" max="95" step="1" value="${gv}" aria-label="손가락 굽힘 값"></label>` +
+      [['편 손', 0], ['반쯤', 45], ['주먹', 90]].map(([t, v]) => `<button class="gp" data-v="${v}">${t}</button>`).join('') + '</div>';
+  }
   box.innerHTML = h;
+  if (n.startsWith('wrist.')) {
+    const ht = 'hand_tip.' + n.split('.')[1], setG = v => { v = Math.max(0, Math.min(95, +v || 0)); if (v) pose.rotations[ht] = {flex: v}; else delete pose.rotations[ht]; S = solve(pose); update(); };
+    $('s_grip').addEventListener('pointerdown', push); $('s_grip').addEventListener('input', () => { $('o_grip').value = $('s_grip').value; setG($('s_grip').value); });
+    $('o_grip').addEventListener('focus', push); $('o_grip').addEventListener('change', () => { $('s_grip').value = $('o_grip').value; setG($('o_grip').value); });
+    for (const el of box.querySelectorAll('button.gp')) el.onclick = () => { push(); setG(el.dataset.v); refreshSliders(); };
+  }
   for (const a of ax) { const el = $('s_' + a), nb = $('o_' + a);
     const set = v => { if (locks.has(n) && !/^(ankle|wrist)/.test(n)) return; rot(n)[a] = v; S = solve(pose); update(); syncProxy(); };
     el.addEventListener('pointerdown', push); el.addEventListener('keydown', push);
@@ -458,7 +474,7 @@ function mirror(from, to) {
   push(); const c = S.P[0], nx = unit(mv(S.W[0], [1, 0, 0]));
   const mP = q => sub(q, mul(nx, 2 * dot(sub(q, c), nx))), mV = v => sub(v, mul(nx, 2 * dot(v, nx)));
   for (const part of ['arm', 'leg']) { const a = pose.ik[part + '.' + from], b = pose.ik[part + '.' + to]; b.target = mP(a.target); b.pole = mV(a.pole); }
-  for (const base of ['clavicle', 'shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle']) {
+  for (const base of ['clavicle', 'shoulder', 'elbow', 'wrist', 'hand_tip', 'hip', 'knee', 'ankle']) {
     const r = pose.rotations[base + '.' + from]; if (!r) { delete pose.rotations[base + '.' + to]; continue; }
     const o = {}; if ('flex' in r) o.flex = r.flex; if ('abduct' in r) o.abduct = -r.abduct; if ('twist' in r) o.twist = -r.twist; pose.rotations[base + '.' + to] = o; }
   reset(); setMsg((from === 'left' ? '왼쪽 → 오른쪽' : '오른쪽 → 왼쪽') + ' 복사했습니다');

@@ -377,7 +377,8 @@ def _run_body(args) -> int:
         data = _read_json(args.spec, bodymesh.BodyMeshError, "몸 파일")
         named = {n: P[i] for i, n in enumerate(sk.names)}
         turns = {n: solved.rotations[i] for i, n in enumerate(sk.names)}
-        res = bodymesh.pose(data, Path(args.spec).resolve().parent, named, body, turns)
+        angles = {sk.names[i]: dict(v) for i, v in pose.rotations.items()}
+        res = bodymesh.pose(data, Path(args.spec).resolve().parent, named, body, turns, angles)
     except (SkeletonError, bodymesh.BodyMeshError) as exc:
         return _fail(args, exc.message, exc.where)
     except (ValueError, OSError) as exc:

@@ -16,6 +16,10 @@
      "scale": [{"bone": "head", "factor": 1.08}],
      "keep": [{"bone": "lowerarm01.{S}"}]}
 
+bend: 맞추지 않는 뼈(손가락 등)를 부모를 따른 뒤 제 머리 관절에서 축 둘레로 더 굽힌다.
+`{"bone", "axis": 식 (쉬는 자세 메시 좌표 방향, 부모 회전을 따라 돎), "angle": 숫자 또는 {"pose": [관절, "flex"]},
+"factor": 배수}`. `pose`는 자세 파일 rotations의 그 관절 값 (없으면 0). 예: 손가락 마디마다 같은 관절 값에 배수를 달리 준다.
+
 keep: 그 뼈의 머리 관절을 크게 굽힐 때 섞임 자리(부모 쪽과 이 뼈 쪽 가중치가 섞인 정점)의 굵기를 지킨다.
 선형 스키닝은 두 뼈 자리를 직선으로 섞어 굽힘 자리를 오그라뜨린다. keep은 그 정점을 관절 둘레로 가중치만큼
 돌려 섞는다 (두 뼈 이중 쿼터니언 스키닝과 같은 생각). 늘림·옮김 차이는 가중치만큼 더한다.
@@ -33,7 +37,7 @@ from drawsmith.figure import mass as fm
 
 FORMAT = "drawsmith.bodymesh/1"
 MESH_FORMAT = "drawsmith.mesh/1"
-KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "scale", "keep", "note"}
+KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "note"}
 
 
 class BodyMeshError(Exception):
@@ -135,6 +139,17 @@ def _about(R, p) -> np.ndarray:
     return T
 
 
+def bend_angle(a, angles: dict, w: str) -> float:
+    """bend 각도: 숫자, 또는 {"pose": [관절, 축]} = 자세 파일 rotations 값 (없으면 0)."""
+    if isinstance(a, (int, float)) and not isinstance(a, bool):
+        return float(a)
+    if isinstance(a, dict) and set(a) == {"pose"} and isinstance(a["pose"], list) and len(a["pose"]) == 2 \
+            and all(isinstance(x, str) for x in a["pose"]) and a["pose"][1] in ("flex", "abduct", "twist"):
+        v = (angles.get(a["pose"][0]) or {}).get(a["pose"][1], 0.0)
+        return float(v)
+    raise BodyMeshError('angle은 숫자이거나 {"pose": [관절, "flex"|"abduct"|"twist"]}여야 합니다.', w)
+
+
 def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list:
     """keep 항목 → [{"parent", "bone", "vertices", "frac"}]. frac: 그 정점 가중치 중 이 뼈 쪽(자손 포함) 몫."""
     tot = np.zeros(n)
@@ -192,7 +207,7 @@ def keep_delta(Vz, f, Xp, Xc, Rrel, piv):
     return sl - lin
 
 
-def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -> dict:
+def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, angles: dict | None = None) -> dict:
     """몸 파일 → {"vertices" (H 단위 월드), "faces", "bones", "vertex_bone", "info"}."""
     if not isinstance(spec, dict) or spec.get("format") != FORMAT:
         raise BodyMeshError(f"format은 {FORMAT!r}이어야 합니다.", "format")
@@ -277,6 +292,26 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -
             raise BodyMeshError(f"메시 관절이 없습니다: {tj!r}", w + ".tail")
         aims[it["bone"]] = (d, r, at, to, joints[tj] if tj is not None else None)
 
+    bends = {}
+    for it, w in _expand(spec.get("bend", []), sides, "bend"):
+        b = it["bone"]
+        if b not in bones:
+            raise BodyMeshError(f"뼈가 없습니다: {b!r}", w + ".bone")
+        if b in aims:
+            raise BodyMeshError(f"aim으로 맞추는 뼈는 bend로 굽히지 않습니다: {b!r}", w + ".bone")
+        side = w.rsplit(".", 1)[-1] if w.endswith((".left", ".right")) else "left"
+        try:
+            ax = fm.Evaluator(positions, body, side, rotations).vec(it.get("axis"), w + ".axis")
+        except fm.MassError as exc:
+            raise BodyMeshError(exc.message, exc.where) from None
+        if np.linalg.norm(ax) < 1e-12:
+            raise BodyMeshError("axis가 0 벡터입니다.", w + ".axis")
+        ang = bend_angle(it.get("angle", 0), angles or {}, w + ".angle")
+        fac = it.get("factor", 1.0)
+        if not isinstance(fac, (int, float)) or isinstance(fac, bool):
+            raise BodyMeshError("factor는 숫자여야 합니다.", w + ".factor")
+        bends[b] = (ax / np.linalg.norm(ax), np.radians(ang * float(fac)))
+
     W, Ws = {}, {}   # W: 뼈 자세(자식이 물려받음), Ws: 스키닝 행렬(stretch는 이 뼈와 맞추지 않은 자손 뼈에만)
     for b in order:
         p = bones[b].get("parent")
@@ -306,8 +341,13 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -
                     a0 = (tb - head[b]) / L0
                     k = float(np.linalg.norm(to - (T[:3, :3] @ head[b] + T[:3, 3]))) / L0
                     S = _about(np.eye(3) + (k - 1.0) * np.outer(a0, a0), head[b])
+        if b in bends:
+            ax, ang = bends[b]
+            if ang:
+                ph = T[:3, :3] @ head[b] + T[:3, 3]
+                T = _about(_axis_angle(T[:3, :3] @ ax, ang), ph) @ T
         W[b] = T
-        Ws[b] = T @ S if S is not None else (Ws[p] if p is not None and b not in aims else T)
+        Ws[b] = T @ S if S is not None else (Ws[p] if p is not None and b not in aims and b not in bends else T)
 
     names = sorted(bones)
     bi = {b: i for i, b in enumerate(names)}
@@ -361,7 +401,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -
     used = sorted({i for f in F for i in f})
     return {"vertices": P, "faces": F, "bones": names, "vertex_bone": vb, "used": used,
             "info": {"vertices": n, "faces": len(F), "aimed": len(aims), "scaled": scaled,
-                     "kept": [z["bone"] for z in zones],
+                     "kept": [z["bone"] for z in zones], "bent": sorted(bends),
                      "targets": len(spec.get("targets", []))}}
 
 

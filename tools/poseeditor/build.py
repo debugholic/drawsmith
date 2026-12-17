@@ -95,6 +95,13 @@ L = lambda p: (p - at) / unit
 aims = {}
 for it, w in bm._expand(spec["aim"], spec["sides"], "aim"):
     aims[it["bone"]] = {"dir": it["dir"], "roll": it.get("roll"), "at": it.get("at"), "stretch": it.get("stretch"), "tailj": it.get("tail")}
+bends = {}
+for it, w in bm._expand(spec.get("bend", []), spec["sides"], "bend"):
+    ax = it["axis"]
+    if isinstance(ax, dict) and "side" in ax: ax = ax["side"][0 if w.endswith(".left") else 1]
+    ax = np.asarray(ax, float); ax = (ax / np.linalg.norm(ax)).round(6).tolist()
+    bends[it["bone"]] = {"bend": {"axis": ax, "angle": it.get("angle", 0), "factor": it.get("factor", 1.0)}}
+OWN = set(aims) | set(bends)
 order = []
 def visit(b):
     if b in order: return
@@ -105,15 +112,15 @@ for b in sorted(bones): visit(b)
 eff = {}
 for b in order:
     p = bones[b].get("parent")
-    eff[b] = b if b in aims else (eff[p] if p else None)
-A = [b for b in order if b in aims]
+    eff[b] = b if b in OWN else (eff[p] if p else None)
+A = [b for b in order if b in OWN]
 ai = {b: i + 1 for i, b in enumerate(A)}
 def apar(b):
     p = bones[b].get("parent")
-    while p and p not in aims: p = bones[p].get("parent")
+    while p and p not in OWN: p = bones[p].get("parent")
     return ai[p] if p else 0
 bonelist = [{"name": b, "parent": apar(b), "head": L(joints[bones[b]["head"]]).round(6).tolist(),
-             "tail": L(joints[aims[b]["tailj"] or bones[b]["tail"]]).round(6).tolist(), **aims[b]} for b in A]
+             "tail": L(joints[(aims[b]["tailj"] if b in aims else None) or bones[b]["tail"]]).round(6).tolist(), **(aims[b] if b in aims else bends[b])} for b in A]
 used = sorted({i for f in F for i in f}); remap = {v: i for i, v in enumerate(used)}; m = len(used)
 acc = [dict() for _ in range(m)]
 best = np.full(m, -1.0); bestb = [None] * m
