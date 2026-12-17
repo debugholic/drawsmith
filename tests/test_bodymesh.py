@@ -114,6 +114,18 @@ class BodyMeshTest(unittest.TestCase):
         _, m3 = self.body(spec)
         self.assertAlmostEqual(np.array(m3["vertices"])[RINGS * SEG + 1][0] - self.joints()["spine"][0], 0.1, places=6)
 
+    def test_roll_turns_front_side_to_bend(self):
+        # 굽힘 안쪽 방향(roll)을 주면 뼈의 쉼 자세 앞면(+z)이 그쪽을 본다. 팔꿈치가 반대로 접혀 보이는 일을 막는다.
+        front = [i * SEG + off for i in range(6, RINGS) for off in (0,)]   # k=0 이 +z 쪽 정점
+        for roll in ([0, 1, 0], [0, -1, 0]):
+            spec = dict(self.spec, aim=[{"bone": "b", "dir": [1, 0, 0], "roll": list(map(float, roll))}])
+            _, m = self.body(spec)
+            V = np.array(m["vertices"])
+            axis = V[4 * SEG:5 * SEG].mean(0)
+            side = V[front] - axis
+            self.assertTrue(np.all(np.sign(side[:, 1]) == roll[1]), side[:, 1])
+            self.assertTrue(np.all(np.abs(side[:, 2]) < 1e-6))
+
     def test_side_expansion_and_errors(self):
         spec = dict(self.spec, sides={"left": "a", "right": "b"},
                     aim=[{"bone": "{S}", "dir": {"sub": ["arm.left.c", "arm.left.b"]}}])
