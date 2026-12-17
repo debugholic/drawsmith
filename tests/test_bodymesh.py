@@ -146,6 +146,30 @@ class BodyMeshTest(unittest.TestCase):
         V = np.array(m["vertices"])
         np.testing.assert_allclose(V[2 * SEG:3 * SEG].mean(0) - V[RINGS * SEG], [0, 1.0, 0], atol=1e-6)  # 0.5 × 2배
 
+    def test_keep_holds_thickness_at_bend(self):
+        # keep: 크게 굽힌 관절의 섞임 고리(가중치 반반)가 오그라들지 않고 쉬는 굵기(둥근 고리)를 지킨다
+        spec = dict(self.spec, aim=[{"bone": "b", "dir": [0.766, -0.643, 0.0]}])   # 130° 굽힘
+
+        def ring_r(m):
+            ring = np.array(m["vertices"])[4 * SEG:5 * SEG]
+            return np.linalg.norm(ring - ring.mean(0), axis=1)
+
+        info, m = self.body(spec)
+        self.assertLess(ring_r(m).min(), 0.5 * R)                     # 선형 스키닝만: 안쪽이 반 넘게 눌림
+        info, m2 = self.body(dict(spec, keep=[{"bone": "b"}]))
+        np.testing.assert_allclose(ring_r(m2), R, atol=1e-6)          # 지킴: 고리가 그대로 둥긂
+        self.assertEqual(info["kept"], ["b"])
+        V1, V2 = np.array(m["vertices"]), np.array(m2["vertices"])
+        np.testing.assert_allclose(V2[:4 * SEG], V1[:4 * SEG], atol=1e-12)   # 섞임 밖은 그대로
+        np.testing.assert_allclose(V2[5 * SEG:], V1[5 * SEG:], atol=1e-12)
+        straight = dict(self.spec, aim=[{"bone": "b", "dir": [0.0, 1.0, 0.0]}], keep=[{"bone": "b"}])
+        _, m3 = self.body(straight)
+        _, m4 = self.body(dict(straight, keep=[]))
+        np.testing.assert_allclose(np.array(m3["vertices"]), np.array(m4["vertices"]), atol=1e-12)   # 안 굽히면 그대로
+        _, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json",
+                     write(self.tmp / "e.json", dict(self.spec, keep=[{"bone": "b"}])), "-o", self.tmp / "x.json", "--json")
+        self.assertIn("aim", out)                                       # aim 없는 뼈는 keep 못 함
+
     def test_side_expansion_and_errors(self):
         spec = dict(self.spec, sides={"left": "a", "right": "b"},
                     aim=[{"bone": "{S}", "dir": {"sub": ["arm.left.c", "arm.left.b"]}}])

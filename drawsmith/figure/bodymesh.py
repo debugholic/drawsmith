@@ -13,7 +13,12 @@
      "aim": [{"bone": "upperarm01.{S}", "dir": {"sub": ["elbow.{side}", "shoulder.{side}"]},
               "at": "shoulder.{side}", "stretch": "elbow.{side}", "tail": "lowerarm01.{S}____head"},
              {"bone": "head", "dir": {"sub": ["head_top", "head"]}, "roll": {"turn": ["head", [0, 0, 1]]}}],
-     "scale": [{"bone": "head", "factor": 1.08}]}
+     "scale": [{"bone": "head", "factor": 1.08}],
+     "keep": [{"bone": "lowerarm01.{S}"}]}
+
+keep: 그 뼈의 머리 관절을 크게 굽힐 때 섞임 자리(부모 쪽과 이 뼈 쪽 가중치가 섞인 정점)의 굵기를 지킨다.
+선형 스키닝은 두 뼈 자리를 직선으로 섞어 굽힘 자리를 오그라뜨린다. keep은 그 정점을 관절 둘레로 가중치만큼
+돌려 섞는다 (두 뼈 이중 쿼터니언 스키닝과 같은 생각). 늘림·옮김 차이는 가중치만큼 더한다.
 
 경로는 몸 파일 기준. 메시 좌표는 x 몸 왼쪽, y 위, z 앞이라고 본다 (drawsmith 골격과 같음).
 """
@@ -28,7 +33,7 @@ from drawsmith.figure import mass as fm
 
 FORMAT = "drawsmith.bodymesh/1"
 MESH_FORMAT = "drawsmith.mesh/1"
-KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "scale", "note"}
+KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "scale", "keep", "note"}
 
 
 class BodyMeshError(Exception):
@@ -128,6 +133,63 @@ def _about(R, p) -> np.ndarray:
     T[:3, :3] = R
     T[:3, 3] = p - R @ p
     return T
+
+
+def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list:
+    """keep 항목 → [{"parent", "bone", "vertices", "frac"}]. frac: 그 정점 가중치 중 이 뼈 쪽(자손 포함) 몫."""
+    tot = np.zeros(n)
+    for b in wts:
+        arr = np.asarray(wts[b], dtype=np.float64).reshape(-1, 2)
+        np.add.at(tot, arr[:, 0].astype(int), arr[:, 1])
+    out = []
+    for it, w in items:
+        c = it["bone"]
+        if c not in bones:
+            raise BodyMeshError(f"뼈가 없습니다: {c!r}", w + ".bone")
+        if c not in aims:
+            raise BodyMeshError(f"keep 뼈는 aim이 있어야 합니다: {c!r}", w + ".bone")
+        p = bones[c].get("parent")
+        if p is None:
+            raise BodyMeshError(f"keep 뼈는 부모가 있어야 합니다: {c!r}", w + ".bone")
+        sub = {c}
+        for d in order:
+            if bones[d].get("parent") in sub:
+                sub.add(d)
+        cw = np.zeros(n)
+        for d in sorted(sub):
+            if d in wts:
+                arr = np.asarray(wts[d], dtype=np.float64).reshape(-1, 2)
+                np.add.at(cw, arr[:, 0].astype(int), arr[:, 1])
+        f = cw / np.maximum(tot, 1e-12)
+        idx = np.nonzero((f > 1e-6) & (f < 1 - 1e-6))[0]
+        out.append({"parent": p, "bone": c, "vertices": idx, "frac": f[idx]})
+    return out
+
+
+def keep_delta(Vz, f, Xp, Xc, Rrel, piv):
+    """섞임 정점의 고침값: 두 뼈 사이를 직선으로 섞는 대신 관절 둘레로 돌려 섞은 자리와의 차이.
+
+    Xp·Xc: 부모 쪽·이 뼈 쪽 스키닝 행렬 (4x4), Rrel: 부모에서 이 뼈로 가는 회전 (늘림 없음), piv: 관절 자리.
+    f=0이면 부모, f=1이면 이 뼈 행렬과 같아 섞임 밖과 이어진다."""
+    if len(f) == 0:
+        return np.zeros((0, 3))
+    a = Vz @ Xp[:3, :3].T + Xp[:3, 3]
+    c = Vz @ Xc[:3, :3].T + Xc[:3, 3]
+    lin = (1 - f)[:, None] * a + f[:, None] * c
+    cosv = np.clip((np.trace(Rrel) - 1) / 2, -1.0, 1.0)
+    th = float(np.arccos(cosv))
+    if th < 1e-9:
+        return np.zeros_like(lin)
+    k = np.array([Rrel[2, 1] - Rrel[1, 2], Rrel[0, 2] - Rrel[2, 0], Rrel[1, 0] - Rrel[0, 1]])
+    if np.linalg.norm(k) < 1e-12:
+        return np.zeros_like(lin)
+    k = k / np.linalg.norm(k)
+    u = a - piv
+    rest = c - piv - u @ Rrel.T
+    sl = np.empty_like(lin)
+    for i in range(len(f)):
+        sl[i] = piv + _axis_angle(k, f[i] * th) @ u[i] + f[i] * rest[i]
+    return sl - lin
 
 
 def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -> dict:
@@ -269,6 +331,12 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -
         vb[idx[upd]] = bi[b]
     P = np.where(ws[:, None] > 0, acc / np.maximum(ws, 1e-12)[:, None], V)
 
+    zones = keep_zones(_expand(spec.get("keep", []), sides, "keep"), bones, wts, n, aims, order)
+    for z in zones:
+        p, c, idx = z["parent"], z["bone"], z["vertices"]
+        piv = W[c][:3, :3] @ head[c] + W[c][:3, 3]
+        P[idx] += keep_delta(V[idx], z["frac"], Ws[p], Ws[c], W[c][:3, :3] @ W[p][:3, :3].T, piv)
+
     scaled = []
     for it, w in _expand(spec.get("scale", []), sides, "scale"):
         b, k = it["bone"], it.get("factor")
@@ -293,6 +361,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict) -
     used = sorted({i for f in F for i in f})
     return {"vertices": P, "faces": F, "bones": names, "vertex_bone": vb, "used": used,
             "info": {"vertices": n, "faces": len(F), "aimed": len(aims), "scaled": scaled,
+                     "kept": [z["bone"] for z in zones],
                      "targets": len(spec.get("targets", []))}}
 
 

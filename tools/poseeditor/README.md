@@ -31,3 +31,6 @@ python tools/poseeditor/build.py --body <골격 체형> [--style <화풍>] \
 | `solver.js` | 골격 풀기 (drawsmith skeleton과 같은 계산) |
 | `checks.js` | 무게중심·받침·관절 범위 검사 |
 | `app.js` | 화면, 끌기·고리, 스키닝, 저장 |
+
+몸 파일에 `keep`이 있으면 크게 굽힌 관절의 섞임 자리를 drawsmith `body`와 같이 관절 둘레로 돌려 섞는다 (굽힘 안쪽이 오그라들지 않음).
+자세 파일을 주지 않으면 골격 쉬는 자리로 「선 자세」 하나를 넣는다.
