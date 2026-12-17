@@ -307,6 +307,30 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - `mass --landmarks 그림파일`: 관절과 덩어리 파일 `marks`의 픽셀을 그림 파일 기준점으로 넣는다 (같은 이름은 옮김). 규칙 `check`의 `lm:` 기준점(턱처럼 관절이 아닌 점 포함)을 그림마다 스크립트로 찍지 않게 한다.
 - 스펙: Must 관절 이음 덩어리의 확장(이음새 전반), 단계 I2 (진단 2026-12-17, 총사령관 ①안).
 
+#### D-24 몸 메시: 자세와 윤곽선 (2026-12-17 확정, 스펙 v3.1.0)
+덩어리(관·타원체, D-17·D-21·D-23)를 다듬어도 몸통이 상자, 팔다리가 호스로 읽혔다 (포효 그림 네 판, 2026-12-17). 사람 몸 굴곡(어깨 이음, 쇄골, 겨드랑이, 무릎, 근육 덩어리)은 근사로만 나온다. 시험(저장소 밖)에서 CC0 몸 메시를 체형 변형 → 기존 골격 방향으로 스키닝 → 같은 카메라로 투영하자 한 판 2초 안, 같은 입력 같은 PNG로 사람 몸 윤곽이 나왔다.
+
+| 선택지 | 장점 | 단점 |
+|---|---|---|
+| A. 덩어리 계속 (체형 슬라이더만 추가) | 도구 변경 작음 | 관·타원체 근사라 상자 몸통·호스 팔다리가 남음 |
+| **B. 외부 몸 메시 + 변형 목표 + 선형 스키닝, 보이는 윤곽 모서리를 선으로 (채택)** | 사람 몸 모양이 자산에서 옴, 체형은 변형 목표 비율, 자세 파일·`curve`·`place`·`check` 그대로 | 메시 자산이 필요(저장소 밖), 근육선·얼굴은 따로 |
+| C. 메시를 직접 만듦 (조각·생성) | 자산 의존 없음 | 범위 밖 (3D 모델링), 품질을 보장 못함 |
+
+- 몸 파일 `drawsmith.bodymesh/1` (스킬 파일, 경로는 이 파일 기준):
+  - `mesh: {"obj": 경로, "groups": [이름...]}`: OBJ의 `v`·`g`·`f`만 읽는다. 고른 묶음의 면만 쓴다.
+  - `targets: [{"file": 경로, "weight": 수}]`: 정점별 이동 파일(`# ` 주석, 줄마다 `정점 dx dy dz`)을 값만큼 더한다. 순서대로 더하므로 결과는 순서와 무관.
+  - `rig: {"skeleton": 경로, "weights": 경로}`: 골격 JSON(`joints`: 이름 → 정점 번호 목록, 위치는 변형 뒤 정점 평균. `bones`: 이름 → `head`·`tail`·`parent`)과 가중치 JSON(`weights`: 뼈 → [[정점, 값]...]).
+  - `place: {"joint": 골격 관절, "at": 메시 관절, "unit": 메시 단위 / H}`: 메시를 H 단위로 줄이고 메시 관절을 drawsmith 관절 자리에 놓는다.
+  - `aim: [{"bone": 뼈, "dir": 식, "roll": 식(선택)}]`: 부모부터 차례로, 뼈(head→tail)를 `dir` 방향으로 최소 회전해 맞춘다. `roll`이 있으면 그다음 뼈 축 둘레로 돌려 뼈의 쉬는 자세 앞(+z)을 `roll`에 맞춘다. 식은 덩어리 파일과 같은 식(관절 이름, `turn`, `side` 등). `{side}`가 든 항목은 `left`·`right` 두 번 펼치고 `{S}`는 `sides`(예: `{"left": "L", "right": "R"}`) 값으로 바꾼다.
+  - `scale: [{"bone": 뼈, "factor": 수}]`: 그 뼈와 자손 뼈 가중치만큼 정점을 자세 잡힌 뼈 머리 둘레로 키운다 (머리 배율 같은 데포르메).
+  - 값(목표 비율, 배율, 맞출 뼈)은 모두 스킬 파일 몫이다. 도구는 어느 뼈가 머리·팔인지 모른다.
+- 명령 `body <체형> <자세> <몸파일> [--view --scale --origin|--fit --pad --style] -o <메시파일>`: 골격 계산은 `skeleton`과 같고 카메라·origin도 같게 정한다(`--fit`은 관절 기준). 결과 `drawsmith.mesh/1`: `camera`(skeleton과 같은 형식), `vertices`(H 단위, 소수 6자리), `faces`, `bones`(이름 목록), `vertex_bone`(정점마다 가중치가 가장 큰 뼈 번호).
+- 명령 `outline <메시파일> [--tol H] [--min-px PX] -o <폴리곤파일>`: 면을 깊이(면 평균) 순으로 2배 해상도에 칠해 면 번호 버퍼를 만들고, 앞면·뒷면이 갈리는 모서리(열린 가장자리 포함) 중 세 점 가운데 둘 이상이 보이는 것을 고른다(보임 = 그 칸이 빈칸이거나 칸 깊이가 모서리 깊이 + `tol` 안). 고른 모서리를 꼭짓점으로 이어 폴리선을 만든다(갈림길에서 끊음).
+  - 결과 `drawsmith.polygons/1`: `silhouette`(가장 큰 바깥 윤곽, 닫힘), `line/<n>`(폴리선, `closed`, `kind`: `outer`(한쪽이 빈칸)·`inner`, `bone`: 가장 많은 정점의 뼈). 폴리곤 파일 항목에 `closed: false`를 허용하고 `curve`의 선 출처가 열린 선을 받게 한다.
+  - 정렬과 번호는 결정적이다 (길이 내림차순, 같으면 첫 점 좌표).
+- 근육 경계선(표면 굽은 곳의 선)과 얼굴 교체는 다음 작업이다. 메시 얼굴은 스킬이 쓰지 않을 수 있게 `mesh.groups`·면 범위로 고른다.
+- 모듈 `drawsmith/figure/bodymesh.py`(형식 읽기, 변형, 스키닝), `drawsmith/figure/meshline.py`(윤곽선). 단계 I1·I2.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -333,7 +357,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
-| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py` |
+| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
@@ -514,3 +538,4 @@ graph TD
 | 2026-12-16 | 개발 | t51 반영. `mass --side both`, `mass` 식 `turn: [관절, 식]` (관절 월드 회전으로 기준 자세 방향을 돌림)과 `side: [왼쪽 식, 오른쪽 식]`. 덩어리 앞 방향이 자세에 따라 0 벡터가 되던 문제 |
 | 2026-12-17 | 설계 | D-22 부위 템플릿 배치 확정 (B: 부위 3D 틀 위 도안을 투영, 겉면 법선으로 안 보이는 쪽 뺌). `place` 명령, `drawsmith.template/1` (t53, 이슈 #68) |
 | 2026-12-17 | 설계 | D-23 덩어리 매끈한 합침 확정 (B안: 그룹 `blend` 쌍별 2D smooth-min, 관 `caps` 둥근 끝). 포효 그림 이음새 진단 후속 (t55) |
+| 2026-12-17 | 설계 | 스펙 v3.1.0 반영. D-24 몸 메시(외부 CC0 메시 + 변형 목표 + 스키닝, 보이는 윤곽 모서리 → 선) 확정, 명령 `body`·`outline`, 형식 `drawsmith.bodymesh/1`·`drawsmith.mesh/1`, 폴리곤 파일 열린 선 |
