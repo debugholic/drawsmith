@@ -86,7 +86,7 @@ def load_lines(refs: dict, base: Path) -> dict:
         p = (base / path) if not Path(path).is_absolute() else Path(path)
         if p not in cache:
             try:
-                cache[p] = dict(clip.read_polygons(_read(p, "폴리곤 파일"), str(p)))
+                cache[p] = {i: (q, c) for i, q, c in clip.read_items(_read(p, "폴리곤 파일"), str(p))}
             except GeometryError as exc:
                 raise CurveError(exc.message, f"lines.{name}") from None
         polys = cache[p]
@@ -96,7 +96,8 @@ def load_lines(refs: dict, base: Path) -> dict:
             pid = next(iter(polys))
         if pid not in polys:
             raise CurveError(f"폴리곤 ID가 없습니다: {pid!r}", f"lines.{name}")
-        out[name] = {"points": polys[pid], "closed": True, "side": cv.closed_side(polys[pid])}
+        pts, closed = polys[pid]
+        out[name] = {"points": pts, "closed": closed, "side": cv.closed_side(pts) if closed else None}
     return out
 
 

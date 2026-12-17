@@ -1,0 +1,182 @@
+"""몸 메시 자세와 윤곽선 (D-24). 시험 메시는 뚜껑 있는 원기둥 하나, 뼈 둘이다."""
+import json
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from tests.test_figure import FIX, run
+
+SEG, RINGS, R = 16, 9, 0.3   # 원기둥: y 0~2, 고리 9개(0.25 간격)
+
+
+def write(p: Path, obj) -> Path:
+    p.write_text(json.dumps(obj) if not isinstance(obj, str) else obj, encoding="utf-8")
+    return p
+
+
+def cylinder(folder: Path) -> dict:
+    vs = []
+    for i in range(RINGS):
+        y = 2.0 * i / (RINGS - 1)
+        for k in range(SEG):
+            a = 2 * math.pi * k / SEG
+            vs.append((R * math.sin(a), y, R * math.cos(a)))
+    bottom, top = len(vs), len(vs) + 1
+    vs += [(0, 0, 0), (0, 2, 0)]
+    fs = []
+    for i in range(RINGS - 1):
+        for k in range(SEG):
+            a, b = i * SEG + k, i * SEG + (k + 1) % SEG
+            fs.append((a, b, b + SEG, a + SEG))             # 바깥에서 보아 반시계 (법선 바깥)
+    for k in range(SEG):
+        fs.append((bottom, (k + 1) % SEG, k))
+        fs.append((top, (RINGS - 1) * SEG + k, (RINGS - 1) * SEG + (k + 1) % SEG))
+    lines = ["# 시험 원기둥", "g other", "v 9 9 9"]               # 묶음 밖 정점 하나 (번호 밀림 확인)
+    lines += [f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in vs]
+    lines.append("g body")
+    lines += ["f " + " ".join(f"{v + 2}/1" for v in f) for f in fs]
+    write(folder / "c.obj", "\n".join(lines) + "\n")
+    off = 1  # 묶음 밖 정점 때문에 메시 번호가 1 밀림
+    mid = [4 * SEG + k + off for k in range(SEG)]
+    write(folder / "c.skel", {"joints": {"a____head": [bottom + off], "a____tail": mid, "b____tail": [top + off]},
+                              "bones": {"a": {"head": "a____head", "tail": "a____tail", "parent": None},
+                                        "b": {"head": "a____tail", "tail": "b____tail", "parent": "a"}}})
+    wa, wb = [], []
+    for i in range(RINGS):
+        for k in range(SEG):
+            v = i * SEG + k + off
+            if i < 4:
+                wa.append([v, 1.0])
+            elif i > 4:
+                wb.append([v, 1.0])
+            else:
+                wa.append([v, 0.5]); wb.append([v, 0.5])
+    wa.append([bottom + off, 1.0]); wb.append([top + off, 1.0])
+    write(folder / "c.w", {"weights": {"a": wa, "b": wb}})
+    # 변형 목표: 위 끝 뚜껑 가운데를 x로 0.2 (가중치 0.5면 0.1)
+    write(folder / "c.target", f"# 시험\n{top + off} 0.2 0 0\n")
+    return {"format": "drawsmith.bodymesh/1", "mesh": {"obj": "c.obj", "groups": ["body"]},
+            "rig": {"skeleton": "c.skel", "weights": "c.w"},
+            "place": {"joint": "spine", "at": "a____head", "unit": 1.0}}
+
+
+class BodyMeshTest(unittest.TestCase):
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._t.name)
+        self.spec = cylinder(self.tmp)
+
+    def tearDown(self):
+        self._t.cleanup()
+
+    def body(self, spec, *extra):
+        p = write(self.tmp / "b.json", spec)
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "--scale", 100,
+                        "--origin", 300, 900, "--view", "front", "-o", self.tmp / "m.json", "--json", *extra)
+        self.assertEqual(code, 0, out)
+        return json.loads(out), json.loads((self.tmp / "m.json").read_text())
+
+    def joints(self):
+        _, out = run("skeleton", FIX / "stick.skeleton.json", FIX / "stick.pose.json", "--json")
+        return {j["name"]: np.array(j["position"]) for j in json.loads(out)["joints"]}
+
+    def test_place_only(self):
+        info, m = self.body(self.spec)
+        self.assertEqual(m["format"], "drawsmith.mesh/1")
+        self.assertEqual(len(m["vertices"]), RINGS * SEG + 2)       # 묶음 밖 정점은 빠짐
+        self.assertEqual(len(m["faces"]), (RINGS - 1) * SEG + 2 * SEG)
+        V = np.array(m["vertices"])
+        J = self.joints()
+        np.testing.assert_allclose(V[RINGS * SEG], J["spine"], atol=1e-6)   # 아래 뚜껑 가운데 = spine
+        np.testing.assert_allclose(V[RINGS * SEG + 1] - V[RINGS * SEG], [0, 2, 0], atol=1e-6)
+        self.assertEqual(m["bones"], ["a", "b"])
+        self.assertEqual(m["camera"]["origin"], [300.0, 900.0])
+        self.assertEqual(info["aimed"], 0)
+
+    def test_aim_and_scale_and_target(self):
+        spec = dict(self.spec, aim=[{"bone": "b", "dir": {"sub": ["arm.left.c", "arm.left.b"]}}])
+        _, m = self.body(spec)
+        V = np.array(m["vertices"])
+        J = self.joints()
+        d = J["arm.left.c"] - J["arm.left.b"]
+        mid = V[4 * SEG:5 * SEG].mean(0)
+        got = V[RINGS * SEG + 1] - mid
+        np.testing.assert_allclose(got / np.linalg.norm(got), d / np.linalg.norm(d), atol=1e-6)
+        self.assertAlmostEqual(float(np.linalg.norm(got)), 1.0, places=6)
+        spec["scale"] = [{"bone": "b", "factor": 2.0}]
+        _, m2 = self.body(spec)
+        got2 = np.array(m2["vertices"])[RINGS * SEG + 1] - np.array(m2["vertices"])[4 * SEG:5 * SEG].mean(0)
+        self.assertAlmostEqual(float(np.linalg.norm(got2)), 2.0, places=5)
+        spec = dict(self.spec, targets=[{"file": "c.target", "weight": 0.5}])
+        _, m3 = self.body(spec)
+        self.assertAlmostEqual(np.array(m3["vertices"])[RINGS * SEG + 1][0] - self.joints()["spine"][0], 0.1, places=6)
+
+    def test_side_expansion_and_errors(self):
+        spec = dict(self.spec, sides={"left": "a", "right": "b"},
+                    aim=[{"bone": "{S}", "dir": {"sub": ["arm.left.c", "arm.left.b"]}}])
+        info, _ = self.body(spec)
+        self.assertEqual(info["aimed"], 2)
+        p = write(self.tmp / "bad.json", dict(self.spec, oops=1))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("모르는 키", json.loads(out)["error"])
+        p = write(self.tmp / "bad2.json", dict(self.spec, aim=[{"bone": "zz", "dir": [0, 1, 0]}]))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+        self.assertEqual(json.loads(out)["where"], "aim[0].bone")
+        p = write(self.tmp / "bad3.json", dict(self.spec, rig={"skeleton": "nope", "weights": "c.w"}))
+        code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+        self.assertEqual(json.loads(out)["where"], "rig.skeleton")
+
+    def outline(self, name="o.json", *extra):
+        code, out = run("outline", self.tmp / "m.json", "-o", self.tmp / name, "--json", *extra)
+        self.assertEqual(code, 0, out)
+        return json.loads(out), json.loads((self.tmp / name).read_text())
+
+    def test_outline_straight_cylinder(self):
+        self.body(self.spec)
+        info, o = self.outline()
+        items = {p["id"]: p for p in o["polygons"]}
+        self.assertEqual(o["camera"]["origin"], [300.0, 900.0])
+        sil = np.array(items["silhouette"]["points"])
+        self.assertAlmostEqual(sil[:, 0].max() - sil[:, 0].min(), 2 * R * 100, delta=3)
+        self.assertAlmostEqual(sil[:, 1].max() - sil[:, 1].min(), 200, delta=8)   # pitch -5라 뚜껑이 조금 보임
+        lines = [p for p in o["polygons"] if p["id"].startswith("line/")]
+        allp = np.concatenate([np.array(p["points"]) for p in lines])
+        self.assertAlmostEqual(np.ptp(allp[:, 0]), 2 * R * 100, delta=3)        # 윤곽 모서리가 실루엣을 덮음
+        self.assertAlmostEqual(np.ptp(allp[:, 1]), np.ptp(sil[:, 1]), delta=4)
+        self.assertTrue(all(p["kind"] == "outer" for p in lines))
+        self.assertEqual(info["lines"], len(lines))
+        # 결정성
+        self.outline("o2.json")
+        self.assertEqual((self.tmp / "o.json").read_bytes(), (self.tmp / "o2.json").read_bytes())
+
+    def test_outline_overlap_line(self):
+        # 아래 뼈를 앞으로 꺾으면(카메라 쪽) 위 토막이 아래 토막 앞을 지나며 겹침 선이 생긴다
+        spec = dict(self.spec, aim=[{"bone": "b", "dir": [0.0, -0.2, 1.0]}])
+        self.body(spec)
+        _, o = self.outline()
+        inner = [p for p in o["polygons"] if p.get("kind") == "inner"]
+        self.assertTrue(inner, [p["kind"] for p in o["polygons"]])
+
+    def test_open_lines_in_polygon_file_and_curve(self):
+        from drawsmith.geometry import clip
+        self.body(self.spec)
+        _, o = self.outline()
+        ids = [i for i, _ in clip.read_polygons(o)]
+        self.assertEqual(ids, [p["id"] for p in o["polygons"] if p.get("closed", True)])   # 영역으로는 닫힌 것만
+        o["polygons"].append({"id": "line/open", "points": [[0, 0], [10, 5]], "closed": False, "kind": "inner"})
+        write(self.tmp / "o.json", o)
+        self.assertNotIn("line/open", [i for i, _ in clip.read_polygons(o)])
+        open_id = "line/open"
+        plan = write(self.tmp / "plan.json", {"format": "drawsmith.curves/1", "lines": {"a": f"o.json#{open_id}"},
+                                               "curves": [{"id": "contour/a", "line": "a", "smooth": 2}]})
+        code, out = run("curve", plan, "-o", self.tmp / "s.json", "--json")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["report"][0]["id"], "contour/a")
+
+
+if __name__ == "__main__":
+    unittest.main()

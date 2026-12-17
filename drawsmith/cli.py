@@ -119,6 +119,26 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--add", metavar="그림파일", help="그림 파일에 넣기 (같은 ID는 바꿈)")
     s.add_argument("--json", action="store_true")
 
+    s = sub.add_parser("body", help="몸 파일(drawsmith.bodymesh/1) + 자세 → 자세 잡힌 메시 (D-24)")
+    s.add_argument("body", metavar="체형파일")
+    s.add_argument("pose", metavar="자세파일")
+    s.add_argument("spec", metavar="몸파일")
+    s.add_argument("--view", metavar="시점")
+    s.add_argument("--scale", type=float, default=SKELETON_SCALE, metavar="PX")
+    s.add_argument("--origin", nargs=2, type=float, default=SKELETON_ORIGIN, metavar=("X", "Y"))
+    s.add_argument("--fit", nargs=2, type=int, metavar=("W", "H"), help="관절 기준으로 종이 가운데 (skeleton·mass와 같은 자리)")
+    s.add_argument("--pad", type=float, default=0.75, metavar="H")
+    s.add_argument("--style", metavar="화풍파일", help="화풍 파일의 체형 변형(body)을 적용 (D-20)")
+    s.add_argument("-o", "--out", required=True, metavar="메시파일")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("outline", help="자세 잡힌 메시 → 보이는 윤곽 폴리선과 실루엣 (D-24)")
+    s.add_argument("mesh", metavar="메시파일")
+    s.add_argument("-o", "--out", required=True, metavar="폴리곤파일")
+    s.add_argument("--tol", type=float, default=0.15, metavar="H", help="보임 판정 깊이 여유 (기본 0.15H)")
+    s.add_argument("--min-px", type=float, default=6.0, metavar="PX", help="이보다 짧은 선은 뺌 (기본 6)")
+    s.add_argument("--json", action="store_true")
+
     s = sub.add_parser("curve", help="선 파일(drawsmith.curves/1) → 선 + 측정 리포트")
     s.add_argument("spec", metavar="선계획파일")
     s.add_argument("-o", "--out", metavar="선파일", help="만든 선 저장")
@@ -319,6 +339,95 @@ def _run_skeleton(args) -> int:
             print(f"  종이 {size[0]}×{size[1]}, origin {view['origin'][0]:g} {view['origin'][1]:g}")
         for j in joints:
             print(f"  {j['name']}: 픽셀 {j['pixel'][0]:g}, {j['pixel'][1]:g}  깊이 {j['depth']:g}")
+    return 0
+
+
+def _run_body(args) -> int:
+    """몸 메시 자세 (D-24). 성공하면 0, 파일·식 오류면 1."""
+    import time
+    from pathlib import Path
+
+    import numpy as np
+
+    from drawsmith.figure import bodymesh, mass
+    from drawsmith.geometry.camera import Camera
+    from drawsmith.io.files import load_pose
+    from drawsmith.io.style import StyleError
+    from drawsmith.skeleton.schema import SkeletonError
+    from drawsmith.skeleton.solve import solve
+
+    t0 = time.perf_counter()
+    try:
+        try:
+            sk, body, _ = _load_body(args)
+        except StyleError as exc:
+            raise SkeletonError(exc.message, exc.where) from None
+        pose = load_pose(args.pose, sk)
+        spec = dict(pose.camera or {})
+        if args.view is not None:
+            spec["view"] = args.view
+        camera = Camera.from_spec(spec)
+        solved = solve(sk, pose)
+        P = solved.positions
+        size = None
+        if args.fit is not None:
+            uv0, _ = camera.project(P)
+            W, H, args.origin = mass.fit(uv0, args.fit, args.scale, args.pad)
+            size = [W, H]
+        data = _read_json(args.spec, bodymesh.BodyMeshError, "몸 파일")
+        named = {n: P[i] for i, n in enumerate(sk.names)}
+        turns = {n: solved.rotations[i] for i, n in enumerate(sk.names)}
+        res = bodymesh.pose(data, Path(args.spec).resolve().parent, named, body, turns)
+    except (SkeletonError, bodymesh.BodyMeshError) as exc:
+        return _fail(args, exc.message, exc.where)
+    except (ValueError, OSError) as exc:
+        return _fail(args, str(exc), "")
+    cam = {"view": spec.get("view", "front"), "yaw": camera.yaw, "pitch": camera.pitch,
+           "target": list(camera.target), "scale": args.scale,
+           "origin": [round(float(v), 3) for v in args.origin], **({"size": size} if size else {})}
+    out = bodymesh.to_file(res, cam)
+    with open(args.out, "w", encoding="utf-8") as fh:
+        json.dump(out, fh, ensure_ascii=False, separators=(",", ":"))
+    dt = time.perf_counter() - t0
+    if args.json:
+        print(json.dumps({"ok": True, "command": "body", "camera": cam, "out": args.out, **res["info"],
+                          "seconds": round(dt, 3)}, ensure_ascii=False))
+    else:
+        i = res["info"]
+        print(f"body: 정점 {len(out['vertices'])}개, 면 {i['faces']}개, 맞춘 뼈 {i['aimed']}개, "
+              f"변형 목표 {i['targets']}개 → {args.out} ({dt:.2f}초)")
+    return 0
+
+
+def _run_outline(args) -> int:
+    """메시 윤곽선 (D-24). 성공하면 0, 파일 오류면 1."""
+    import time
+
+    from drawsmith.figure import meshline
+    from drawsmith.geometry.clip import POLYGONS_FORMAT
+
+    t0 = time.perf_counter()
+    try:
+        mesh = _read_json(args.mesh, meshline.MeshLineError, "메시 파일")
+        if not isinstance(mesh, dict) or mesh.get("format") != "drawsmith.mesh/1":
+            raise meshline.MeshLineError("format은 'drawsmith.mesh/1'이어야 합니다.", "format")
+        items, info = meshline.lines(mesh, tol=args.tol, min_px=args.min_px)
+    except meshline.MeshLineError as exc:
+        return _fail(args, exc.message, exc.where)
+    except (ValueError, OSError) as exc:
+        return _fail(args, str(exc), "")
+    polys = {"format": POLYGONS_FORMAT, "camera": mesh["camera"], "polygons": [
+        {"id": k, "points": [[round(float(x), 2), round(float(y), 2)] for x, y in v["points"]],
+         **({"closed": False} if not v["closed"] else {}), "kind": v["kind"],
+         **({"bone": v["bone"]} if v["bone"] else {})} for k, v in items.items()]}
+    with open(args.out, "w", encoding="utf-8") as fh:
+        json.dump(polys, fh, ensure_ascii=False)
+    dt = time.perf_counter() - t0
+    if args.json:
+        print(json.dumps({"ok": True, "command": "outline", "out": args.out, **info, "seconds": round(dt, 3)},
+                         ensure_ascii=False))
+    else:
+        print(f"outline: 선 {info['lines']}개 (겉 {info['outer']}개), 윤곽 모서리 {info['edges']}개 → {args.out} ({dt:.2f}초)")
     return 0
 
 
@@ -981,6 +1090,10 @@ def main(argv: list[str] | None = None) -> int:
         return _run_curve(args)
     if args.command == "place":
         return _run_place(args)
+    if args.command == "body":
+        return _run_body(args)
+    if args.command == "outline":
+        return _run_outline(args)
     if args.command == "sheet":
         return _run_sheet(args)
     if args.command in ("measure", "check"):

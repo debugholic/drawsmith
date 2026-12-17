@@ -376,6 +376,8 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | `drawsmith skeleton <골격 파일> <자세 파일> [--view] [--scale PX] [--origin X Y \| --fit W H] [-o 파일] --json` | 관절 3D 위치, 화면 좌표, 깊이, 단축 비율, 픽셀 좌표 (D-03, D-17) |
 | `drawsmith mass <체형 파일> <자세 파일> <덩어리 파일> [--view] [--scale] [--origin \| --fit W H] [--side] -o <폴리곤 파일> [--corners DEG [--merge PX]] --json` | 덩어리 바깥선, 무게중심 (D-17) |
 | `drawsmith curve <선 계획 파일> [-o 선 파일] [--add 그림 파일] [--polygons 파일] [--only 접두어] [--corners DEG [--merge PX]] [--tries] --json` | 선 계획 → 선과 굽음 측정 (D-17) |
+| `drawsmith body <체형 파일> <자세 파일> <몸 파일> [--view] [--scale] [--origin \| --fit W H] [--style] -o <메시 파일> --json` | 몸 메시 자세 (D-24) |
+| `drawsmith outline <메시 파일> [--tol H] [--min-px PX] -o <폴리곤 파일> --json` | 메시 보이는 윤곽 폴리선과 실루엣 (D-24) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
@@ -474,10 +476,13 @@ graph TD
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add`, 선 계획 `curves.add` (D-17) | drawing, figure.curves |
 | mass.py | `drawsmith/figure/` | 덩어리 파일 `drawsmith.masses/1` (D-17). 식 평가기, 관 덩어리(축 베지어, 단면표, 볼록), 타원체, 관절 이음 `joint`(D-21), 그룹 바깥선(`blend` 매끈한 합침, D-23), 관 `caps`, `fit`, `balance` | numpy, figure.outline, geometry.measure2d |
 | template.py | `drawsmith/figure/` | 부위 템플릿 `drawsmith.template/1` (D-22, t53). 부위 3D 틀(덩어리 파일 식), 타원체 겉면 점 보간, 투영, 등진 쪽 빼기 → 그림 선 | numpy, figure.mass |
+| bodymesh.py | `drawsmith/figure/` | 몸 파일 `drawsmith.bodymesh/1` (D-24, t57). OBJ·변형 목표·골격·가중치 읽기, 놓기, aim·roll, 선형 스키닝, 부위 배율 → `drawsmith.mesh/1` | numpy, figure.mass |
+| meshline.py | `drawsmith/figure/` | 메시 윤곽선 (D-24, t58). 면 번호 버퍼(깊이 순 칠하기), 앞·뒷면 경계 모서리 보임 판정, 꼭짓점 잇기, 겉·안 나누기, 실루엣 | numpy, Pillow, geometry.camera, figure.outline |
 | outline.py | `drawsmith/figure/` | 다각형 여러 개를 마스크로 합쳐 가장 큰 등고선 (marching squares). `band_distance`·`smooth_fill`: 쌍별 매끈한 합침 (D-23) | numpy, Pillow |
 | curve.py | `drawsmith/figure/` | 곡선 도우미: 다시 표본, 평활, 에르미트 잇기, 펴기(`fair`), 빛 방향 굵기, 굽음 측정(`bend`, `reversals`, `join_deg`), 꺾인 자리(`corners`), 닫힌 선 자르기·바꾸기·모서리 다리(`bridge`) | numpy, geometry.measure2d |
 | curves.py | `drawsmith/figure/` | 선 계획 `drawsmith.curves/1` 평가와 리포트, 탐색 후보 펼치기 `expand_tries` (D-17) | figure.curve, geometry.clip |
 | test_figure.py | `tests/` | 인물 계산 명령 검사. 합집합 바깥선, 굽음 측정, 모서리 다리, `skeleton --fit`, `mass`·`balance`, `curve` 모양·리포트·`--add` 바꿈·`--polygons`, `sheet --try`, 꺾인 자리(`corners`, `--corners`, `--marks`), 탐색 후보(`--tries`), `curves.add`, 측정식 `bend`·`reversals`·`join`, 오류 | unittest, cli, figure, check.expr, io.batch |
+| test_bodymesh.py | `tests/` | 몸 메시 검사. 시험 원기둥(뼈 둘)으로 놓기·aim·{side} 펼치기·배율·변형 목표, 윤곽선 폭과 결정성, 겹침 선, 폴리곤 파일 열린 선과 `curve` 선 출처, 오류 위치 | unittest, cli, geometry.clip |
 | test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
 | test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
 | test_render.py | `tests/` | 렌더 검사 (t23, AC "결정성"). 2회 렌더와 별도 프로세스 같은 픽셀, 숨긴 레이어, `--layers`, 브러시 키 오류 경로, 브러시 없으면 래스터라이저와 같음, 라벨·종이가 잉크를 안 바꿈, 잉크 국소성, CLI 리포트 | unittest, numpy, Pillow, cli, drawing, render.compose, render.paper, render.raster |
@@ -539,3 +544,4 @@ graph TD
 | 2026-12-17 | 설계 | D-22 부위 템플릿 배치 확정 (B: 부위 3D 틀 위 도안을 투영, 겉면 법선으로 안 보이는 쪽 뺌). `place` 명령, `drawsmith.template/1` (t53, 이슈 #68) |
 | 2026-12-17 | 설계 | D-23 덩어리 매끈한 합침 확정 (B안: 그룹 `blend` 쌍별 2D smooth-min, 관 `caps` 둥근 끝). 포효 그림 이음새 진단 후속 (t55) |
 | 2026-12-17 | 설계 | 스펙 v3.1.0 반영. D-24 몸 메시(외부 CC0 메시 + 변형 목표 + 스키닝, 보이는 윤곽 모서리 → 선) 확정, 명령 `body`·`outline`, 형식 `drawsmith.bodymesh/1`·`drawsmith.mesh/1`, 폴리곤 파일 열린 선 |
+| 2026-12-17 | 개발 | t57·t58 반영. `body`·`outline` 구현, File Role Index에 `bodymesh.py`·`meshline.py`·`test_bodymesh.py`, 폴리곤 파일 항목 키 `closed`·`kind`·`bone`과 파일 키 `camera` |
