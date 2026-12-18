@@ -169,7 +169,7 @@ function skin(out) {
 const BASE = [0.74, 0.72, 0.70], SELC = [0.95, 0.62, 0.25], BADC = [0.86, 0.25, 0.16];
 function paint(bad) {
   if (!MESH) return; const c = geo.attributes.color.array, PJ = MESH.PJ, si = sel ? IDX[sel] : -1;
-  for (let i = 0; i < MESH.count; i++) { const j = PJ[i], col = bad.has(j) ? BADC : j === si ? SELC : BASE; c[3*i] = col[0]; c[3*i+1] = col[1]; c[3*i+2] = col[2]; }
+  for (let i = 0; i < MESH.total; i++) { const j = PJ[i], col = bad.has(j) ? BADC : j === si ? SELC : BASE; c[3*i] = col[0]; c[3*i+1] = col[1]; c[3*i+2] = col[2]; }
   geo.attributes.color.needsUpdate = true;
 }
 (async () => {
@@ -179,10 +179,12 @@ function paint(bad) {
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
     MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
     MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
+    const FN = MUS && MUS.fine ? MUS.fine : null; MESH.total = m.count + (FN ? FN.n : 0);   // 잘게 나눈 자리의 새 정점은 원래 정점 뒤에
+    if (FN) { const PJ = new Uint8Array(MESH.total); PJ.set(MESH.PJ); for (let j = 0; j < FN.n; j++) PJ[m.count + j] = PJ[FN.P[2*j]]; MESH.PJ = PJ; }
     geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * m.count), 3));
-    geo.setIndex(new THREE.BufferAttribute(MESH.I, 1));
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * MESH.total), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * MESH.total), 3));
+    geo.setIndex(new THREE.BufferAttribute(FN ? FN.T : MESH.I, 1));
     body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0}));
     scene.add(body); $('load').remove(); update();
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
@@ -192,7 +194,7 @@ let C = null, need = true;
 function update() {
   C = checks();
   $('checks').innerHTML = C.out.map(([t, k]) => `<li class="${k}">${t}</li>`).join(''); showCom();
-  if (MESH) { muscleLayer(skin(geo.attributes.position.array)); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
+  if (MESH) { const X = geo.attributes.position.array; muscleLayer(skin(X.subarray(0, 3 * MESH.count))); musFine(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;

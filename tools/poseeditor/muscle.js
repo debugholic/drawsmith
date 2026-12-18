@@ -15,6 +15,7 @@ function musLoad(m) {
     groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)},
     fat: {d: m.fat.d, M: f(m.fat.M, Float32Array), S: m.fat.S ? f(m.fat.S, Float32Array) : null, V: m.fat.V ? f(m.fat.V, Float32Array) : null, vd: m.fat.vd || 0, sag: m.fat.sag || 0, nav: m.fat.nav ? f(m.fat.nav, Float32Array) : null, W: m.fat.W ? f(m.fat.W, Float32Array) : null, U: m.fat.U ? f(m.fat.U, Float32Array) : null, B: m.fat.B ? f(m.fat.B, Float32Array) : null, bd: m.fat.bd || 0, wd: m.fat.wd || 0},
     EX: m.EX ? f(m.EX, Float32Array) : null, swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0} : null,
+    fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array)} : null,
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bp, s.ap))}));
   const n = MESH.count; M.deg = new Float32Array(n); for (let e = 0; e < M.E.length; e += 2) { M.deg[M.E[e]]++; M.deg[M.E[e + 1]]++; }
@@ -45,6 +46,7 @@ function musNormals(X, N) {
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
 const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2, RIDE_CORE_ITS = 80;   // 젖꼭지 한가운데는 몸 메시 결이 구겨져 있어 먼저 이웃 평균으로 메움 (얇은 판만으로는 오목이 남음)   // 젖꼭지 둘레 얇은 판 펴기: 한 번에 옮기는 몫, 횟수 배수
+const SHORT_MIN = 0.6;   // 가닥이 쉬는 길이의 이만큼보다 짧아져도 굵기는 이만큼일 때와 같음
 const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 6, FAT_PER_MASS = 0.05, FAT_SPREAD0 = 1.5, FAT_SPREAD_MAX = 0.75, ABS_BASE = 2, WAIST_AT1 = 0.5, WAIST_MAX = 0.8;   // 근육량 1에도 복근 칸이 솟음 / 체지방 1에서도 허리가 조금 들어감   // 근육량 5·체지방 1 = 따로 쳤을 때 체지방 1.2
 function musMush(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
   const M = MUS, n = MESH.count, Sm = M.tmp, its = P ? P.its : M.mush.its; Sm.set(V); musSmooth(Sm, its, null); musNormals(Sm, M.N);
@@ -67,7 +69,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   // 1. 가닥마다 지금 양 끝
   const SS = M.strands.map(s => {
     const A = musJoint(s.a), B = musJoint(s.b), o = add(A.P, mv(A.R, sub(s.ap, A.p0))), e = add(B.P, mv(B.R, sub(s.bp, B.p0)));
-    const ab = sub(e, o), L = norm(ab), a = mul(ab, 1 / L), kk = L / s.L0;
+    const ab = sub(e, o), L = norm(ab), a = mul(ab, 1 / L), kk = Math.max(s.kmin || SHORT_MIN, L / s.L0);   // 아주 짧아져도 더는 굵어지지 않음. 근육 자료가 가닥마다 한도(kmin)를 줄 수 있음 (팔을 들면 어깨 근육이 한가운데만 뾰족 솟지 않게)
     return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(1.3, Math.max(0.3, Math.pow(kk, -1.5)))};
   });
   // 2. 살을 가닥에 맞춰 옮기고 근육 두께를 더함
@@ -106,10 +108,13 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     if (M.fat.nav) musSmooth(W, 40, M.fat.nav);   // 배꼽은 둘레와 같은 쪽으로 통째로 (오목이 뒤집혀 솟지 않게)
     for (let k3 = 0; k3 < 3 * n; k3++) V[k3] += W[k3]; }
   // 5b. 힘줄로 나뉜 칸마다 따로 솟음 (복직근 등): 근육량이 늘수록, 살이 얇을수록 또렷 (두꺼운 살은 덮음)
+  M.fs0 = 0; M.fgd = 0;   // 잘게 나눈 자리(musFine)가 같은 칸 높이·골 깊이를 쓰게
   if (M.domes) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.max(ABS_BASE * Math.min(1, MUSC), Math.min(MUSC - 1, 2) + 0.5 * ABS_BASE) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1.6 - 0.6 * FE));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게)
+    M.fs0 = Math.max(0, s0);
     if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Dm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
   const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * Math.max(0, FE - 1)) + LEAN_GROOVE * Math.max(0, 1 - FE));   // 살이 얇을수록 근육 사이 골만 깊게
+  M.fgd = Math.max(0, M.groove.d * def);
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   //    살찔수록 두꺼운 지방이 아래로 쏠리고(처짐 S), 배 속 내장 지방이 배 벽을 통째로 밀어냄(V)
   if (FE !== 1 || (M.fat.W && WAIST_AT1)) { const F = M.fat, Fm = F.M, fd = F.d * (FE - 1) * (FE < 1 ? LEAN_SHRINK : 1);
@@ -159,4 +164,23 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
       for (const o of [0, 3]) { const l = Math.hypot(nm[o], nm[o+1], nm[o+2]) || 1; for (let c = 0; c < 3; c++) nm[o+c] /= l; }
       for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; const o = V[3*i] > 0 ? 0 : 3; V[3*i] += b * nm[o]; V[3*i+1] += b * nm[o+1]; V[3*i+2] += b * nm[o+2]; } } }
   return V;
+}
+// 잘게 나눈 자리: 새 정점은 모서리 양 끝 법선으로 휜 곡선의 가운데에 두고 (평평한 가운데면 원래 삼각형 면이 각져 보임),
+// 그 자리에서 따로 센 칸 높이·골 깊이와 양 끝 값의 평균 차이만큼 법선으로 옮김 (원래 메시 간격보다 좁은 골·칸 경계가 번지지 않음).
+// X: 원래 정점 뒤에 새 정점 자리를 이어 붙인 배열 (원래 정점은 이미 다 셈함).
+function musFine(X) {
+  const F = MUS && MUS.fine; if (!F) return;
+  const n = MESH.count, P = F.P, Dm = MUS.domes ? MUS.domes.M : null, G = MUS.groove.M, s0 = MUS.fs0 || 0, gd = MUS.fgd || 0;
+  if (!F.h || F.h.length !== n + F.n) { F.h = new Float32Array(n + F.n); F.nr = new Float32Array(3 * (n + F.n)); }
+  const h = F.h, nr = F.nr; musNormals(X.subarray(0, 3 * n), nr.subarray(0, 3 * n));
+  for (let i = 0; i < n; i++) h[i] = s0 * (Dm ? Dm[i] : 0) - gd * G[i];
+  for (let j = 0; j < F.n; j++) {
+    const a = P[2*j], b = P[2*j+1], k = n + j; h[k] = s0 * F.D[j] - gd * F.G[j];
+    const ax = nr[3*a], ay = nr[3*a+1], az = nr[3*a+2], bx = nr[3*b], by = nr[3*b+1], bz = nr[3*b+2];
+    const ex = X[3*b] - X[3*a], ey = X[3*b+1] - X[3*a+1], ez = X[3*b+2] - X[3*a+2], cw = Math.max(0, ax * bx + ay * by + az * bz) ** 8 / 8, ea = (ex * ax + ey * ay + ez * az) * cw, eb = (ex * bx + ey * by + ez * bz) * cw;   // 법선이 크게 갈리는 골·주름에서는 곧은 가운데 (휜 곡선이 튀어나오지 않게)
+    let nx = ax + bx, ny = ay + by, nz = az + bz; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    nr[3*k] = nx; nr[3*k+1] = ny; nr[3*k+2] = nz;
+    const d = h[k] - 0.5 * (h[a] + h[b]);
+    X[3*k] = 0.5 * (X[3*a] + X[3*b]) + eb * bx - ea * ax + d * nx; X[3*k+1] = 0.5 * (X[3*a+1] + X[3*b+1]) + eb * by - ea * ay + d * ny; X[3*k+2] = 0.5 * (X[3*a+2] + X[3*b+2]) + eb * bz - ea * az + d * nz;
+  }
 }
