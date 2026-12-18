@@ -65,7 +65,20 @@ function rotBetweenPy(a, b) {
   if (s < 1e-12) { if (c > 0) return I3(); return axisAngle(cross(a, Math.abs(a[0]) < 0.9 ? [1,0,0] : [0,1,0]), 180); }
   return axisAngle(v, Math.atan2(s, c) * R2D);
 }
+// 발가락 저절로: 값을 정하지 않은 쪽은, 발볼이 바닥에 닿아 있고 발끝이 쉬는 자세보다 아래로 기울면 그만큼 젖혀 바닥에 붙임
+const AUTO = {};
+const TOE_PITCH0 = {};
+for (const sd of SIDES) { const o = n => OFF[IDX[n + '.' + sd]], b = mul(add(o('ball_big'), o('ball_small')), 0.5), v = sub(o('toe'), b); TOE_PITCH0[sd] = Math.atan2(v[1], Math.hypot(v[0], v[2])) * R2D; }
+function autoToes() {
+  const P = n => S.P[IDX[n]];
+  let g = Infinity; for (const sd of SIDES) for (const q of ['heel', 'ball_big', 'ball_small']) g = Math.min(g, P(q + '.' + sd)[1]);
+  for (const sd of SIDES) { const k = 'foot.' + sd + '.toes';
+    const b = mul(add(P('ball_big.' + sd), P('ball_small.' + sd)), 0.5), v = sub(P('toe.' + sd), b), pitch = Math.atan2(v[1], Math.hypot(v[0], v[2])) * R2D;
+    const h = b[1] - g, w = h <= 0.04 ? 1 : h >= 0.2 ? 0 : 1 - (h - 0.04) / 0.16;   // 발볼이 바닥에서 뜨면 서서히 끔
+    AUTO[k] = Math.max(-60, Math.min(0, pitch - TOE_PITCH0[sd])) * w; }
+}
 function boneT() {
+  autoToes();
   const off = S.P[0], T = [{R: I3(), t: [0,0,0]}], TS = [T[0]], J = n => S.P[IDX[n]];
   const ml = (x, y) => typeof x === 'number' ? (typeof y === 'number' ? x * y : y.map(v => v * x)) : typeof y === 'number' ? x.map(v => v * y) : x.map((v, i) => v * y[i]);
   const ex = e => typeof e === 'number' ? e : typeof e === 'string' ? J(e) : Array.isArray(e) ? e : e.sub ? sub(ex(e.sub[0]), ex(e.sub[1])) : e.add ? e.add.map(ex).reduce((a, b) => typeof a === 'number' ? a + b : add(a, b))
@@ -105,7 +118,7 @@ function bendAngle(a) {
   if (a.mul) return a.mul[0] * bendAngle(a.mul[1]);
   if (a.max) return Math.max(...a.max.map(bendAngle));
   if (a.min) return Math.min(...a.min.map(bendAngle));
-  if (a.value !== undefined) { const v = (pose.values || {})[a.value]; return v !== undefined ? v : bendAngle(a.default ?? 0); }
+  if (a.value !== undefined) { const v = (pose.values || {})[a.value]; return v !== undefined ? v : AUTO[a.value] !== undefined ? AUTO[a.value] : bendAngle(a.default ?? 0); }
   const r = (pose.rotations || {})[a.pose[0]] || {}; return r[a.pose[1]] !== undefined ? r[a.pose[1]] : bendAngle(a.default ?? 0);
 }
 function skin(out) {
@@ -231,7 +244,7 @@ const jname = n => { const [b, s] = n.split('.'); return (s ? KO[s] : '') + KOJ[
 const FREE = {clavicle: ['flex', 'abduct', 'twist'], wrist: ['flex', 'abduct'], ankle: ['flex', 'abduct', 'twist']};   // 손목 비틀림은 아래팔(팔꿈치 비틀림)이 맡음
 const AXK = {flex: '굽힘', abduct: '벌림', twist: '비틀림'};
 const SPJ = ['pelvis', 'waist', 'chest', 'neck', 'head'];
-const axLabel = (n, a) => n && n.startsWith('clavicle.') ? {flex: '올림', abduct: '앞뒤', twist: '비틀림'}[a] : SPJ.includes(n) ? {flex: '숙임', abduct: '옆 기울기', twist: '비틀림'}[a] : AXK[a];
+const axLabel = (n, a) => n && n.startsWith('ankle.') ? {flex: '굽힘 (+ 발등 쪽)', abduct: '발끝 돌림 (+ 바깥)', twist: '옆 기울기 (− 안쪽 들림)'}[a] : n && n.startsWith('clavicle.') ? {flex: '올림', abduct: '앞뒤', twist: '비틀림'}[a] : SPJ.includes(n) ? {flex: '숙임', abduct: '옆 기울기', twist: '비틀림'}[a] : AXK[a];
 const ikOf = n => { for (const [nm, ch] of Object.entries(CH)) { const k = ch.indexOf(IDX[n]); if (k >= 0) return [nm, k]; } return null; };
 const childOf = n => { const k = CURVE.indexOf(n); if (k >= 0) return IDX[CURVE[k + 1]]; const ik = ikOf(n); if (ik && ik[1] < 2) return CH[ik[0]][ik[1] + 1]; return N.findIndex((x, i) => PAR[i] === IDX[n]); };
 function syncProxy() {
@@ -662,9 +675,9 @@ function refreshSliders() {
       '<p class="hint">보라 공(손가락 끝)을 끌면 그 손가락이 따라옵니다. 엄지 끝 공을 다른 손가락 끝 가까이 놓으면 맞닿습니다. 벌림을 줄이면 이웃 손가락에 닿는 데서 멈춥니다(앞뒤로 비켜 지나가면 꼬기).</p></div>';
   }
   if (n.startsWith('ankle.')) {   // 발가락: 자세 values의 foot.<쪽>.toes (+ 굽힘, − 젖힘). 몸 메시 bend가 이 값을 읽음
-    const v = Math.round((pose.values || {})['foot.' + n.split('.')[1] + '.toes'] || 0);
-    h += `<div class="toes"><b>발가락</b><label class="sl">굽힘 (− 젖힘)<input type="range" id="s_toe" min="-60" max="45" step="1" value="${v}"><input type="number" class="num" id="o_toe" min="-60" max="45" step="1" value="${v}" aria-label="발가락 굽힘 값"></label>` +
-      '<p class="hint">까치발이나 무릎 꿇기처럼 발끝으로 디딜 때는 젖히세요(−). 발볼에서 발가락이 꺾입니다.</p></div>';
+    const tk = 'foot.' + n.split('.')[1] + '.toes', own = (pose.values || {})[tk] !== undefined, v = Math.round(own ? pose.values[tk] : AUTO[tk] || 0);
+    h += `<div class="toes"><b>발가락${own ? '' : ' (저절로)'}</b> <button id="b_toe_auto"${own ? '' : ' disabled'}>저절로</button><label class="sl">굽힘 (− 젖힘)<input type="range" id="s_toe" min="-60" max="45" step="1" value="${v}"><input type="number" class="num" id="o_toe" min="-60" max="45" step="1" value="${v}" aria-label="발가락 굽힘 값"></label>` +
+      '<p class="hint">값을 정하지 않으면 발볼이 바닥에 닿은 채 발끝이 기울 때 발가락이 저절로 젖혀져 바닥에 붙습니다. 직접 정하면 그 값을 따르고, 「저절로」로 되돌립니다.</p></div>';
   }
   box.innerHTML = h;
   if (n.startsWith('wrist.')) {
@@ -688,7 +701,8 @@ function refreshSliders() {
 
   if (n.startsWith('ankle.')) {
     const k = 'foot.' + n.split('.')[1] + '.toes', el = $('s_toe'), nb = $('o_toe');
-    const set = v => { v = Math.max(-60, Math.min(45, v || 0)); pose.values = pose.values || {}; if (v) pose.values[k] = v; else delete pose.values[k]; el.value = v; nb.value = v; update(); };
+    const set = v => { v = Math.max(-60, Math.min(45, v || 0)); pose.values = pose.values || {}; pose.values[k] = v; el.value = v; nb.value = v; update(); };
+    $('b_toe_auto').onclick = () => { push(); if (pose.values) delete pose.values[k]; update(); refreshSliders(); };
     el.addEventListener('pointerdown', push); el.addEventListener('input', () => set(+el.value)); nb.addEventListener('focus', push); nb.addEventListener('change', () => set(+nb.value));
   }
   for (const a of ax) { const el = $('s_' + a), nb = $('o_' + a);
