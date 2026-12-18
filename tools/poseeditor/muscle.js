@@ -10,7 +10,8 @@ function musLoad(m) {
     EV: f(m.EV, Uint16Array), EK: f(m.EK, Uint16Array), EW: f(m.EW, Float32Array), ET: f(m.ET, Float32Array), EG: f(m.EG, Float32Array), ED: m.ED ? f(m.ED, Float32Array) : null,
     m: f(m.m, Float32Array), sheets: m.sheets.map(s => ({its: s.its, M: f(s.M, Float32Array)})), edge: {its: m.edge.its, M: f(m.edge.M, Float32Array)},
     E: f(m.E, Uint16Array), mush: {its: m.mush.its, nb: f(m.mush.nb, Uint16Array), D: f(m.mush.D, Float32Array)},
-    defm: m.defm ? f(m.defm, Float32Array) : new Float32Array(MESH.count).fill(1), groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)}, fat: {d: m.fat.d, M: f(m.fat.M, Float32Array)}};
+    defm: m.defm ? f(m.defm, Float32Array) : new Float32Array(MESH.count).fill(1), groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)}, fat: {d: m.fat.d, M: f(m.fat.M, Float32Array)},
+    EX: m.EX ? f(m.EX, Float32Array) : null, swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array)} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bp, s.ap))}));
   const n = MESH.count; M.deg = new Float32Array(n); for (let e = 0; e < M.E.length; e += 2) { M.deg[M.E[e]]++; M.deg[M.E[e + 1]]++; }
   M.tmp = new Float32Array(3 * n); M.acc = new Float32Array(3 * n); M.D = new Float32Array(3 * n); M.N = new Float32Array(3 * n); M.S = new Float32Array(3 * n);
@@ -37,7 +38,7 @@ function musNormals(X, N) {
     for (const p of [a, b, c]) { N[p] += nx; N[p+1] += ny; N[p+2] += nz; } }
   for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i+1], N[i+2]) || 1; N[i] /= l; N[i+1] /= l; N[i+2] /= l; }
 }
-const MUS_GROW = 1.25, TIGHT_ITS = 4, TIGHT_WIDE = 30, TIGHT_GAIN = 0.8;
+const TIGHT_ITS = 4, TIGHT_WIDE = 30, TIGHT_GAIN = 0.8;
 function musMush(V) {
   const M = MUS, n = MESH.count, Sm = M.tmp; Sm.set(V); musSmooth(Sm, M.mush.its, null); musNormals(Sm, M.N);
   const nb = M.mush.nb, MD = M.mush.D, N = M.N; (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
@@ -59,8 +60,9 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(1.6, Math.max(0.3, Math.pow(kk, -1.5)))};
   });
   // 2. 살을 가닥에 맞춰 옮기고 근육 두께를 더함
-  // 근육량이 늘면 두께는 그보다 빨리 늘어 덩어리 전체가 커짐 (1에서는 그대로)
-  const th = M.thick * Math.pow(MUSC, MUS_GROW), bul = M.tmp, Bd = M.Bd || (M.Bd = new Float32Array(n)); bul.fill(0); Bd.fill(0);
+  // 근육량 1을 넘는 몫은 근육마다 정한 비율(EX)로 근육 전체를 고르게 부풀림 (아래 5). 결의 굴곡은 근육량 1의 두께로만.
+  const grow = M.EX && MUSC > 1, th = M.thick * (grow ? 1 : MUSC), bul = M.tmp, Bd = M.Bd || (M.Bd = new Float32Array(n)); bul.fill(0); Bd.fill(0);
+  const Sw = M.Sw || (M.Sw = new Float32Array(n)); Sw.fill(0);
   // 근육 두께를 가닥 축에서 살까지의 방향으로만 얹으면, 팔을 벌리거나 뒤로 젖혀 가닥 축이 살 아래로 비껴갈 때
   // 대흉근 아래쪽 두께가 몸 안으로 들어가고 위쪽만 솟아 가슴이 턱처럼 무너짐. 그래서 살 법선도 함께 봄.
   const VN = M.VN || (M.VN = new Float32Array(3 * n)); musNormals(V, VN);
@@ -77,6 +79,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     const bw = M.EG[e] * g.kf * th / (Math.hypot(dx, dy, dz) || 1);
     bul[3*vi] += bw * dx; bul[3*vi+1] += bw * dy; bul[3*vi+2] += bw * dz;
     Bd[vi] += (M.ED ? M.ED[e] : M.EG[e]) * g.kf * th;   // 드러나는 세기는 근육마다 따로
+    if (grow) Sw[vi] += M.EG[e] * g.kf * M.EX[e] * M.thick;
   }
   // 3. 근육이 옮긴 몫(D)만 고르게 펴서 뼈 살 위에 더함
   for (let i = 0; i < n; i++) { const m = M.m[i]; for (let c = 0; c < 3; c++) { const k = 3*i+c; D[k] = (acc[k] - V[k]) * m + bul[k]; } }
@@ -91,7 +94,11 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   musMush(V);   // 살 전체를 고르게 펴고 쉬는 살결을 다시 얹음
   if (tight > 0) { const N = M.Ns, dm = M.defm, g = tight * TIGHT_GAIN;
     for (let i = 0; i < n; i++) { const s = g * dm[i] * (Bs[3*i] - Bh[3*i]); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
-  // 5. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 6. 지방층
+  // 5. 근육이 불어난 몫: 근육 하나가 통째로 고르게 커지게 넓게 펴서 법선 쪽으로 (솟은 곳만 더 솟지 않게)
+  if (grow) { const W = M.Ws || (M.Ws = new Float32Array(3 * n)); for (let i = 0; i < n; i++) W[3*i] = W[3*i+1] = W[3*i+2] = Sw[i];
+    musSmooth(W, M.swell ? M.swell.its : 20, null); const K = M.swell ? M.swell.M : null, N = M.Ns, k = MUSC - 1;
+    for (let i = 0; i < n; i++) { const s = k * W[3*i] * (K ? K[i] : 1); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
+  // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
   const N = M.Ns, def = Math.max(0, Math.min(2, 1 + 0.8 * (MUSC - 1) - 0.8 * (FAT - 1)));
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   if (FAT !== 1) { const Fm = M.fat.M, fd = M.fat.d * (FAT - 1); for (let i = 0; i < n; i++) { const s = fd * Fm[i]; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
