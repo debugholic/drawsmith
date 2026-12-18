@@ -44,7 +44,7 @@ function musNormals(X, N) {
 }
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
-const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 6;
+const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 6, FAT_PER_MASS = 0.05;   // 근육량 5·체지방 1 = 따로 쳤을 때 체지방 1.2
 function musMush(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
   const M = MUS, n = MESH.count, Sm = M.tmp, its = P ? P.its : M.mush.its; Sm.set(V); musSmooth(Sm, its, null); musNormals(Sm, M.N);
   const nb = M.mush.nb, MD = P ? P.D : M.mush.D, N = M.N; if (!P) (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
@@ -57,6 +57,7 @@ function musMush(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으
   }
 }
 function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
+  const FE = FAT + FAT_PER_MASS * Math.max(0, MUSC - 1);   // 근육이 커지면 그 위 살·지방층도 함께 두꺼워짐 (같은 체지방 값이 근육량과 상관없이 같은 몸 상태)
   if (!MUS) return V;
   const n = MESH.count, M = MUS, acc = M.acc, D = M.D; acc.fill(0);
   // 0. 피부 정리: 뼈가 끌고 온 살을 넓게 편 뒤 쉬는 자세의 살결을 다시 얹음. 관절 둘레 찌그러짐·꺼짐(자세 탓)을 근육·살 층보다 먼저 없앰
@@ -104,14 +105,14 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     if (M.fat.nav) musSmooth(W, 40, M.fat.nav);   // 배꼽은 둘레와 같은 쪽으로 통째로 (오목이 뒤집혀 솟지 않게)
     for (let k3 = 0; k3 < 3 * n; k3++) V[k3] += W[k3]; }
   // 5b. 힘줄로 나뉜 칸마다 따로 솟음 (복직근 등): 근육량이 늘수록, 살이 얇을수록 또렷 (두꺼운 살은 덮음)
-  if (M.domes && MUSC > 1) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.min(MUSC - 1, 2) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1.6 - 0.6 * FAT));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게)
+  if (M.domes && MUSC > 1) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.min(MUSC - 1, 2) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1.6 - 0.6 * FE));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게)
     if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Dm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
-  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * Math.max(0, FAT - 1)) + LEAN_GROOVE * Math.max(0, 1 - FAT));   // 살이 얇을수록 근육 사이 골만 깊게
+  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * Math.max(0, FE - 1)) + LEAN_GROOVE * Math.max(0, 1 - FE));   // 살이 얇을수록 근육 사이 골만 깊게
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   //    살찔수록 두꺼운 지방이 아래로 쏠리고(처짐 S), 배 속 내장 지방이 배 벽을 통째로 밀어냄(V)
-  if (FAT !== 1) { const F = M.fat, Fm = F.M, fd = F.d * (FAT - 1) * (FAT < 1 ? LEAN_SHRINK : 1);
-    const w = F.S && FAT > 1 ? Math.min(1, F.sag * (FAT - 1)) : 0, vd = F.V && FAT > 1 ? F.vd * Math.pow(FAT - 1, 1.3) : 0;
+  if (FE !== 1) { const F = M.fat, Fm = F.M, fd = F.d * (FE - 1) * (FE < 1 ? LEAN_SHRINK : 1);
+    const w = F.S && FE > 1 ? Math.min(1, F.sag * (FE - 1)) : 0, vd = F.V && FE > 1 ? F.vd * Math.pow(FE - 1, 1.3) : 0;
     const X = M.tmp; for (let i = 0; i < n; i++) { const s = fd * (w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]) + (vd ? vd * F.V[i] : 0); X[3*i] = s * N[3*i]; X[3*i+1] = s * N[3*i+1]; X[3*i+2] = s * N[3*i+2]; }
     musSmooth(X, FAT_SMOOTH, null); if (F.nav) musSmooth(X, 40, F.nav);   // 배꼽처럼 오목한 곳은 둘레와 같은 쪽으로 통째로 (법선대로 밀면 오목이 뒤집혀 솟음)
     for (let k = 0; k < 3 * n; k++) V[k] += X[k]; }
