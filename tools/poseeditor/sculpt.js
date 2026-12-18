@@ -4,7 +4,7 @@
 // 저장하면 원래 정점 번호와 몸 단위로 된 target 줄 글이 나옴 (몸 파일 targets에 넣는 형식).
 let SC = null, SC_V0 = null, SC_PAR = null, scOn = false, scDrag = null, scUndo = [], scMir = null, SC_BASE = null;
 const scKey = () => { if (!MESH) return ''; let h = 0; for (let i = 0; i < 3 * MESH.count; i++) h += SC_V0[i] * (i % 7 + 1);
-  let b = 0; const BD = MUS && MUS.base ? MUS.base.D : null; if (BD) for (let i = 0; i < 3 * MESH.count; i++) b += BD[i] * (i % 5 + 1);
+  let b = 0; const BS = [MUS && MUS.base, ...((MUS && MUS.bases) || [])].filter(B => B), BD = BS.length ? BS[0].D : null; for (const B of BS) for (let i = 0; i < 3 * MESH.count; i++) b += B.D[i] * (i % 5 + 1);
   return 'sculpt_' + MESH.count + '_' + h.toFixed(3) + (BD ? '_base' + b.toFixed(3) : ''); };   // 몸 메시가 바뀌면 다른 열쇠, 기본 겉모양이 들어간 몸은 그 위에 당긴 값만 따로 (기본 겉모양에 당긴 값을 넣고 나면 옛 당긴 값이 두 번 얹히지 않게 기본 겉모양도 열쇠에 넣음)
 function sculptInit() {
   if (!MESH || SC) return;
@@ -28,17 +28,20 @@ function sculptInit() {
   try { const t = localStorage.getItem(scKey()); if (t) { scRead(t, true); setMsg('지난번에 당긴 메시를 불러왔습니다'); } } catch {}
 }
 function scApply() { update(); }
-function scBase() {   // 근육 자료에 든 기본 겉모양 (쉬는 자세 기준 정점 옮김): 잘게 나눈 정점은 두 부모 가운데
-  const B = MUS && MUS.base; if (!B || !MESH) return null; if (SC_BASE) return SC_BASE;
-  const nb = MESH.count, nt = MESH.total, FP = MUS.fine ? MUS.fine.P : null; SC_BASE = new Float32Array(3 * nt); SC_BASE.set(B.D.subarray(0, 3 * nb));
-  for (let j = 0; FP && j < nt - nb; j++) for (let c = 0; c < 3; c++) SC_BASE[3*(nb+j)+c] = 0.5 * (SC_BASE[3*FP[2*j]+c] + SC_BASE[3*FP[2*j+1]+c]);
+function scBases() {   // 근육 자료에 든 기본 겉모양들 (쉬는 자세 기준 정점 옮김, 저마다 근육량·체지방에 따른 무게): 잘게 나눈 정점은 두 부모 가운데
+  if (!MUS || !MESH) return []; if (SC_BASE) return SC_BASE;
+  const nb = MESH.count, nt = MESH.total, FP = MUS.fine ? MUS.fine.P : null;
+  SC_BASE = [MUS.base, ...(MUS.bases || [])].filter(B => B).map(B => { const X = new Float32Array(3 * nt); X.set(B.D.subarray(0, 3 * nb));
+    for (let j = 0; FP && j < nt - nb; j++) for (let c = 0; c < 3; c++) X[3*(nb+j)+c] = 0.5 * (X[3*FP[2*j]+c] + X[3*FP[2*j+1]+c]);
+    return {B, X}; });
   return SC_BASE;
 }
+const scW = B => Math.max(0, Math.min(1, B.c + B.m * (MUSC - 1) + B.f * (1 - FAT)));
 function scPost(X) {   // 근육 층·잘게 나누기 다음 (잘게 나눈 정점도 제 값으로 부드럽게): 쉬는 자세 기준 당긴 값을 뼈 회전으로 돌려 더함
-  const B = MUS && MUS.base, bw = B ? Math.max(0, Math.min(1, B.c + B.m * (MUSC - 1) + B.f * (1 - FAT))) : 0;
-  if (bw && !SC) sculptInit();
-  if (!SC) return; const BS = bw ? scBase() : null; let TS = null; const RC = new Map();
-  for (let i = 0; i < MESH.total; i++) { let x = SC[3*i], y = SC[3*i+1], z = SC[3*i+2]; if (BS) { x += bw * BS[3*i]; y += bw * BS[3*i+1]; z += bw * BS[3*i+2]; } if (!x && !y && !z) continue;
+  const BL = [MUS && MUS.base, ...((MUS && MUS.bases) || [])].some(B => B && scW(B) > 0) ? scBases().map(o => ({X: o.X, w: scW(o.B)})).filter(o => o.w > 0) : [];
+  if (BL.length && !SC) sculptInit();
+  if (!SC) return; let TS = null; const RC = new Map();
+  for (let i = 0; i < MESH.total; i++) { let x = SC[3*i], y = SC[3*i+1], z = SC[3*i+2]; for (const o of BL) { x += o.w * o.X[3*i]; y += o.w * o.X[3*i+1]; z += o.w * o.X[3*i+2]; } if (!x && !y && !z) continue;
     if (!TS) TS = boneT().TS; const pi = SC_PAR[i]; let R = RC.get(pi); if (!R) { R = scRot(pi, TS); RC.set(pi, R); }
     X[3*i] += R[0][0]*x + R[0][1]*y + R[0][2]*z; X[3*i+1] += R[1][0]*x + R[1][1]*y + R[1][2]*z; X[3*i+2] += R[2][0]*x + R[2][1]*y + R[2][2]*z; }
 }
