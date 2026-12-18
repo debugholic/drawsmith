@@ -16,17 +16,30 @@ def triangles(F, remap):
     return tri
 
 
+def inside(r):
+    """자리 하나: (점이 안에 있는지 보는 함수, 나눌 횟수)."""
+    if isinstance(r, dict):
+        a, b, rad = np.asarray(r["a"], float), np.asarray(r["b"], float), float(r["r"]); ab = b - a; L2 = float(ab @ ab)
+        def f(p):
+            t = 0.0 if L2 == 0 else min(1.0, max(0.0, float((p - a) @ ab) / L2))
+            return float(np.linalg.norm(p - (a + t * ab))) <= rad
+        return f, int(r.get("n", 2))
+    c, rr = np.asarray(r[:3], float), np.asarray(r[3:6], float)
+    return (lambda p: float((((p - c) / rr) ** 2).sum()) <= 1.0), int(r[6]) if len(r) > 6 else 2
+
+
 def refine(V, tri, regions):
     """타원체 안의 삼각형을 4개로 나누기를 거듭. 경계 삼각형은 나뉜 모서리 수에 맞춰 2·3개로 (틈 없이).
 
-    regions: [x, y, z, rx, ry, rz, 횟수] 목록 (V와 같은 좌표).
+    regions: 자리 목록 (V와 같은 좌표). [x, y, z, rx, ry, rz, 횟수]는 타원체,
+    {"a": [x, y, z], "b": [x, y, z], "r": 반지름, "n": 횟수}는 a–b 선분 둘레 캡슐 (팔다리처럼 비스듬한 자리).
     돌려줌: (P, T, pos). P는 새 정점마다 (a, b) 모서리 양 끝 (앞서 만든 새 정점일 수 있음, 만든 차례),
     T는 그릴 삼각형 전체, pos는 쉬는 자리 (원래 정점 + 새 정점, 모서리 가운데).
     """
     pos = [np.asarray(p, float) for p in V]; P = []; T = [tuple(int(i) for i in t) for t in tri]
-    R = [(np.asarray(r[:3], float), np.asarray(r[3:6], float), int(r[6]) if len(r) > 6 else 2) for r in regions]
-    for lv in range(max([r[2] for r in R], default=0)):   # 겹친 자리도 한 번만: 한 단계마다 어느 자리든 안이면 나눔
-        ins = [any(n > lv and float((((p - c) / rr) ** 2).sum()) <= 1.0 for c, rr, n in R) for p in pos]
+    R = [inside(r) for r in regions]
+    for lv in range(max([n for _, n in R], default=0)):   # 겹친 자리도 한 번만: 한 단계마다 어느 자리든 안이면 나눔
+        ins = [any(n > lv and f(p) for f, n in R) for p in pos]
         split = set()
         for a, b, cc in T:
             if ins[a] and ins[b] and ins[cc]: split |= {(min(a, b), max(a, b)), (min(b, cc), max(b, cc)), (min(cc, a), max(cc, a))}

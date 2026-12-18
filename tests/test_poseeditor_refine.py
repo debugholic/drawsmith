@@ -39,6 +39,10 @@ class RefineTest(unittest.TestCase):
     def test_two_levels_two_regions(self):
         self.check([[3, 3, 0, 2.2, 1.6, 1, 2], [1, 1, 0, 1.2, 1.2, 1, 1]])
 
+    def test_capsule(self):
+        P, T = self.check([{"a": [1, 1, 0], "b": [5, 4, 0], "r": 1.0, "n": 2}, [3, 3, 0, 1.2, 1.2, 1, 1]])
+        self.assertGreater(len(P), 0)
+
     def test_lerp(self):
         V, tri = grid(4)
         P, T, pos = refine(V, tri, [[2, 2, 0, 1.6, 1.6, 1, 2]])
