@@ -659,6 +659,11 @@ function refreshSliders() {
       FG.map(([f, t]) => `<details><summary>${t}</summary>${row(f, '굽힘 (묶음)')}${row(f + '.1', '뿌리 마디 +')}${row(f + '.2', '가운데 마디 +')}${row(f + '.3', '끝 마디 +')}${row(f + '.spread', '벌림 (− 모음·꼬기)')}</details>`).join('') +
       '<p class="hint">보라 공(손가락 끝)을 끌면 그 손가락이 따라옵니다. 엄지 끝 공을 다른 손가락 끝 가까이 놓으면 맞닿습니다. 벌림을 줄이면 이웃 손가락에 닿는 데서 멈춥니다(앞뒤로 비켜 지나가면 꼬기).</p></div>';
   }
+  if (n.startsWith('ankle.')) {   // 발가락: 자세 values의 foot.<쪽>.toes (+ 굽힘, − 젖힘). 몸 메시 bend가 이 값을 읽음
+    const v = Math.round((pose.values || {})['foot.' + n.split('.')[1] + '.toes'] || 0);
+    h += `<div class="toes"><b>발가락</b><label class="sl">굽힘 (− 젖힘)<input type="range" id="s_toe" min="-60" max="45" step="1" value="${v}"><input type="number" class="num" id="o_toe" min="-60" max="45" step="1" value="${v}" aria-label="발가락 굽힘 값"></label>` +
+      '<p class="hint">까치발이나 무릎 꿇기처럼 발끝으로 디딜 때는 젖히세요(−). 발볼에서 발가락이 꺾입니다.</p></div>';
+  }
   box.innerHTML = h;
   if (n.startsWith('wrist.')) {
     const sd = n.split('.')[1];
@@ -679,6 +684,11 @@ function refreshSliders() {
   }
 
 
+  if (n.startsWith('ankle.')) {
+    const k = 'foot.' + n.split('.')[1] + '.toes', el = $('s_toe'), nb = $('o_toe');
+    const set = v => { v = Math.max(-60, Math.min(45, v || 0)); pose.values = pose.values || {}; if (v) pose.values[k] = v; else delete pose.values[k]; el.value = v; nb.value = v; update(); };
+    el.addEventListener('pointerdown', push); el.addEventListener('input', () => set(+el.value)); nb.addEventListener('focus', push); nb.addEventListener('change', () => set(+nb.value));
+  }
   for (const a of ax) { const el = $('s_' + a), nb = $('o_' + a);
     const set = v => { if (locks.has(n) && !/^(ankle|wrist)/.test(n)) return; const cur = SPJ.includes(n) ? measured(n)[a] : (rot(n)[a] || 0); limited(t => { if (SPJ.includes(n)) setSpine(n, a, cur + t * (v - cur)); else rot(n)[a] = cur + t * (v - cur); }); S = solve(pose); update(); syncProxy(); };
     el.addEventListener('pointerdown', push); el.addEventListener('keydown', push);
