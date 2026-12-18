@@ -8,6 +8,9 @@ const scene = new THREE.Scene();
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8178, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(4, 10, 7); scene.add(sun);
 const rim = new THREE.DirectionalLight(0xffffff, 0.7); rim.position.set(-6, 4, -6); scene.add(rim);
+// 빛은 카메라를 따라 돎: 뒤나 옆에서 봐도 등·종아리 굴곡이 앞에서 본 가슴처럼 그늘로 드러나게
+const SUN = new THREE.Vector3(4, 10, 7), RIM = new THREE.Vector3(-6, 4, -6), _lv = new THREE.Vector3();
+function lightFollow(t) { for (const [l, v] of [[sun, SUN], [rim, RIM]]) { l.position.copy(t).add(_lv.copy(v).applyQuaternion(cam.quaternion)); l.target.position.copy(t); l.target.updateMatrixWorld(); } }
 const CT = new THREE.Vector3(0, 3.6, 0);
 const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 300);
 const setYaw = (yaw, pitch = 8, dist) => { const y = yaw / R2D, p = pitch / R2D, d = dist || cam.position.distanceTo(orbit ? orbit.target : CT) || 18;
@@ -209,7 +212,7 @@ function render() {
     if (hidden) { const s = toScreen(handlePos(hd)), d = ptr ? Math.hypot(s[0] - ptr.x, s[1] - ptr.y) : 1e9; f = d < 90 ? 1 : d < 150 ? (150 - d) / 60 : 0; }
     if (hd.kind === 'tip') f = sel === 'wrist.' + hd.nm.split('.')[0] ? 1 : 0;   // 손가락 끝 공은 그 손목을 골랐을 때만
     hd.m.material.opacity = 0.92 * f; hd.m.scale.setScalar((hd.kind === 'pole' ? sc * 0.85 : hd.kind === 'tip' ? sc * 0.4 : hd.kind === 'spine' ? sc * 0.6 : hd.kind === 'nape' ? sc * 0.7 : sc) * (0.6 + 0.4 * f)); hd.m.visible = showH && f > 0.02; }
-  renderer.setViewport(0, 0, w, h); renderer.setScissorTest(false); renderer.render(scene, cam);
+  lightFollow(orbit.target); renderer.setViewport(0, 0, w, h); renderer.setScissorTest(false); renderer.render(scene, cam);
   const gh = gizmo.getHelper(), gv = gh.visible; gh.visible = false;
   for (const hd of handles) hd.m.scale.multiplyScalar(0.7);
   for (const s of insets) { if (!s.rect) continue; const r = s.rect, y = h - r.y - r.h;
