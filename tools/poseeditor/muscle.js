@@ -37,7 +37,7 @@ function musNormals(X, N) {
     for (const p of [a, b, c]) { N[p] += nx; N[p+1] += ny; N[p+2] += nz; } }
   for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i+1], N[i+2]) || 1; N[i] /= l; N[i+1] /= l; N[i+2] /= l; }
 }
-const TIGHT_ITS = 4, TIGHT_WIDE = 30, TIGHT_GAIN = 0.8;
+const MUS_GROW = 1.25, TIGHT_ITS = 4, TIGHT_WIDE = 30, TIGHT_GAIN = 0.8;
 function musMush(V) {
   const M = MUS, n = MESH.count, Sm = M.tmp; Sm.set(V); musSmooth(Sm, M.mush.its, null); musNormals(Sm, M.N);
   const nb = M.mush.nb, MD = M.mush.D, N = M.N; (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
@@ -59,7 +59,8 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(1.6, Math.max(0.3, Math.pow(kk, -1.5)))};
   });
   // 2. 살을 가닥에 맞춰 옮기고 근육 두께를 더함
-  const th = M.thick * MUSC, bul = M.tmp, Bd = M.Bd || (M.Bd = new Float32Array(n)); bul.fill(0); Bd.fill(0);
+  // 근육량이 늘면 두께는 그보다 빨리 늘어 덩어리 전체가 커짐 (1에서는 그대로)
+  const th = M.thick * Math.pow(MUSC, MUS_GROW), bul = M.tmp, Bd = M.Bd || (M.Bd = new Float32Array(n)); bul.fill(0); Bd.fill(0);
   // 근육 두께를 가닥 축에서 살까지의 방향으로만 얹으면, 팔을 벌리거나 뒤로 젖혀 가닥 축이 살 아래로 비껴갈 때
   // 대흉근 아래쪽 두께가 몸 안으로 들어가고 위쪽만 솟아 가슴이 턱처럼 무너짐. 그래서 살 법선도 함께 봄.
   const VN = M.VN || (M.VN = new Float32Array(3 * n)); musNormals(V, VN);
