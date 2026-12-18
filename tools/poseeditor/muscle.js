@@ -13,7 +13,7 @@ function musLoad(m) {
     domes: m.domes ? {d: m.domes.d, M: f(m.domes.M, Float32Array)} : null,
     skin: m.skin ? {its: m.skin.its, D: f(m.skin.D, Float32Array)} : null,
     groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)},
-    fat: {d: m.fat.d, M: f(m.fat.M, Float32Array), S: m.fat.S ? f(m.fat.S, Float32Array) : null, V: m.fat.V ? f(m.fat.V, Float32Array) : null, vd: m.fat.vd || 0, sag: m.fat.sag || 0, nav: m.fat.nav ? f(m.fat.nav, Float32Array) : null, W: m.fat.W ? f(m.fat.W, Float32Array) : null, wd: m.fat.wd || 0},
+    fat: {d: m.fat.d, M: f(m.fat.M, Float32Array), S: m.fat.S ? f(m.fat.S, Float32Array) : null, V: m.fat.V ? f(m.fat.V, Float32Array) : null, vd: m.fat.vd || 0, sag: m.fat.sag || 0, nav: m.fat.nav ? f(m.fat.nav, Float32Array) : null, W: m.fat.W ? f(m.fat.W, Float32Array) : null, U: m.fat.U ? f(m.fat.U, Float32Array) : null, wd: m.fat.wd || 0},
     EX: m.EX ? f(m.EX, Float32Array) : null, swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0} : null,
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bp, s.ap))}));
@@ -45,7 +45,7 @@ function musNormals(X, N) {
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
 const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2;   // 젖꼭지 둘레 얇은 판 펴기: 한 번에 옮기는 몫, 횟수 배수
-const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 6, FAT_PER_MASS = 0.05;   // 근육량 5·체지방 1 = 따로 쳤을 때 체지방 1.2
+const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 6, FAT_PER_MASS = 0.05, FAT_SPREAD0 = 1.5, FAT_SPREAD_MAX = 0.75;   // 근육량 5·체지방 1 = 따로 쳤을 때 체지방 1.2
 function musMush(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
   const M = MUS, n = MESH.count, Sm = M.tmp, its = P ? P.its : M.mush.its; Sm.set(V); musSmooth(Sm, its, null); musNormals(Sm, M.N);
   const nb = M.mush.nb, MD = P ? P.D : M.mush.D, N = M.N; if (!P) (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
@@ -113,8 +113,9 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   //    살찔수록 두꺼운 지방이 아래로 쏠리고(처짐 S), 배 속 내장 지방이 배 벽을 통째로 밀어냄(V)
   if (FE !== 1) { const F = M.fat, Fm = F.M, fd = F.d * (FE - 1) * (FE < 1 ? LEAN_SHRINK : 1);
-    const w = F.S && FE > 1 ? Math.min(1, F.sag * (FE - 1)) : 0, vd = F.V && FE > 1 ? F.vd * Math.pow(FE - 1, 1.3) : 0, wd = F.W && FE < 1 ? F.wd * (1 - FE) : 0;   // 지방이 빠질수록 허리 둘레가 가늘어짐
-    const X = M.tmp; for (let i = 0; i < n; i++) { const s = fd * (w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]) + (vd ? vd * F.V[i] : 0) - (wd ? wd * F.W[i] : 0); X[3*i] = s * N[3*i]; X[3*i+1] = s * N[3*i+1]; X[3*i+2] = s * N[3*i+2]; }
+    const w = F.S && FE > 1 ? Math.min(1, F.sag * (FE - 1)) : 0, vd = F.V && FE > 1 ? F.vd * Math.pow(FE - 1, 0.8) : 0, wd = F.W && FE < 1 ? F.wd * (1 - FE) : 0;
+    const u = F.U && FE > FAT_SPREAD0 ? Math.min(FAT_SPREAD_MAX, (FE - FAT_SPREAD0) / 2) : 0;   // 아주 살찌면 지방이 허리 띠에서 온몸으로 번짐   // 지방이 빠질수록 허리 둘레가 가늘어짐
+    const X = M.tmp; for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); const s = fd * m + (vd ? vd * F.V[i] : 0) - (wd ? wd * F.W[i] : 0); X[3*i] = s * N[3*i]; X[3*i+1] = s * N[3*i+1]; X[3*i+2] = s * N[3*i+2]; }
     musSmooth(X, FAT_SMOOTH, null); if (F.nav) musSmooth(X, 40, F.nav);   // 배꼽처럼 오목한 곳은 둘레와 같은 쪽으로 통째로 (법선대로 밀면 오목이 뒤집혀 솟음)
     for (let k = 0; k < 3 * n; k++) V[k] += X[k]; }
   // 8. 젖꼭지처럼 작은 생김새는 근육·지방이 옮긴 몫을 둘레와 고르게 받아 통째로 실려 감 (패이거나 둘레에 판이 서지 않게)
