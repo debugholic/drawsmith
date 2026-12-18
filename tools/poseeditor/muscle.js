@@ -100,9 +100,11 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   //    근육 위 살·지방층도 함께 두꺼워짐: 뼈에서 살까지의 두께(T)에 비례해 몸 전체가 고르게 (근육 자리만 부풀어 늘린 듯 보이지 않게)
   if (grow) { const W = M.Ws || (M.Ws = new Float32Array(3 * n)); for (let i = 0; i < n; i++) W[3*i] = W[3*i+1] = W[3*i+2] = Sw[i];
     musSmooth(W, M.swell ? M.swell.its : 20, null); const K = M.swell ? M.swell.M : null, T = M.swell ? M.swell.T : null, tg = M.swell ? M.swell.tg : 0, N = M.Ns, k = MUSC - 1;
-    for (let i = 0; i < n; i++) { const s = k * (W[3*i] * (K ? K[i] : 1) + (T ? tg * T[i] : 0)); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
+    for (let i = 0; i < n; i++) { const s = k * (W[3*i] * (K ? K[i] : 1) + (T ? tg * T[i] : 0)); W[3*i] = s * N[3*i]; W[3*i+1] = s * N[3*i+1]; W[3*i+2] = s * N[3*i+2]; }
+    if (M.fat.nav) musSmooth(W, 40, M.fat.nav);   // 배꼽은 둘레와 같은 쪽으로 통째로 (오목이 뒤집혀 솟지 않게)
+    for (let k3 = 0; k3 < 3 * n; k3++) V[k3] += W[k3]; }
   // 5b. 힘줄로 나뉜 칸마다 따로 솟음 (복직근 등): 근육량이 늘수록, 살이 얇을수록 또렷 (두꺼운 살은 덮음)
-  if (M.domes && MUSC > 1) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (MUSC - 1) * Math.max(0, Math.min(1.3, 1.6 - 0.6 * FAT));
+  if (M.domes && MUSC > 1) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.min(MUSC - 1, 2) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1.6 - 0.6 * FAT));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게)
     if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Dm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
   const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * Math.max(0, FAT - 1)) + LEAN_GROOVE * Math.max(0, 1 - FAT));   // 살이 얇을수록 근육 사이 골만 깊게
