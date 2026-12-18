@@ -78,7 +78,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     const s = Math.min(1, Math.max(0, (0.9 - cs) / 0.5)), dx = (1-s)*rr[0]/rl + s*nx, dy = (1-s)*rr[1]/rl + s*ny, dz = (1-s)*rr[2]/rl + s*nz;
     const bw = M.EG[e] * g.kf * th / (Math.hypot(dx, dy, dz) || 1);
     bul[3*vi] += bw * dx; bul[3*vi+1] += bw * dy; bul[3*vi+2] += bw * dz;
-    Bd[vi] += (M.ED ? M.ED[e] : M.EG[e]) * g.kf * th;   // 드러나는 세기는 근육마다 따로
+    Bd[vi] += (M.ED ? M.ED[e] : M.EG[e]) * g.kf * M.thick * (1 + 0.5 * (MUSC - 1));   // 드러나는 세기는 근육마다 따로. 근육량이 늘면 부풂과 따로 골·덩이가 더 또렷해짐
     if (grow) Sw[vi] += M.EG[e] * g.kf * M.EX[e] * M.thick;
   }
   // 3. 근육이 옮긴 몫(D)만 고르게 펴서 뼈 살 위에 더함
