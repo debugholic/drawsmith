@@ -119,7 +119,17 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     musSmooth(X, M.ride.its, R);
     for (let i = 0; i < n; i++) { if (!R[i]) continue; for (let c = 0; c < 3; c++) { const k = 3*i+c; V[k] = V0[k] + X[k]; } }
     // 생김새 자체를 둥글게 다듬음: 몸 메시의 찡그린 결을 펴고 작은 둥근 봉우리를 얹음
-    if (M.ride.S && M.ride.sits) musSmooth(V, M.ride.sits, M.ride.S);
-    if (M.ride.bump) { const Bp = M.ride.bump, N = M.VN; for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; V[3*i] += b * N[3*i]; V[3*i+1] += b * N[3*i+1]; V[3*i+2] += b * N[3*i+2]; } } }
+    if (M.ride.S && M.ride.sits) {   // 마스크 안 가장자리만 골라 여러 번 (몸 전체를 돌지 않게)
+      const Sm = M.ride.S, E = M.E;
+      if (!M.rideE) { const L = []; for (let e = 0; e < E.length; e += 2) if (Sm[E[e]] || Sm[E[e+1]]) L.push(E[e], E[e+1]);
+        M.rideE = Uint32Array.from(L); M.rideV = Uint32Array.from([...new Set(L)].filter(i => Sm[i])); M.rideA = new Float32Array(3 * n); M.rideD = new Float32Array(n);
+        for (let e = 0; e < L.length; e += 2) { M.rideD[L[e]]++; M.rideD[L[e+1]]++; } }
+      const LE = M.rideE, LV = M.rideV, A = M.rideA, Dg = M.rideD;
+      for (let it = 0; it < M.ride.sits; it++) {
+        for (const i of LV) A[3*i] = A[3*i+1] = A[3*i+2] = 0;
+        for (let e = 0; e < LE.length; e += 2) { const a = 3 * LE[e], b = 3 * LE[e+1]; A[a] += V[b]; A[a+1] += V[b+1]; A[a+2] += V[b+2]; A[b] += V[a]; A[b+1] += V[a+1]; A[b+2] += V[a+2]; }
+        for (const i of LV) { const g = Sm[i], d = Dg[i] || 1; for (let c = 0; c < 3; c++) { const k = 3*i+c; V[k] += g * (A[k] / d - V[k]); } } } }
+    if (M.ride.bump) { const Bp = M.ride.bump, N = M.VN; musNormals(V, N);   // 편 뒤의 법선으로 (찡그린 결의 법선이면 봉우리가 비뚤어짐)
+      for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; V[3*i] += b * N[3*i]; V[3*i+1] += b * N[3*i+1]; V[3*i+2] += b * N[3*i+2]; } } }
   return V;
 }
