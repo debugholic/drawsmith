@@ -44,7 +44,7 @@ function musNormals(X, N) {
 }
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
-const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2;   // 젖꼭지 둘레 얇은 판 펴기: 한 번에 옮기는 몫, 횟수 배수
+const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2, RIDE_CORE_ITS = 80;   // 젖꼭지 한가운데는 몸 메시 결이 구겨져 있어 먼저 이웃 평균으로 메움 (얇은 판만으로는 오목이 남음)   // 젖꼭지 둘레 얇은 판 펴기: 한 번에 옮기는 몫, 횟수 배수
 const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 6, FAT_PER_MASS = 0.05, FAT_SPREAD0 = 1.5, FAT_SPREAD_MAX = 0.75;   // 근육량 5·체지방 1 = 따로 쳤을 때 체지방 1.2
 function musMush(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
   const M = MUS, n = MESH.count, Sm = M.tmp, its = P ? P.its : M.mush.its; Sm.set(V); musSmooth(Sm, its, null); musNormals(Sm, M.N);
@@ -125,6 +125,19 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     musSmooth(X, M.ride.its, R);
     for (let i = 0; i < n; i++) { if (!R[i]) continue; for (let c = 0; c < 3; c++) { const k = 3*i+c; V[k] = V0[k] + X[k]; } }
     // 생김새 자체를 둥글게 다듬음: 몸 메시의 찡그린 결을 펴고 작은 둥근 봉우리를 얹음
+    const coreFill = () => { const E = M.E;
+      if (!M.rideCE) { const c = new Uint8Array(n); for (let i = 0; i < n; i++) if (R[i] >= 0.999) c[i] = 1;
+        const L = []; for (let e = 0; e < E.length; e += 2) if (c[E[e]] || c[E[e+1]]) L.push(E[e], E[e+1]);
+        M.rideCE = Uint32Array.from(L); M.rideCV = Uint32Array.from([...Array(n).keys()].filter(i => c[i])); M.rideCm = c;
+        M.rideCA = new Float32Array(3 * n); M.rideCD = new Float32Array(n); }
+      const CE = M.rideCE, CV = M.rideCV, c = M.rideCm, A = M.rideCA, D = M.rideCD;
+      for (let it = 0; it < RIDE_CORE_ITS; it++) {
+        for (const i of CV) { A[3*i] = A[3*i+1] = A[3*i+2] = 0; D[i] = 0; }
+        for (let e = 0; e < CE.length; e += 2) { const a = CE[e], b = CE[e+1];
+          if (c[a]) { A[3*a] += V[3*b]; A[3*a+1] += V[3*b+1]; A[3*a+2] += V[3*b+2]; D[a]++; }
+          if (c[b]) { A[3*b] += V[3*a]; A[3*b+1] += V[3*a+1]; A[3*b+2] += V[3*a+2]; D[b]++; } }
+        for (const i of CV) for (let k = 0; k < 3; k++) V[3*i+k] = 0.5 * V[3*i+k] + 0.5 * A[3*i+k] / D[i]; } };
+    if (RIDE_CORE_ITS) coreFill();
     if (M.ride.S && M.ride.sits) {   // 마스크 안 가장자리만 골라 여러 번 (몸 전체를 돌지 않게)
       // 얇은 판처럼 펴기(굽음의 변화만 없앰): 둘레 가슴의 둥근 굽음을 그대로 이어받아, 막처럼 펴서 평평한 원판이 서지 않게
       const Sm = M.ride.S, E = M.E, deg = M.deg;
@@ -140,7 +153,10 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
         lap(V, Lp);
         lap(Lp, M.rideB || (M.rideB = new Float32Array(3 * n)));
         const B = M.rideB; for (const i of LV) { const g = RIDE_PLATE_MU * Sm[i]; for (let c = 0; c < 3; c++) { const k = 3*i+c; V[k] -= g * B[k]; } } } }
-    if (M.ride.bump) { const Bp = M.ride.bump, N = M.VN; musNormals(V, N);   // 편 뒤의 법선으로 (찡그린 결의 법선이면 봉우리가 비뚤어짐)
-      for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; V[3*i] += b * N[3*i]; V[3*i+1] += b * N[3*i+1]; V[3*i+2] += b * N[3*i+2]; } } }
+    if (M.ride.bump) { const Bp = M.ride.bump, N = M.VN; musNormals(V, N);
+      // 꼭지는 양쪽 젖꼭지마다 한 방향(둘레 평균 법선)으로 솟게: 점마다 법선대로 밀면 잔 구김을 따라 각진 뿔이 됨
+      const nm = [0, 0, 0, 0, 0, 0]; for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; const o = V[3*i] > 0 ? 0 : 3; for (let c = 0; c < 3; c++) nm[o+c] += b * N[3*i+c]; }
+      for (const o of [0, 3]) { const l = Math.hypot(nm[o], nm[o+1], nm[o+2]) || 1; for (let c = 0; c < 3; c++) nm[o+c] /= l; }
+      for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; const o = V[3*i] > 0 ? 0 : 3; V[3*i] += b * nm[o]; V[3*i+1] += b * nm[o+1]; V[3*i+2] += b * nm[o+2]; } } }
   return V;
 }
