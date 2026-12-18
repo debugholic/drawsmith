@@ -11,11 +11,12 @@ function musLoad(m) {
     m: f(m.m, Float32Array), sheets: m.sheets.map(s => ({its: s.its, M: f(s.M, Float32Array)})), edge: {its: m.edge.its, M: f(m.edge.M, Float32Array)},
     E: f(m.E, Uint16Array), mush: {its: m.mush.its, nb: f(m.mush.nb, Uint16Array), D: f(m.mush.D, Float32Array)},
     domes: m.domes ? {d: m.domes.d, M: f(m.domes.M, Float32Array)} : null,
+    lift: m.lift ? {d: m.lift.d, M: f(m.lift.M, Float32Array)} : null,
     skin: m.skin ? {its: m.skin.its, D: f(m.skin.D, Float32Array)} : null,
     groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)},
     fat: {d: m.fat.d, M: f(m.fat.M, Float32Array), K: m.fat.K ? f(m.fat.K, Float32Array) : null, kd: m.fat.kd || 0, J: m.fat.J ? f(m.fat.J, Float32Array) : null, S: m.fat.S ? f(m.fat.S, Float32Array) : null, V: m.fat.V ? f(m.fat.V, Float32Array) : null, vd: m.fat.vd || 0, sag: m.fat.sag || 0, nav: m.fat.nav ? f(m.fat.nav, Float32Array) : null, W: m.fat.W ? f(m.fat.W, Float32Array) : null, U: m.fat.U ? f(m.fat.U, Float32Array) : null, B: m.fat.B ? f(m.fat.B, Float32Array) : null, bd: m.fat.bd || 0, wd: m.fat.wd || 0},
     EX: m.EX ? f(m.EX, Float32Array) : null, swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0} : null,
-    fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array)} : null,
+    fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array), L: m.fine.L ? f(m.fine.L, Float32Array) : null} : null,
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bp, s.ap))}));
   const n = MESH.count; M.deg = new Float32Array(n); for (let e = 0; e < M.E.length; e += 2) { M.deg[M.E[e]]++; M.deg[M.E[e + 1]]++; }
@@ -112,6 +113,11 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   if (M.domes) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.max(ABS_BASE * Math.min(1, MUSC), Math.min(MUSC - 1, 2) + 0.5 * ABS_BASE) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1.6 - 0.6 * FE));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게)
     M.fs0 = Math.max(0, s0);
     if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Dm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
+  // 5c. 근육 덩어리를 그 모양대로 더 두툼하게 (가닥 두께만으로는 매끈히 펴는 단계에서 번져 사라지는 자리): 근육량에 비례, 두꺼운 살은 조금 덮음
+  M.fl0 = 0;
+  if (M.lift) { const Lm = M.lift.M, N = M.Ns, s0 = M.lift.d * Math.min(MUSC, 3 + 0.3 * (MUSC - 3)) * Math.max(0.3, Math.min(1.2, 1.4 - 0.4 * FE));
+    M.fl0 = Math.max(0, s0);
+    if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Lm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
   const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * Math.max(0, FE - 1)) + LEAN_GROOVE * Math.max(0, 1 - FE));   // 살이 얇을수록 근육 사이 골만 깊게
   M.fgd = Math.max(0, M.groove.d * def);
@@ -177,12 +183,12 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
 // X: 원래 정점 뒤에 새 정점 자리를 이어 붙인 배열 (원래 정점은 이미 다 셈함).
 function musFine(X) {
   const F = MUS && MUS.fine; if (!F) return;
-  const n = MESH.count, P = F.P, Dm = MUS.domes ? MUS.domes.M : null, G = MUS.groove.M, s0 = MUS.fs0 || 0, gd = MUS.fgd || 0;
+  const n = MESH.count, P = F.P, Dm = MUS.domes ? MUS.domes.M : null, Lm = MUS.lift ? MUS.lift.M : null, G = MUS.groove.M, s0 = MUS.fs0 || 0, gd = MUS.fgd || 0, l0 = MUS.fl0 || 0;
   if (!F.h || F.h.length !== n + F.n) { F.h = new Float32Array(n + F.n); F.nr = new Float32Array(3 * (n + F.n)); }
   const h = F.h, nr = F.nr; musNormals(X.subarray(0, 3 * n), nr.subarray(0, 3 * n));
-  for (let i = 0; i < n; i++) h[i] = s0 * (Dm ? Dm[i] : 0) - gd * G[i];
+  for (let i = 0; i < n; i++) h[i] = s0 * (Dm ? Dm[i] : 0) + l0 * (Lm ? Lm[i] : 0) - gd * G[i];
   for (let j = 0; j < F.n; j++) {
-    const a = P[2*j], b = P[2*j+1], k = n + j; h[k] = s0 * F.D[j] - gd * F.G[j];
+    const a = P[2*j], b = P[2*j+1], k = n + j; h[k] = s0 * F.D[j] + l0 * (F.L ? F.L[j] : 0) - gd * F.G[j];
     const ax = nr[3*a], ay = nr[3*a+1], az = nr[3*a+2], bx = nr[3*b], by = nr[3*b+1], bz = nr[3*b+2];
     const ex = X[3*b] - X[3*a], ey = X[3*b+1] - X[3*a+1], ez = X[3*b+2] - X[3*a+2], cw = Math.max(0, ax * bx + ay * by + az * bz) / 8, ea = (ex * ax + ey * ay + ez * az) * cw, eb = (ex * bx + ey * by + ez * bz) * cw;   // 법선이 크게 갈리는 골·주름에서는 곧은 가운데 (휜 곡선이 튀어나오지 않게)
     let nx = ax + bx, ny = ay + by, nz = az + bz; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
