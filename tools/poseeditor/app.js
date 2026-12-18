@@ -859,7 +859,7 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
 tog('t_mesh', on => { if (body) body.visible = on; });
 tog('t_bone', on => { bones.visible = on; });
-for (const [id, set] of [['mus_m', v => { MUSC = v; }], ['mus_f', v => { FAT = v; }], ['mus_d', v => { DEFN = v; }]]) {
+for (const [id, set] of [['mus_m', v => { MUSC = v; }], ['mus_f', v => { FAT = v; }]]) {
   const el = $(id), o = $(id + '_o'); el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); update(); });
 }
 tog('t_hand', on => { showH = on; });
