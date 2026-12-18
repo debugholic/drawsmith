@@ -47,7 +47,7 @@ function musNormals(X, N) {
     for (const p of [a, b, c]) { N[p] += nx; N[p+1] += ny; N[p+2] += nz; } }
   for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i+1], N[i+2]) || 1; N[i] /= l; N[i+1] /= l; N[i+2] /= l; }
 }
-const TIGHT_ITS = 5, TIGHT_WIDE = 30, TIGHT_GAIN = 0.85, TIGHT_MASK_ITS = 12;
+const TIGHT_ITS = 5, TIGHT_WIDE = 30, TIGHT_GAIN = 0.85, TIGHT_MASK_ITS = 12, DEFN_CUT = 0, DEFN_GROOVE = 1.5;
 function musMush(V) {
   const M = MUS, n = MESH.count, Sm = M.tmp; Sm.set(V); musSmooth(Sm, M.mush.its, null); musNormals(Sm, M.N);
   const nb = M.mush.nb, MD = M.mush.D, N = M.N; (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
@@ -94,7 +94,8 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   // 3. 근육이 옮긴 몫(D)만 고르게 펴서 뼈 살 위에 더함
   for (let i = 0; i < n; i++) { const m = M.m[i]; for (let c = 0; c < 3; c++) { const k = 3*i+c; D[k] = (acc[k] - V[k]) * m + bul[k]; } }
   // 지방이 적을수록 살이 근육에 붙음: 근육 두께(B)에서 잔 굴곡(조금 편 것 - 많이 편 것)만 골라 법선 쪽으로 더함
-  const tight = Math.max(0, Math.min(1.5, (1 - FAT) / 0.6 + DEFN)), Bs = M.Bs || (M.Bs = new Float32Array(3 * n)), Bh = M.Bh || (M.Bh = new Float32Array(3 * n));
+  // 선명도(DEFN)는 근육 사이가 갈라지는 몫(잔 굴곡의 패인 쪽)만 더함. 솟은 쪽까지 키우면 근육마다 혹처럼 튀어나옴
+  const tightF = Math.max(0, Math.min(1.5, (1 - FAT) / 0.6)), tightD = Math.max(0, DEFN), tight = tightF + tightD, Bs = M.Bs || (M.Bs = new Float32Array(3 * n)), Bh = M.Bh || (M.Bh = new Float32Array(3 * n));
   if (tight > 0) { for (let i = 0; i < n; i++) { const k = 3 * i; Bs[k] = Bs[k+1] = Bs[k+2] = Bd[i]; }
     musSmooth(Bs, TIGHT_ITS, null); Bh.set(Bs); musSmooth(Bh, TIGHT_WIDE, null); }
   musSmooth(D, M.its, null);
@@ -102,15 +103,15 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   musSmooth(D, M.edge.its, M.edge.M);                     // 근육 사이 경계
   for (let k = 0; k < 3 * n; k++) V[k] += D[k];
   musMush(V);   // 살 전체를 고르게 펴고 쉬는 살결을 다시 얹음
-  if (tight > 0) { const N = M.Ns, dm = M.defm, g = tight * TIGHT_GAIN, Mk = tightMask(M, n);
-    for (let i = 0; i < n; i++) { const s = g * dm[i] * Mk[i] * (Bs[3*i] - Bh[3*i]); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
+  if (tight > 0) { const N = M.Ns, dm = M.defm, gF = tightF * TIGHT_GAIN, gD = tightD * TIGHT_GAIN * DEFN_CUT, Mk = tightMask(M, n);
+    for (let i = 0; i < n; i++) { const d = Bs[3*i] - Bh[3*i], s = dm[i] * Mk[i] * (gF * d + gD * Math.min(0, d)); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 5. 근육이 불어난 몫: 근육 하나가 통째로 고르게 커지게 넓게 펴서 법선 쪽으로 (솟은 곳만 더 솟지 않게).
   //    근육 위 살·지방층도 함께 두꺼워짐: 뼈에서 살까지의 두께(T)에 비례해 몸 전체가 고르게 (근육 자리만 부풀어 늘린 듯 보이지 않게)
   if (grow) { const W = M.Ws || (M.Ws = new Float32Array(3 * n)); for (let i = 0; i < n; i++) W[3*i] = W[3*i+1] = W[3*i+2] = Sw[i];
     musSmooth(W, M.swell ? M.swell.its : 20, null); const K = M.swell ? M.swell.M : null, T = M.swell ? M.swell.T : null, tg = M.swell ? M.swell.tg : 0, N = M.Ns, k = MUSC - 1;
     for (let i = 0; i < n; i++) { const s = k * (W[3*i] * (K ? K[i] : 1) + (T ? tg * T[i] : 0)); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
-  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * (FAT - 1) + 0.8 * DEFN));
+  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * (FAT - 1)) + DEFN_GROOVE * DEFN);   // 선명도는 근육 사이 골만 깊게
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   if (FAT !== 1) { const Fm = M.fat.M, fd = M.fat.d * (FAT - 1); for (let i = 0; i < n; i++) { const s = fd * Fm[i]; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 8. 젖꼭지처럼 작은 생김새는 근육·지방이 옮긴 몫을 둘레와 고르게 받아 통째로 실려 감 (패이거나 둘레에 판이 서지 않게)
