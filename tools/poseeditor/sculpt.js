@@ -3,7 +3,9 @@
 // 근육 층 앞에 넣으면 살 고르기가 당긴 모양을 지워 버려서 뒤에 더함. 몸 파일에 넣으면 근육 자료가 그 모양을 바탕으로 다시 계산됨.
 // 저장하면 원래 정점 번호와 몸 단위로 된 target 줄 글이 나옴 (몸 파일 targets에 넣는 형식).
 let SC = null, SC_V0 = null, SC_PAR = null, scOn = false, scDrag = null, scUndo = [], scMir = null, SC_BASE = null;
-const scKey = () => { if (!MESH) return ''; let h = 0; for (let i = 0; i < 3 * MESH.count; i++) h += SC_V0[i] * (i % 7 + 1); return 'sculpt_' + MESH.count + '_' + h.toFixed(3) + (MUS && MUS.base ? '_base' : ''); };   // 몸 메시가 바뀌면 다른 열쇠, 기본 겉모양이 들어간 몸은 그 위에 당긴 값만 따로
+const scKey = () => { if (!MESH) return ''; let h = 0; for (let i = 0; i < 3 * MESH.count; i++) h += SC_V0[i] * (i % 7 + 1);
+  let b = 0; const BD = MUS && MUS.base ? MUS.base.D : null; if (BD) for (let i = 0; i < 3 * MESH.count; i++) b += BD[i] * (i % 5 + 1);
+  return 'sculpt_' + MESH.count + '_' + h.toFixed(3) + (BD ? '_base' + b.toFixed(3) : ''); };   // 몸 메시가 바뀌면 다른 열쇠, 기본 겉모양이 들어간 몸은 그 위에 당긴 값만 따로 (기본 겉모양에 당긴 값을 넣고 나면 옛 당긴 값이 두 번 얹히지 않게 기본 겉모양도 열쇠에 넣음)
 function sculptInit() {
   if (!MESH || SC) return;
   const nb = MESH.count, nt = MESH.total, FP = MUS && MUS.fine ? MUS.fine.P : null;
