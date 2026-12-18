@@ -60,7 +60,7 @@ from drawsmith.figure import mass as fm
 
 FORMAT = "drawsmith.bodymesh/1"
 MESH_FORMAT = "drawsmith.mesh/1"
-KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "reweight", "helpers", "correct", "note"}
+KEYS = {"format", "mesh", "targets", "rig", "place", "sides", "aim", "bend", "scale", "keep", "reweight", "helpers", "correct", "landmarks", "note"}   # landmarks: 이름 붙인 정점 번호 (편집기 등이 씀, 여기서는 읽지 않음)
 
 
 class BodyMeshError(Exception):
