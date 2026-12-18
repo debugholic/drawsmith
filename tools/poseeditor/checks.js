@@ -23,7 +23,8 @@ function inside(h, p) {
 const R = D.ranges, LIM = {
   'elbow': {flex: [-R.elbow.extension, R.elbow.flexion], hinge: 12, ...(R.forearm ? {twL: [-R.forearm.supination, R.forearm.pronation]} : {})},   // 비틀림 = 아래팔 엎침(+)·뒤침(-)
   'knee': {flex: [-R.knee.extension, R.knee.flexion], hinge: 12, twL: [-25, 25]},   // 무릎 비틀림: 굽혔을 때 정강이 돌림 (판단값)
-  'ankle': {flex: [-R.ankle.plantarflexion, R.ankle.dorsiflexion], abL: R.ankle.inversion != null ? [-R.ankle.inversion, R.ankle.eversion] : [-35, 15], twL: [-25, 25]},   // 벌림 = 안쪽 들림(−)·바깥 들림, 비틀림 = 발끝 돌림 (판단값)
+  // 발목 축 (렌더로 확인): 비틀림 = 발 긴 축 둘레 옆 기울기 (− 안쪽 들림·+ 바깥 들림), 벌림 = 세로축 둘레 발끝 돌림 (+ 바깥)
+  'ankle': {flex: [-R.ankle.plantarflexion, R.ankle.dorsiflexion], twL: R.ankle.inversion != null ? [-R.ankle.inversion, R.ankle.eversion] : [-35, 15], abL: [-20, 20]},   // 발끝 돌림 ±20 (판단값)
   'wrist': {flex: [-R.wrist.extension, R.wrist.flexion], ...(R.wrist.ulnar_deviation != null ? {abL: [-R.wrist.ulnar_deviation, R.wrist.radial_deviation]} : {}), twL: [-5, 5]},   // 손목 자체 비틀림은 거의 없음
   'hip': {flex: [-R.hip.extension, R.hip.flexion], abL: [-R.hip.adduction, R.hip.abduction], twL: [-R.hip.external_rotation, R.hip.internal_rotation]},
   'shoulder': {flex: [-R.shoulder.extension, R.shoulder.flexion], abL: [-R.shoulder.adduction, R.shoulder.abduction], twL: [-R.shoulder.external_rotation, R.shoulder.internal_rotation]},
