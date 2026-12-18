@@ -173,6 +173,11 @@ class BodyMeshTest(unittest.TestCase):
         self.assertEqual(bend_angle({"value": "hand.left.spread", "default": {"mul": [-1, 4]}}, ang, "a", {}), -4.0)
         with self.assertRaises(BodyMeshError):
             bend_angle({"mul": ["x", 2]}, ang, "a")
+        # {"max"}·{"min"}: 발가락처럼 굽힘(+)과 젖힘(−)을 마디마다 다르게 나눌 때
+        v = {"value": "foot.left.toes"}
+        self.assertEqual(bend_angle({"max": [0, v]}, ang, "a", {"foot.left.toes": -30}), 0.0)
+        self.assertEqual(bend_angle({"min": [0, v]}, ang, "a", {"foot.left.toes": -30}), -30.0)
+        self.assertEqual(bend_angle({"add": [{"mul": [0.5, {"max": [0, v]}]}, {"min": [0, v]}]}, ang, "a", {"foot.left.toes": 40}), 20.0)
 
     def test_two_bends_on_one_bone_apply_in_order(self):
         # 한 뼈에 bend 둘 (벌림 다음 굽힘): 적힌 차례대로 돌림. 같은 축이면 각도가 더해진 것과 같음.

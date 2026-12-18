@@ -103,6 +103,8 @@ function bendAngle(a) {
   if (typeof a === 'number') return a;
   if (a.add) return a.add.reduce((t, x) => t + bendAngle(x), 0);
   if (a.mul) return a.mul[0] * bendAngle(a.mul[1]);
+  if (a.max) return Math.max(...a.max.map(bendAngle));
+  if (a.min) return Math.min(...a.min.map(bendAngle));
   if (a.value !== undefined) { const v = (pose.values || {})[a.value]; return v !== undefined ? v : bendAngle(a.default ?? 0); }
   const r = (pose.rotations || {})[a.pose[0]] || {}; return r[a.pose[1]] !== undefined ? r[a.pose[1]] : bendAngle(a.default ?? 0);
 }
@@ -843,7 +845,7 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
 tog('t_mesh', on => { if (body) body.visible = on; });
 tog('t_bone', on => { bones.visible = on; });
-for (const [id, set] of [['mus_m', v => { MUSC = v; }], ['mus_f', v => { FAT = v; }]]) {
+for (const [id, set] of [['mus_m', v => { MUSC = v; }], ['mus_f', v => { FAT = v; }], ['mus_d', v => { DEFN = v; }]]) {
   const el = $(id), o = $(id + '_o'); el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); update(); });
 }
 tog('t_hand', on => { showH = on; });

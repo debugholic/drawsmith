@@ -165,7 +165,8 @@ def _about(R, p) -> np.ndarray:
 def bend_angle(a, angles: dict, w: str, values: dict | None = None) -> float:
     """bend 각도: 숫자, {"pose": [관절, 축], "default": 각도} = 자세 rotations 값 (없으면 default, 그것도 없으면 0),
     {"value": 이름, "default": 각도} = 자세 values 값 (없으면 default, 그것도 없으면 0),
-    {"add": [각도, ...]} = 합, {"mul": [수, 각도]} = 곱."""
+    {"add": [각도, ...]} = 합, {"mul": [수, 각도]} = 곱, {"max": [...]}·{"min": [...]} = 가장 큰·작은 값
+    (예: 굽힐 때와 젖힐 때 마디마다 몫을 다르게)."""
     if isinstance(a, (int, float)) and not isinstance(a, bool):
         return float(a)
     if isinstance(a, dict) and "pose" in a and set(a) <= {"pose", "default"} and isinstance(a["pose"], list) \
@@ -185,8 +186,11 @@ def bend_angle(a, angles: dict, w: str, values: dict | None = None) -> float:
     if isinstance(a, dict) and set(a) == {"mul"} and isinstance(a["mul"], list) and len(a["mul"]) == 2 \
             and isinstance(a["mul"][0], (int, float)) and not isinstance(a["mul"][0], bool):
         return float(a["mul"][0]) * bend_angle(a["mul"][1], angles, w + ".mul[1]", values)
+    for k, f in (("max", max), ("min", min)):
+        if isinstance(a, dict) and set(a) == {k} and isinstance(a[k], list) and a[k]:
+            return f(bend_angle(x, angles, f"{w}.{k}[{i}]", values) for i, x in enumerate(a[k]))
     raise BodyMeshError('angle은 숫자, {"pose": [관절, "flex"|"abduct"|"twist"], "default": 각도}, '
-                        '{"value": 이름, "default": 각도}, {"add": [...]}, {"mul": [수, 각도]} 중 하나여야 합니다.', w)
+                        '{"value": 이름, "default": 각도}, {"add": [...]}, {"mul": [수, 각도]}, {"max": [...]}, {"min": [...]} 중 하나여야 합니다.', w)
 
 
 def keep_zones(items, bones: dict, wts: dict, n: int, aims, order: list) -> list:
