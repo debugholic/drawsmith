@@ -197,7 +197,9 @@ for it in bm.correct_items(spec, base, bones, n):
                  "r": (r / np.linalg.norm(r)).tolist(), "s": it["sigma"], "K": ks})
 mesh = {"count": m, "keep": keep, "correct": corr, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
         "V": b64(Vl), "I": b64(tri), "K": K, "BI": b64(idx), "BW": b64(wt), "HW": b64(hw), "PJ": b64(pj),
-        "license": "MakeHuman 1.1 base mesh and targets, CC0"}
+        "license": "MakeHuman 1.1 base mesh and targets, CC0",
+        "vid": b64(np.array(used, np.uint16)), "unit": float(unit),   # 당기기 붓: 원래 정점 번호와 몸 단위 (저장한 값을 target으로)
+        "landmarks": {k: remap[int(v)] for k, v in (spec.get("landmarks") or {}).items() if int(v) in remap}}
 if ARGS.muscle:
     mesh["muscle"] = json.load(open(ARGS.muscle))
 print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘린 무게 최대", round(lost, 4), file=sys.stderr)
@@ -206,7 +208,7 @@ print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘�
 od = Path(ARGS.out); od.mkdir(parents=True, exist_ok=True)
 json.dump(mesh, open(od / "mesh.json", "w"))
 page = (HERE / "page.html").read_text(encoding="utf-8")
-for key, f in (("__SOLVER__", ("solver.js",)), ("__CHECKS__", ("checks.js",)), ("__APP__", ("muscle.js", "app.js"))):
+for key, f in (("__SOLVER__", ("solver.js",)), ("__CHECKS__", ("checks.js",)), ("__APP__", ("muscle.js", "app.js", "sculpt.js"))):
     page = page.replace(key, "\n".join((HERE / x).read_text(encoding="utf-8") for x in f))
 page = page.replace("__DATA__", json.dumps(out, ensure_ascii=False).replace("<", "\\u003c"))
 (od / "index.html").write_text(page, encoding="utf-8")
