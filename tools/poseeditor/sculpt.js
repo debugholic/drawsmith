@@ -28,10 +28,13 @@ function sculptInit() {
   try { const t = localStorage.getItem(scKey()); if (t) { scRead(t, true); setMsg('지난번에 당긴 메시를 불러왔습니다'); } } catch {}
 }
 function scApply() { update(); }
+const SC_NIP_FILL = 150;   // 젖꼭지 자리 메우는 횟수
 function scBases() {   // 근육 자료에 든 기본 겉모양들 (쉬는 자세 기준 정점 옮김, 저마다 근육량·체지방에 따른 무게): 잘게 나눈 정점은 두 부모 가운데
   if (!MUS || !MESH) return []; if (SC_BASE) return SC_BASE;
   const nb = MESH.count, nt = MESH.total, FP = MUS.fine ? MUS.fine.P : null;
   SC_BASE = [MUS.base, ...(MUS.bases || [])].filter(B => B).map(B => { const X = new Float32Array(3 * nt); X.set(B.D.subarray(0, 3 * nb));
+    // 젖꼭지는 맨 마지막에 몸 메시 그대로 얹음: 겉모양이 젖꼭지 둘레에서 따로 움직인 몫(둘레만 꺼지거나 솟아 생긴 분화구·원뿔)은 둘레 값으로 메워 통째로 실어 감
+    if (MUS.ride) musSmooth(X, SC_NIP_FILL, MUS.ride.M);
     for (let j = 0; FP && j < nt - nb; j++) for (let c = 0; c < 3; c++) X[3*(nb+j)+c] = 0.5 * (X[3*FP[2*j]+c] + X[3*FP[2*j+1]+c]);
     return {B, X}; });
   return SC_BASE;
