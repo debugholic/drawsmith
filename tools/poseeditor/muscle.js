@@ -57,7 +57,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   const SS = M.strands.map(s => {
     const A = musJoint(s.a), B = musJoint(s.b), o = add(A.P, mv(A.R, sub(s.ap, A.p0))), e = add(B.P, mv(B.R, sub(s.bp, B.p0)));
     const ab = sub(e, o), L = norm(ab), a = mul(ab, 1 / L), kk = L / s.L0;
-    return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(1.6, Math.max(0.3, Math.pow(kk, -1.5)))};
+    return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(1.3, Math.max(0.3, Math.pow(kk, -1.5)))};
   });
   // 2. 살을 가닥에 맞춰 옮기고 근육 두께를 더함
   // 근육량 1을 넘는 몫은 근육마다 정한 비율(EX)로 근육 전체를 고르게 부풀림 (아래 5). 결의 굴곡은 근육량 1의 두께로만.
