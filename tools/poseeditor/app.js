@@ -178,6 +178,7 @@ function paint(bad) {
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
     MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
+    MESH.extra = {lm: m.landmarks || {}, vid: m.vid ? b64(m.vid, Uint16Array) : null, unit: m.unit || 1};   // 당기기 붓: 표시 정점, 원래 정점 번호, 몸 단위
     MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
     const FN = MUS && MUS.fine ? MUS.fine : null; MESH.total = m.count + (FN ? FN.n : 0);   // 잘게 나눈 자리의 새 정점은 원래 정점 뒤에
     if (FN) { const PJ = new Uint8Array(MESH.total); PJ.set(MESH.PJ); for (let j = 0; j < FN.n; j++) PJ[m.count + j] = PJ[FN.P[2*j]]; MESH.PJ = PJ; }
@@ -194,7 +195,7 @@ let C = null, need = true;
 function update() {
   C = checks();
   $('checks').innerHTML = C.out.map(([t, k]) => `<li class="${k}">${t}</li>`).join(''); showCom();
-  if (MESH) { const X = geo.attributes.position.array; muscleLayer(skin(X.subarray(0, 3 * MESH.count))); musFine(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
+  if (MESH) { const X = geo.attributes.position.array; muscleLayer(skin(X.subarray(0, 3 * MESH.count))); musFine(X); scPost(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;
