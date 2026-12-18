@@ -11,7 +11,8 @@ function musLoad(m) {
     m: f(m.m, Float32Array), sheets: m.sheets.map(s => ({its: s.its, M: f(s.M, Float32Array)})), edge: {its: m.edge.its, M: f(m.edge.M, Float32Array)},
     E: f(m.E, Uint16Array), mush: {its: m.mush.its, nb: f(m.mush.nb, Uint16Array), D: f(m.mush.D, Float32Array)},
     defm: m.defm ? f(m.defm, Float32Array) : new Float32Array(MESH.count).fill(1), groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)}, fat: {d: m.fat.d, M: f(m.fat.M, Float32Array)},
-    EX: m.EX ? f(m.EX, Float32Array) : null, swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array)} : null};
+    EX: m.EX ? f(m.EX, Float32Array) : null, swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array)} : null,
+    ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array)} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bp, s.ap))}));
   const n = MESH.count; M.deg = new Float32Array(n); for (let e = 0; e < M.E.length; e += 2) { M.deg[M.E[e]]++; M.deg[M.E[e + 1]]++; }
   M.tmp = new Float32Array(3 * n); M.acc = new Float32Array(3 * n); M.D = new Float32Array(3 * n); M.N = new Float32Array(3 * n); M.S = new Float32Array(3 * n);
@@ -61,6 +62,7 @@ function musMush(V) {
 function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   if (!MUS) return V;
   const n = MESH.count, M = MUS, acc = M.acc, D = M.D; acc.fill(0);
+  const V0 = M.ride ? (M.V0 || (M.V0 = new Float32Array(3 * n))) : null; if (V0) V0.set(V);
   // 1. 가닥마다 지금 양 끝
   const SS = M.strands.map(s => {
     const A = musJoint(s.a), B = musJoint(s.b), o = add(A.P, mv(A.R, sub(s.ap, A.p0))), e = add(B.P, mv(B.R, sub(s.bp, B.p0)));
@@ -110,5 +112,10 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * (FAT - 1) + 0.8 * DEFN));
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   if (FAT !== 1) { const Fm = M.fat.M, fd = M.fat.d * (FAT - 1); for (let i = 0; i < n; i++) { const s = fd * Fm[i]; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
+  // 8. 젖꼭지처럼 작은 생김새는 근육·지방이 옮긴 몫을 둘레와 고르게 받아 통째로 실려 감 (패이거나 둘레에 판이 서지 않게)
+  if (M.ride) { const R = M.ride.M, X = M.Rd || (M.Rd = new Float32Array(3 * n));
+    for (let k = 0; k < 3 * n; k++) X[k] = V[k] - V0[k];
+    musSmooth(X, M.ride.its, R);
+    for (let i = 0; i < n; i++) { if (!R[i]) continue; for (let c = 0; c < 3; c++) { const k = 3*i+c; V[k] = V0[k] + X[k]; } } }
   return V;
 }
