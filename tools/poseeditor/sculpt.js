@@ -2,8 +2,8 @@
 // 몸을 끌면 붓 둘레 정점이 부드럽게 따라옴. 당긴 값은 쉬는 자세 기준으로 두고, 근육 층을 얹은 뒤 뼈 회전을 따라 더함 (자세를 바꿔도 따라감).
 // 근육 층 앞에 넣으면 살 고르기가 당긴 모양을 지워 버려서 뒤에 더함. 몸 파일에 넣으면 근육 자료가 그 모양을 바탕으로 다시 계산됨.
 // 저장하면 원래 정점 번호와 몸 단위로 된 target 줄 글이 나옴 (몸 파일 targets에 넣는 형식).
-let SC = null, SC_V0 = null, SC_PAR = null, scOn = false, scDrag = null, scUndo = [], scMir = null;
-const scKey = () => { if (!MESH) return ''; let h = 0; for (let i = 0; i < 3 * MESH.count; i++) h += SC_V0[i] * (i % 7 + 1); return 'sculpt_' + MESH.count + '_' + h.toFixed(3); };   // 몸 메시가 바뀌면 다른 열쇠
+let SC = null, SC_V0 = null, SC_PAR = null, scOn = false, scDrag = null, scUndo = [], scMir = null, SC_BASE = null;
+const scKey = () => { if (!MESH) return ''; let h = 0; for (let i = 0; i < 3 * MESH.count; i++) h += SC_V0[i] * (i % 7 + 1); return 'sculpt_' + MESH.count + '_' + h.toFixed(3) + (MUS && MUS.base ? '_base' : ''); };   // 몸 메시가 바뀌면 다른 열쇠, 기본 겉모양이 들어간 몸은 그 위에 당긴 값만 따로
 function sculptInit() {
   if (!MESH || SC) return;
   const nb = MESH.count, nt = MESH.total, FP = MUS && MUS.fine ? MUS.fine.P : null;
@@ -26,9 +26,17 @@ function sculptInit() {
   try { const t = localStorage.getItem(scKey()); if (t) { scRead(t, true); setMsg('지난번에 당긴 메시를 불러왔습니다'); } } catch {}
 }
 function scApply() { update(); }
+function scBase() {   // 근육 자료에 든 기본 겉모양 (쉬는 자세 기준 정점 옮김): 잘게 나눈 정점은 두 부모 가운데
+  const B = MUS && MUS.base; if (!B || !MESH) return null; if (SC_BASE) return SC_BASE;
+  const nb = MESH.count, nt = MESH.total, FP = MUS.fine ? MUS.fine.P : null; SC_BASE = new Float32Array(3 * nt); SC_BASE.set(B.D.subarray(0, 3 * nb));
+  for (let j = 0; FP && j < nt - nb; j++) for (let c = 0; c < 3; c++) SC_BASE[3*(nb+j)+c] = 0.5 * (SC_BASE[3*FP[2*j]+c] + SC_BASE[3*FP[2*j+1]+c]);
+  return SC_BASE;
+}
 function scPost(X) {   // 근육 층·잘게 나누기 다음 (잘게 나눈 정점도 제 값으로 부드럽게): 쉬는 자세 기준 당긴 값을 뼈 회전으로 돌려 더함
-  if (!SC) return; let TS = null; const RC = new Map();
-  for (let i = 0; i < MESH.total; i++) { const x = SC[3*i], y = SC[3*i+1], z = SC[3*i+2]; if (!x && !y && !z) continue;
+  const B = MUS && MUS.base, bw = B ? Math.max(0, Math.min(1, B.c + B.m * (MUSC - 1) + B.f * (1 - FAT))) : 0;
+  if (bw && !SC) sculptInit();
+  if (!SC) return; const BS = bw ? scBase() : null; let TS = null; const RC = new Map();
+  for (let i = 0; i < MESH.total; i++) { let x = SC[3*i], y = SC[3*i+1], z = SC[3*i+2]; if (BS) { x += bw * BS[3*i]; y += bw * BS[3*i+1]; z += bw * BS[3*i+2]; } if (!x && !y && !z) continue;
     if (!TS) TS = boneT().TS; const pi = SC_PAR[i]; let R = RC.get(pi); if (!R) { R = scRot(pi, TS); RC.set(pi, R); }
     X[3*i] += R[0][0]*x + R[0][1]*y + R[0][2]*z; X[3*i+1] += R[1][0]*x + R[1][1]*y + R[1][2]*z; X[3*i+2] += R[2][0]*x + R[2][1]*y + R[2][2]*z; }
 }
