@@ -44,6 +44,7 @@ function musNormals(X, N) {
 }
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
+const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2;   // 젖꼭지 둘레 얇은 판 펴기: 한 번에 옮기는 몫, 횟수 배수
 const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 6, FAT_PER_MASS = 0.05;   // 근육량 5·체지방 1 = 따로 쳤을 때 체지방 1.2
 function musMush(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
   const M = MUS, n = MESH.count, Sm = M.tmp, its = P ? P.its : M.mush.its; Sm.set(V); musSmooth(Sm, its, null); musNormals(Sm, M.N);
@@ -123,15 +124,20 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     for (let i = 0; i < n; i++) { if (!R[i]) continue; for (let c = 0; c < 3; c++) { const k = 3*i+c; V[k] = V0[k] + X[k]; } }
     // 생김새 자체를 둥글게 다듬음: 몸 메시의 찡그린 결을 펴고 작은 둥근 봉우리를 얹음
     if (M.ride.S && M.ride.sits) {   // 마스크 안 가장자리만 골라 여러 번 (몸 전체를 돌지 않게)
-      const Sm = M.ride.S, E = M.E;
-      if (!M.rideE) { const L = []; for (let e = 0; e < E.length; e += 2) if (Sm[E[e]] || Sm[E[e+1]]) L.push(E[e], E[e+1]);
-        M.rideE = Uint32Array.from(L); M.rideV = Uint32Array.from([...new Set(L)].filter(i => Sm[i])); M.rideA = new Float32Array(3 * n); M.rideD = new Float32Array(n);
-        for (let e = 0; e < L.length; e += 2) { M.rideD[L[e]]++; M.rideD[L[e+1]]++; } }
-      const LE = M.rideE, LV = M.rideV, A = M.rideA, Dg = M.rideD;
-      for (let it = 0; it < M.ride.sits; it++) {
-        for (const i of LV) A[3*i] = A[3*i+1] = A[3*i+2] = 0;
-        for (let e = 0; e < LE.length; e += 2) { const a = 3 * LE[e], b = 3 * LE[e+1]; A[a] += V[b]; A[a+1] += V[b+1]; A[a+2] += V[b+2]; A[b] += V[a]; A[b+1] += V[a+1]; A[b+2] += V[a+2]; }
-        for (const i of LV) { const g = Sm[i], d = Dg[i] || 1; for (let c = 0; c < 3; c++) { const k = 3*i+c; V[k] += g * (A[k] / d - V[k]); } } } }
+      // 얇은 판처럼 펴기(굽음의 변화만 없앰): 둘레 가슴의 둥근 굽음을 그대로 이어받아, 막처럼 펴서 평평한 원판이 서지 않게
+      const Sm = M.ride.S, E = M.E, deg = M.deg;
+      if (!M.rideE) { const r1 = new Uint8Array(n); for (let e = 0; e < E.length; e += 2) if (Sm[E[e]] || Sm[E[e+1]]) r1[E[e]] = r1[E[e+1]] = 1;
+        const L = []; for (let e = 0; e < E.length; e += 2) if (r1[E[e]] || r1[E[e+1]]) L.push(E[e], E[e+1]);
+        M.rideE = Uint32Array.from(L); M.rideR = Uint32Array.from([...new Set(L)].filter(i => r1[i])); M.rideV = M.rideR.filter(i => Sm[i]);
+        M.rideA = new Float32Array(3 * n); M.rideL = new Float32Array(3 * n); }
+      const LE = M.rideE, LR = M.rideR, LV = M.rideV, A = M.rideA, Lp = M.rideL;
+      const lap = (X, Y) => { for (const i of LR) A[3*i] = A[3*i+1] = A[3*i+2] = 0;
+        for (let e = 0; e < LE.length; e += 2) { const a = 3 * LE[e], b = 3 * LE[e+1]; A[a] += X[b]; A[a+1] += X[b+1]; A[a+2] += X[b+2]; A[b] += X[a]; A[b+1] += X[a+1]; A[b+2] += X[a+2]; }
+        for (const i of LR) { const d = deg[i] || 1; for (let c = 0; c < 3; c++) { const k = 3*i+c; Y[k] = A[k] / d - X[k]; } } };
+      for (let it = 0; it < M.ride.sits * RIDE_PLATE_X; it++) {
+        lap(V, Lp);
+        lap(Lp, M.rideB || (M.rideB = new Float32Array(3 * n)));
+        const B = M.rideB; for (const i of LV) { const g = RIDE_PLATE_MU * Sm[i]; for (let c = 0; c < 3; c++) { const k = 3*i+c; V[k] -= g * B[k]; } } } }
     if (M.ride.bump) { const Bp = M.ride.bump, N = M.VN; musNormals(V, N);   // 편 뒤의 법선으로 (찡그린 결의 법선이면 봉우리가 비뚤어짐)
       for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; V[3*i] += b * N[3*i]; V[3*i+1] += b * N[3*i+1]; V[3*i+2] += b * N[3*i+2]; } } }
   return V;
