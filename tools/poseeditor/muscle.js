@@ -60,6 +60,9 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   });
   // 2. 살을 가닥에 맞춰 옮기고 근육 두께를 더함
   const th = M.thick * MUSC, bul = M.tmp, Bd = M.Bd || (M.Bd = new Float32Array(n)); bul.fill(0); Bd.fill(0);
+  // 근육 두께를 가닥 축에서 살까지의 방향으로만 얹으면, 팔을 벌리거나 뒤로 젖혀 가닥 축이 살 아래로 비껴갈 때
+  // 대흉근 아래쪽 두께가 몸 안으로 들어가고 위쪽만 솟아 가슴이 턱처럼 무너짐. 그래서 살 법선도 함께 봄.
+  const VN = M.VN || (M.VN = new Float32Array(3 * n)); musNormals(V, VN);
   for (let e = 0; e < M.n; e++) {
     const vi = M.EV[e], g = SS[M.EK[e]], t = M.ET[e], w = M.EW[e];
     // 뼈로 옮긴 살을 지금 가닥 축에 수선으로 내려, 축에서 떨어진 몫만 늘이고 줄임.
@@ -67,8 +70,11 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     const p = [V[3*vi], V[3*vi+1], V[3*vi+2]], ft = add(g.o, mul(g.a, dot(sub(p, g.o), g.a))), rr = sub(p, ft);
     const sc = 1 + (g.sv - 1) * Math.sin(Math.PI * t);
     for (let c = 0; c < 3; c++) acc[3*vi+c] += w * (ft[c] + sc * rr[c]);
-    const rl = norm(rr) || 1, bw = M.EG[e] * g.kf * th / rl;
-    for (let c = 0; c < 3; c++) bul[3*vi+c] += bw * rr[c];
+    // 가닥 축 방향이 살 법선과 맞으면(팔다리) 그대로, 어긋날수록 법선 쪽으로
+    const rl = norm(rr) || 1, nx = VN[3*vi], ny = VN[3*vi+1], nz = VN[3*vi+2], cs = (rr[0]*nx + rr[1]*ny + rr[2]*nz) / rl;
+    const s = Math.min(1, Math.max(0, (0.9 - cs) / 0.5)), dx = (1-s)*rr[0]/rl + s*nx, dy = (1-s)*rr[1]/rl + s*ny, dz = (1-s)*rr[2]/rl + s*nz;
+    const bw = M.EG[e] * g.kf * th / (Math.hypot(dx, dy, dz) || 1);
+    bul[3*vi] += bw * dx; bul[3*vi+1] += bw * dy; bul[3*vi+2] += bw * dz;
     Bd[vi] += (M.ED ? M.ED[e] : M.EG[e]) * g.kf * th;   // 드러나는 세기는 근육마다 따로
   }
   // 3. 근육이 옮긴 몫(D)만 고르게 펴서 뼈 살 위에 더함
