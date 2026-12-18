@@ -10,6 +10,7 @@ function musLoad(m) {
     EV: f(m.EV, Uint16Array), EK: f(m.EK, Uint16Array), EW: f(m.EW, Float32Array), ET: f(m.ET, Float32Array), EG: f(m.EG, Float32Array), ED: m.ED ? f(m.ED, Float32Array) : null,
     m: f(m.m, Float32Array), sheets: m.sheets.map(s => ({its: s.its, M: f(s.M, Float32Array)})), edge: {its: m.edge.its, M: f(m.edge.M, Float32Array)},
     E: f(m.E, Uint16Array), mush: {its: m.mush.its, nb: f(m.mush.nb, Uint16Array), D: f(m.mush.D, Float32Array)},
+    skin: m.skin ? {its: m.skin.its, D: f(m.skin.D, Float32Array)} : null,
     defm: m.defm ? f(m.defm, Float32Array) : new Float32Array(MESH.count).fill(1), groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)}, fat: {d: m.fat.d, M: f(m.fat.M, Float32Array)},
     EX: m.EX ? f(m.EX, Float32Array) : null, swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0} : null,
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
@@ -48,9 +49,9 @@ function musNormals(X, N) {
   for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i+1], N[i+2]) || 1; N[i] /= l; N[i+1] /= l; N[i+2] /= l; }
 }
 const TIGHT_ITS = 5, TIGHT_WIDE = 30, TIGHT_GAIN = 0.85, TIGHT_MASK_ITS = 12, DEFN_CUT = 0, DEFN_GROOVE = 1.5;
-function musMush(V) {
-  const M = MUS, n = MESH.count, Sm = M.tmp; Sm.set(V); musSmooth(Sm, M.mush.its, null); musNormals(Sm, M.N);
-  const nb = M.mush.nb, MD = M.mush.D, N = M.N; (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
+function musMush(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
+  const M = MUS, n = MESH.count, Sm = M.tmp, its = P ? P.its : M.mush.its; Sm.set(V); musSmooth(Sm, its, null); musNormals(Sm, M.N);
+  const nb = M.mush.nb, MD = P ? P.D : M.mush.D, N = M.N; if (!P) (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
   for (let i = 0; i < n; i++) {
     const p = 3 * i, q = 3 * nb[i], nx = N[p], ny = N[p+1], nz = N[p+2];
     let tx = Sm[q] - Sm[p], ty = Sm[q+1] - Sm[p+1], tz = Sm[q+2] - Sm[p+2]; const dn = tx*nx + ty*ny + tz*nz; tx -= dn*nx; ty -= dn*ny; tz -= dn*nz;
@@ -62,6 +63,8 @@ function musMush(V) {
 function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   if (!MUS) return V;
   const n = MESH.count, M = MUS, acc = M.acc, D = M.D; acc.fill(0);
+  // 0. 피부 정리: 뼈가 끌고 온 살을 넓게 편 뒤 쉬는 자세의 살결을 다시 얹음. 관절 둘레 찌그러짐·꺼짐(자세 탓)을 근육·살 층보다 먼저 없앰
+  if (M.skin) musMush(V, M.skin);
   const V0 = M.ride ? (M.V0 || (M.V0 = new Float32Array(3 * n))) : null; if (V0) V0.set(V);
   // 1. 가닥마다 지금 양 끝
   const SS = M.strands.map(s => {
