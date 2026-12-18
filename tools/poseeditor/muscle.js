@@ -137,12 +137,14 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     const bd = F.B && FE > 1 ? F.bd * (FE - 1) : 0;   // 살찔수록 가슴살·뱃살이 따로 더 붙음
     // 모양 지도: 근육이 커지고 살이 빠질수록 드러나는 모양(가슴 근육 윤곽, 옆구리) 또는 늘 있는 모양. 무게 = c + m·(근육량-1) + f·(1-체지방), 0~1
     const SH = (M.shapes || []).map(sh => ({M: sh.M, w: Math.max(0, Math.min(1, sh.c + sh.m * (MUSC - 1) + sh.f * (1 - FE)))})).filter(sh => sh.w > 0);
-    const X = M.tmp; for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); let s = fd * m + (F.K ? F.kd * F.K[i] : 0) + (bd ? bd * F.B[i] : 0) - (wd ? wd * F.W[i] : 0); for (const sh of SH) s += sh.w * sh.M[i]; X[3*i] = s * N[3*i]; X[3*i+1] = s * N[3*i+1]; X[3*i+2] = s * N[3*i+2]; }
+    const X = M.tmp; for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); let s = fd * m + (F.K ? F.kd * F.K[i] : 0) + (bd ? bd * F.B[i] : 0) - (wd ? wd * F.W[i] : 0); X[3*i] = s * N[3*i]; X[3*i+1] = s * N[3*i+1]; X[3*i+2] = s * N[3*i+2]; }
     //    내장 지방은 배 벽을 통째로 밀어냄: 넓게 편 법선 쪽으로 (배꼽 둘레 오목한 면의 법선을 따라 밀면 배꼽 둘레에 판이 섬)
     if (vd) { const VN = M.vN || (M.vN = new Float32Array(3 * n)); VN.set(N); musSmooth(VN, VISC_NSMOOTH, null);
       for (let i = 0; i < n; i++) { const v = F.V[i]; if (!v) continue; const a = 3*i, l = Math.hypot(VN[a], VN[a+1], VN[a+2]) || 1, s = vd * v / l; X[a] += s * VN[a]; X[a+1] += s * VN[a+1]; X[a+2] += s * VN[a+2]; } }
     musSmooth(X, FAT_SMOOTH, null); if (F.nav) musSmooth(X, 40, F.nav);   // 배꼽처럼 오목한 곳은 둘레와 같은 쪽으로 통째로 (법선대로 밀면 오목이 뒤집혀 솟음)
     for (let k = 0; k < 3 * n; k++) V[k] += X[k];
+    // 모양 지도는 지방층처럼 넓게 펴지 않고 그대로 (펴면 윤곽이 뭉개져 거의 안 보임)
+    for (const sh of SH) for (let i = 0; i < n; i++) { const s = sh.w * sh.M[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; }
     //    팔꿈치·무릎처럼 마디가 접히는 곳은 살이 차오르며 턱이 메워짐: 늘였다 줄였다 번갈아 펴서 (Taubin) 굵기는 그대로, 위팔·아래팔 사이 턱만 매끈하게
     if (F.J && FE > 1) { const g = Math.min(1, (FE - 1) / 2), J = F.J, A = M.fjA || (M.fjA = new Float32Array(n)), B = M.fjB || (M.fjB = new Float32Array(n));
       for (let i = 0; i < n; i++) { A[i] = 0.5 * g * J[i]; B[i] = -0.53 * g * J[i]; }
