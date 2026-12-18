@@ -2,7 +2,7 @@
 // 근육 가닥은 양 끝이 관절에 붙어 그 관절을 따라감. 살은 쉬는 자세에서 가까운 가닥에 묶이고,
 // 가닥이 줄면 축에서 멀어져 두꺼워지고 늘면 가까워져 얇아짐. 그 위를 고르게 편 뒤 쉬는 살결을 다시 얹고, 근육 사이 골과 지방층을 더함.
 // 근육 자리·두께·지방 분포는 mesh.json의 muscle 자료에서만 옴.
-let MUS = null, MUSC = 1, FAT = 1;
+let MUS = null, MUSC = 1, FAT = 1, DEFN = 0;   // DEFN: 지방과 따로 더하는 선명도 (잔 굴곡·골)
 function musLoad(m) {
   if (!m) return null;
   const f = (s, T) => b64(s, T);
@@ -21,6 +21,14 @@ function musJoint(j) {   // 이 관절의 쉬는 자세 대비 돌림과 자리
   const i = IDX[j], r = MUS.rest[j], R = mm(S.W[i], tr(r.R)); return {P: S.P[i], R, p0: r.p};
 }
 // 가장자리 무게 평균으로 고르게 (self 0.5 + 이웃 평균 0.5) 또는 마스크 몫만큼 이웃 평균 쪽으로
+// 잔 굴곡은 근육 안쪽에만: 근육이 끝나 맨살로 넘어가는 곳(엉덩이→허벅지, 무릎 위 등)에서는 굴곡이 턱·골로 남지 않게 줄임
+function tightMask(M, n) {
+  if (M.tmk) return M.tmk;
+  const A = new Float32Array(3 * n); for (let i = 0; i < n; i++) A[3*i] = A[3*i+1] = A[3*i+2] = M.m[i];
+  musSmooth(A, TIGHT_MASK_ITS, null);
+  const K = new Float32Array(n); for (let i = 0; i < n; i++) { const t = Math.max(0, Math.min(1, (A[3*i] - 0.55) / 0.4)); K[i] = t * t * (3 - 2 * t); }
+  return (M.tmk = K);
+}
 function musSmooth(X, its, mask) {
   const E = MUS.E, deg = MUS.deg, S_ = MUS.S, n = MESH.count;
   for (let it = 0; it < its; it++) {
@@ -38,7 +46,7 @@ function musNormals(X, N) {
     for (const p of [a, b, c]) { N[p] += nx; N[p+1] += ny; N[p+2] += nz; } }
   for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i+1], N[i+2]) || 1; N[i] /= l; N[i+1] /= l; N[i+2] /= l; }
 }
-const TIGHT_ITS = 4, TIGHT_WIDE = 30, TIGHT_GAIN = 0.8;
+const TIGHT_ITS = 5, TIGHT_WIDE = 30, TIGHT_GAIN = 0.85, TIGHT_MASK_ITS = 12;
 function musMush(V) {
   const M = MUS, n = MESH.count, Sm = M.tmp; Sm.set(V); musSmooth(Sm, M.mush.its, null); musNormals(Sm, M.N);
   const nb = M.mush.nb, MD = M.mush.D, N = M.N; (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
@@ -84,7 +92,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   // 3. 근육이 옮긴 몫(D)만 고르게 펴서 뼈 살 위에 더함
   for (let i = 0; i < n; i++) { const m = M.m[i]; for (let c = 0; c < 3; c++) { const k = 3*i+c; D[k] = (acc[k] - V[k]) * m + bul[k]; } }
   // 지방이 적을수록 살이 근육에 붙음: 근육 두께(B)에서 잔 굴곡(조금 편 것 - 많이 편 것)만 골라 법선 쪽으로 더함
-  const tight = Math.max(0, Math.min(1, (1 - FAT) / 0.6)), Bs = M.Bs || (M.Bs = new Float32Array(3 * n)), Bh = M.Bh || (M.Bh = new Float32Array(3 * n));
+  const tight = Math.max(0, Math.min(1.5, (1 - FAT) / 0.6 + DEFN)), Bs = M.Bs || (M.Bs = new Float32Array(3 * n)), Bh = M.Bh || (M.Bh = new Float32Array(3 * n));
   if (tight > 0) { for (let i = 0; i < n; i++) { const k = 3 * i; Bs[k] = Bs[k+1] = Bs[k+2] = Bd[i]; }
     musSmooth(Bs, TIGHT_ITS, null); Bh.set(Bs); musSmooth(Bh, TIGHT_WIDE, null); }
   musSmooth(D, M.its, null);
@@ -92,14 +100,14 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   musSmooth(D, M.edge.its, M.edge.M);                     // 근육 사이 경계
   for (let k = 0; k < 3 * n; k++) V[k] += D[k];
   musMush(V);   // 살 전체를 고르게 펴고 쉬는 살결을 다시 얹음
-  if (tight > 0) { const N = M.Ns, dm = M.defm, g = tight * TIGHT_GAIN;
-    for (let i = 0; i < n; i++) { const s = g * dm[i] * (Bs[3*i] - Bh[3*i]); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
+  if (tight > 0) { const N = M.Ns, dm = M.defm, g = tight * TIGHT_GAIN, Mk = tightMask(M, n);
+    for (let i = 0; i < n; i++) { const s = g * dm[i] * Mk[i] * (Bs[3*i] - Bh[3*i]); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 5. 근육이 불어난 몫: 근육 하나가 통째로 고르게 커지게 넓게 펴서 법선 쪽으로 (솟은 곳만 더 솟지 않게)
   if (grow) { const W = M.Ws || (M.Ws = new Float32Array(3 * n)); for (let i = 0; i < n; i++) W[3*i] = W[3*i+1] = W[3*i+2] = Sw[i];
     musSmooth(W, M.swell ? M.swell.its : 20, null); const K = M.swell ? M.swell.M : null, N = M.Ns, k = MUSC - 1;
     for (let i = 0; i < n; i++) { const s = k * W[3*i] * (K ? K[i] : 1); V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
-  const N = M.Ns, def = Math.max(0, Math.min(2, 1 + 0.8 * (MUSC - 1) - 0.8 * (FAT - 1)));
+  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * (FAT - 1) + 0.8 * DEFN));
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   if (FAT !== 1) { const Fm = M.fat.M, fd = M.fat.d * (FAT - 1); for (let i = 0; i < n; i++) { const s = fd * Fm[i]; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   return V;
