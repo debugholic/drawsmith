@@ -152,7 +152,8 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     const bd = F.B && FE > 1 ? F.bd * (FE - 1) : 0;   // 살찔수록 가슴살·뱃살이 따로 더 붙음
     // 모양 지도: 근육이 커지고 살이 빠질수록 드러나는 모양(가슴 근육 윤곽, 옆구리) 또는 늘 있는 모양. 무게 = c + m·(근육량-1) + f·(1-체지방), 0~1
     const SH = (M.shapes || []).map(sh => ({M: sh.M, w: Math.max(0, Math.min(1, sh.c + sh.m * (MUSC - 1) + sh.f * (1 - FE)))})).filter(sh => sh.w > 0);
-    const X = M.tmp, NN = musNavN(N); if (F.V && !M.fV) M.fV = new Float32Array(n); for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); let s = fd * m + (F.K ? F.kd * F.K[i] : 0) + (bd ? bd * F.B[i] : 0) - (wd ? wd * F.W[i] : 0); X[3*i] = s; X[3*i+1] = F.V ? F.V[i] : 0; X[3*i+2] = 0; }
+    //    L: 살이 빠질 때 줄어드는 몫 (어깨처럼 근육 위 살이 얇은 곳은 덜 빠짐)
+    const X = M.tmp, NN = musNavN(N); if (F.V && !M.fV) M.fV = new Float32Array(n); for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); if (fd < 0 && F.L) m *= F.L[i]; let s = fd * m + (F.K ? F.kd * F.K[i] : 0) + (bd ? bd * F.B[i] : 0) - (wd ? wd * F.W[i] : 0); X[3*i] = s; X[3*i+1] = F.V ? F.V[i] : 0; X[3*i+2] = 0; }
     if (F.nav) musSmooth(X, NAV_FAT_ITS, musNavB());   // 지방 두께·내장 지방 값을 배꼽 둘레에서 고르게
     for (let i = 0; i < n; i++) { const s = X[3*i]; if (F.V) M.fV[i] = X[3*i+1]; X[3*i] = s * NN[3*i]; X[3*i+1] = s * NN[3*i+1]; X[3*i+2] = s * NN[3*i+2]; }
     //    내장 지방은 배 벽을 통째로 밀어냄: 넓게 편 법선 쪽으로 (배꼽 둘레 오목한 면의 법선을 따라 밀면 배꼽 둘레에 판이 섬)
