@@ -187,7 +187,7 @@ function paint(bad) {
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * MESH.total), 3));
     geo.setIndex(new THREE.BufferAttribute(FN ? FN.T : MESH.I, 1));
     body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0}));
-    scene.add(body); $('load').remove(); update();
+    musTexInit(geo, body.material, () => { need = true; }); scene.add(body); $('load').remove(); update();
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
 })();
 // ---------- 갱신 ----------
