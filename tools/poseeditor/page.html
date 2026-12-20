@@ -27,7 +27,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;padding:12p
 .inset b{position:absolute;left:6px;top:2px;font-size:12px;color:var(--mute)}
 #views{position:absolute;right:10px;top:10px;max-width:60%;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 #views button{min-height:40px;padding:4px 10px;font-size:14px}
-#mus_steps{gap:4px;margin:2px 0 6px}#mus_steps button{min-height:36px;padding:2px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+#mus_steps,#mus_builds{gap:4px;margin:2px 0 6px}#mus_steps button,#mus_builds button{min-height:36px;padding:2px 8px;font-size:13px;font-variant-numeric:tabular-nums}
 #load{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);color:var(--mute);font-size:14px}
 aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:14px}
 aside h2{font-size:15px;margin:0 0 4px}
@@ -109,7 +109,8 @@ textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,monospace;backgro
 <div class="sl"><span>근육량</span><input type="range" id="mus_m" min="0.3" max="5" step="0.05" value="1" aria-label="근육량"><output id="mus_m_o">1.00</output></div>
 <div class="sl"><span>체지방</span><input type="range" id="mus_f" min="0" max="5" step="0.05" value="1" aria-label="체지방량"><output id="mus_f_o">1.00</output></div>
 <div class="row" id="mus_steps" hidden aria-label="체지방 단계"></div>
-<p class="hint">1이 기본 몸. 체지방은 살·지방층 두께: 적을수록 살이 얇아져 근육 사이 골이 드러나고, 많을수록 두꺼워져 골을 메움. 단계 단추가 있으면 근육 자료가 정해 둔 체지방 값으로 바로 옮깁니다.</p>
+<div class="row" id="mus_builds" hidden aria-label="체형"></div>
+<p class="hint">1이 기본 몸. 체지방은 살·지방층 두께: 적을수록 살이 얇아져 근육 사이 골이 드러나고, 많을수록 두꺼워져 골을 메움. 단계 단추가 있으면 근육 자료가 정해 둔 체지방 값으로, 체형 단추가 있으면 근육량과 체지방을 함께 그 체형의 값으로 바로 옮깁니다.</p>
 </div>
 </div>
 <div>
