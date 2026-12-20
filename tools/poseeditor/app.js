@@ -181,6 +181,10 @@ function paint(bad) {
     MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
     MESH.extra = {lm: m.landmarks || {}, vid: m.vid ? b64(m.vid, Uint16Array) : null, unit: m.unit || 1};   // 당기기 붓: 표시 정점, 원래 정점 번호, 몸 단위
     MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
+    if (MUS && MUS.fat.steps.length) {   // 근육 자료가 준 체지방 단계 (이름, 체지방 값): 단추로 바로 옮김
+      const box = $('mus_steps'), el = $('mus_f'); box.hidden = false;
+      for (const [name, v] of MUS.fat.steps) { const b = document.createElement('button'); b.textContent = name; b.dataset.v = v; b.onclick = () => { el.value = v; el.dispatchEvent(new Event('input')); }; box.appendChild(b); }
+      markFatStep(); }
     const FN = MUS && MUS.fine ? MUS.fine : null; MESH.total = m.count + (FN ? FN.n : 0);   // 잘게 나눈 자리의 새 정점은 원래 정점 뒤에
     if (FN) { const PJ = new Uint8Array(MESH.total); PJ.set(MESH.PJ); for (let j = 0; j < FN.n; j++) PJ[m.count + j] = PJ[FN.P[2*j]]; MESH.PJ = PJ; }
     geo = new THREE.BufferGeometry();
@@ -863,8 +867,9 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
 tog('t_mesh', on => { if (body) body.visible = on; });
 tog('t_bone', on => { bones.visible = on; });
+function markFatStep() { for (const b of $('mus_steps').children) b.classList.toggle('on', Math.abs(+b.dataset.v - FAT) < 1e-6); }   // 지금 체지방 값과 같은 단계 단추를 켬
 for (const [id, set] of [['mus_m', v => { MUSC = v; }], ['mus_f', v => { FAT = v; }]]) {
-  const el = $(id), o = $(id + '_o'); el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); update(); });
+  const el = $(id), o = $(id + '_o'); el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); markFatStep(); update(); });
 }
 tog('t_hand', on => { showH = on; });
 function mirror(from, to) {
