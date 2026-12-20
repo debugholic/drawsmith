@@ -184,7 +184,11 @@ function paint(bad) {
     if (MUS && MUS.fat.steps.length) {   // 근육 자료가 준 체지방 단계 (이름, 체지방 값): 단추로 바로 옮김
       const box = $('mus_steps'), el = $('mus_f'); box.hidden = false;
       for (const [name, v] of MUS.fat.steps) { const b = document.createElement('button'); b.textContent = name; b.dataset.v = v; b.onclick = () => { el.value = v; el.dispatchEvent(new Event('input')); }; box.appendChild(b); }
-      markFatStep(); }
+      markMusBtns(); }
+    if (MUS && MUS.builds.length) {   // 근육 자료가 준 체형 (이름, 근육량, 체지방): 단추로 두 값을 한꺼번에 옮김
+      const box = $('mus_builds'); box.hidden = false;
+      for (const [name, mv, fv] of MUS.builds) { const b = document.createElement('button'); b.textContent = name; b.dataset.m = mv; b.dataset.f = fv; b.onclick = () => setBuild(mv, fv); box.appendChild(b); }
+      markMusBtns(); }
     const FN = MUS && MUS.fine ? MUS.fine : null; MESH.total = m.count + (FN ? FN.n : 0);   // 잘게 나눈 자리의 새 정점은 원래 정점 뒤에
     if (FN) { const PJ = new Uint8Array(MESH.total); PJ.set(MESH.PJ); for (let j = 0; j < FN.n; j++) PJ[m.count + j] = PJ[FN.P[2*j]]; MESH.PJ = PJ; }
     geo = new THREE.BufferGeometry();
@@ -867,9 +871,14 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
 tog('t_mesh', on => { if (body) body.visible = on; });
 tog('t_bone', on => { bones.visible = on; });
-function markFatStep() { for (const b of $('mus_steps').children) b.classList.toggle('on', Math.abs(+b.dataset.v - FAT) < 1e-6); }   // 지금 체지방 값과 같은 단계 단추를 켬
+function markMusBtns() {   // 지금 값과 같은 체지방 단계 단추·체형 단추를 켬
+  for (const b of $('mus_steps').children) b.classList.toggle('on', Math.abs(+b.dataset.v - FAT) < 1e-6);
+  for (const b of $('mus_builds').children) b.classList.toggle('on', Math.abs(+b.dataset.m - MUSC) < 1e-6 && Math.abs(+b.dataset.f - FAT) < 1e-6); }
+function setBuild(mv, fv) {   // 근육량·체지방을 한꺼번에 (몸은 한 번만 다시 만듦)
+  const em = $('mus_m'), ef = $('mus_f'); em.value = mv; ef.value = fv; MUSC = +em.value; FAT = +ef.value;
+  $('mus_m_o').value = MUSC.toFixed(2); $('mus_f_o').value = FAT.toFixed(2); markMusBtns(); update(); }
 for (const [id, set] of [['mus_m', v => { MUSC = v; }], ['mus_f', v => { FAT = v; }]]) {
-  const el = $(id), o = $(id + '_o'); el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); markFatStep(); update(); });
+  const el = $(id), o = $(id + '_o'); el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); markMusBtns(); update(); });
 }
 tog('t_hand', on => { showH = on; });
 function mirror(from, to) {
