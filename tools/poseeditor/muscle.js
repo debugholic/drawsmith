@@ -15,7 +15,8 @@ function musLoad(m) {
     skin: m.skin ? {its: m.skin.its, D: f(m.skin.D, Float32Array)} : null,
     groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)},
     fat: {d: m.fat.d, M: f(m.fat.M, Float32Array), K: m.fat.K ? f(m.fat.K, Float32Array) : null, kd: m.fat.kd || 0, J: m.fat.J ? f(m.fat.J, Float32Array) : null, S: m.fat.S ? f(m.fat.S, Float32Array) : null, V: m.fat.V ? f(m.fat.V, Float32Array) : null, vd: m.fat.vd || 0, sag: m.fat.sag || 0, nav: m.fat.nav ? f(m.fat.nav, Float32Array) : null, W: m.fat.W ? f(m.fat.W, Float32Array) : null, U: m.fat.U ? f(m.fat.U, Float32Array) : null, B: m.fat.B ? f(m.fat.B, Float32Array) : null, bd: m.fat.bd || 0, wd: m.fat.wd || 0},
-    EX: m.EX ? f(m.EX, Float32Array) : null, shapes: (m.shapes || []).map(sh => ({M: f(sh.M, Float32Array), c: sh.c || 0, m: sh.m || 0, f: sh.f || 0})), base: m.base ? {D: f(m.base.D, Float32Array), c: m.base.c || 0, m: m.base.m || 0, f: m.base.f || 0} : null, bases: (m.bases || []).map(b => ({D: f(b.D, Float32Array), c: b.c || 0, m: b.m || 0, f: b.f || 0})), swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0, flat: m.swell.flat || 0, cov: m.swell.cov || 0} : null,
+    EX: m.EX ? f(m.EX, Float32Array) : null, shapes: (m.shapes || []).map(sh => ({M: f(sh.M, Float32Array), F: sh.F ? f(sh.F, Float32Array) : null, c: sh.c || 0, m: sh.m || 0, f: sh.f || 0})), base: m.base ? {D: f(m.base.D, Float32Array), c: m.base.c || 0, m: m.base.m || 0, f: m.base.f || 0} : null, bases: (m.bases || []).map(b => ({D: f(b.D, Float32Array), c: b.c || 0, m: b.m || 0, f: b.f || 0})), swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0, flat: m.swell.flat || 0, cov: m.swell.cov || 0} : null,
+    tex: m.tex ? {F: m.tex.F, B: m.tex.B, A: f(m.tex.A, Float32Array), W: f(m.tex.W, Float32Array), g: m.tex.g || 1, a: m.tex.a || 1, c: m.tex.c || 0, m: m.tex.m || 0, f: m.tex.f || 0, u: null} : null,
     fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array), L: m.fine.L ? f(m.fine.L, Float32Array) : null} : null,
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bp, s.ap))}));
@@ -132,7 +133,8 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     for (let i = 0; i < n; i++) { const s = k * (W[3*i] * (K ? K[i] : 1) + (T ? tg * T[i] : 0)); W[3*i] = s * N[3*i]; W[3*i+1] = s * N[3*i+1]; W[3*i+2] = s * N[3*i+2]; }
     for (let k3 = 0; k3 < 3 * n; k3++) V[k3] += W[k3]; }
   // 5b. 힘줄로 나뉜 칸마다 따로 솟음 (복직근 등): 근육량이 늘수록, 살이 얇을수록 또렷 (두꺼운 살은 덮음)
-  M.fs0 = 0; M.fgd = 0;   // 잘게 나눈 자리(musFine)가 같은 칸 높이·골 깊이를 쓰게
+  if (M.tex && M.tex.u) M.tex.u.musTexK.value = Math.max(0, Math.min(1, M.tex.c + M.tex.m * (MUSC - 1) + M.tex.f * (1 - FE)));
+  M.fs0 = 0; M.fgd = 0; M.fsh = null;   // 잘게 나눈 자리(musFine)가 같은 칸 높이·골 깊이·모양 지도 무게를 쓰게
   if (M.domes) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.max(ABS_BASE * Math.min(1, MUSC), Math.min(MUSC - 1, 2) + 0.5 * ABS_BASE) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1.6 - 0.6 * FE));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게)
     M.fs0 = Math.max(0, s0);
     if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Dm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
@@ -151,7 +153,8 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     const u = F.U && FE > FAT_SPREAD0 ? Math.min(FAT_SPREAD_MAX, (FE - FAT_SPREAD0) / 2) : 0;   // 아주 살찌면 지방이 허리 띠에서 온몸으로 번짐, 지방이 빠질수록 허리 둘레가 가늘어짐
     const bd = F.B && FE > 1 ? F.bd * (FE - 1) : 0;   // 살찔수록 가슴살·뱃살이 따로 더 붙음
     // 모양 지도: 근육이 커지고 살이 빠질수록 드러나는 모양(가슴 근육 윤곽, 옆구리) 또는 늘 있는 모양. 무게 = c + m·(근육량-1) + f·(1-체지방), 0~1
-    const SH = (M.shapes || []).map(sh => ({M: sh.M, w: Math.max(0, Math.min(1, sh.c + sh.m * (MUSC - 1) + sh.f * (1 - FE)))})).filter(sh => sh.w > 0);
+    const SH = (M.shapes || []).map(sh => ({M: sh.M, F: sh.F, w: Math.max(0, Math.min(1, sh.c + sh.m * (MUSC - 1) + sh.f * (1 - FE)))})).filter(sh => sh.w > 0);
+    M.fsh = SH.filter(sh => sh.F);   // 잘게 나눈 자리의 값(F)까지 실어 온 모양 지도: 새 정점은 그 자리 값으로 (원래 메시 간격보다 좁은 근육 경계가 번지지 않게)
     //    L: 살이 빠질 때 줄어드는 몫 (어깨처럼 근육 위 살이 얇은 곳은 덜 빠짐)
     const X = M.tmp, NN = musNavN(N); if (F.V && !M.fV) M.fV = new Float32Array(n); for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); if (fd < 0 && F.L) m *= F.L[i]; let s = fd * m + (F.K ? F.kd * F.K[i] : 0) + (bd ? bd * F.B[i] : 0) - (wd ? wd * F.W[i] : 0); X[3*i] = s; X[3*i+1] = F.V ? F.V[i] : 0; X[3*i+2] = 0; }
     if (F.nav) musSmooth(X, NAV_FAT_ITS, musNavB());   // 지방 두께·내장 지방 값을 배꼽 둘레에서 고르게
@@ -208,6 +211,23 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
       for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; const o = V[3*i] > 0 ? 0 : 3; V[3*i] += b * nm[o]; V[3*i+1] += b * nm[o+1]; V[3*i+2] += b * nm[o+2]; } } }
   return V;
 }
+// 무늬 그림: 근육 경계선과 결을 살빛에 곱해 입힘 (굴곡만으로는 메시 간격보다 가는 선이 안 나옴).
+// 그림 두 장(앞·뒤)은 몸을 기준 자세로 세워 앞에서 본 자리에 맞춘 것이고, 정점마다 그 자리(A: 0~1)와 앞(+)·뒤(-)를 바라보는 몫(W)을 받음.
+// 옆을 바라보는 면처럼 몫이 0인 자리는 그림의 평균 밝기(a)만 곱함 (무늬가 든 자리만 어두워져 몸 둘레가 밝은 띠로 뜨지 않게).
+// 무게는 모양 지도와 같은 식으로 근육량·체지방을 따름 (살이 두꺼우면 사라짐).
+function musTexInit(geo, mat, redraw) {
+  const T = MUS && MUS.tex; if (!T) return; const n = MESH.count, nt = MESH.total, P = MUS.fine ? MUS.fine.P : null;
+  const A = new Float32Array(2 * nt), W = new Float32Array(nt); A.set(T.A.subarray(0, 2 * n)); W.set(T.W.subarray(0, n));
+  for (let j = 0; P && j < nt - n; j++) { const a = P[2*j], b = P[2*j+1], k = n + j; A[2*k] = 0.5 * (A[2*a] + A[2*b]); A[2*k+1] = 0.5 * (A[2*a+1] + A[2*b+1]); W[k] = 0.5 * (W[a] + W[b]); }
+  geo.setAttribute('musTexA', new THREE.BufferAttribute(A, 2)); geo.setAttribute('musTexW', new THREE.BufferAttribute(W, 1));
+  const ld = u => { const t = new THREE.TextureLoader().load(u, redraw); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return t; };
+  T.u = {musTexF: {value: ld(T.F)}, musTexB: {value: ld(T.B)}, musTexK: {value: 0}, musTexG: {value: T.g}, musTexM: {value: T.a}};
+  mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, T.u);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 musTexA; attribute float musTexW; varying vec2 vMusTexA; varying float vMusTexW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMusTexA = musTexA; vMusTexW = musTexW;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D musTexF; uniform sampler2D musTexB; uniform float musTexK; uniform float musTexG; uniform float musTexM; varying vec2 vMusTexA; varying float vMusTexW;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n{ float t = vMusTexW > 0.0 ? texture2D(musTexF, vMusTexA).r : texture2D(musTexB, vMusTexA).r; diffuseColor.rgb *= mix(1.0, mix(musTexM, pow(t * 1.275, musTexG), min(1.0, abs(vMusTexW))), musTexK); }'); };
+  mat.needsUpdate = true;
+}
 // 잘게 나눈 자리: 새 정점은 모서리 양 끝 법선으로 휜 곡선의 가운데에 두고 (평평한 가운데면 원래 삼각형 면이 각져 보임),
 // 그 자리에서 따로 센 칸 높이·골 깊이와 양 끝 값의 평균 차이만큼 법선으로 옮김 (원래 메시 간격보다 좁은 골·칸 경계가 번지지 않음).
 // X: 원래 정점 뒤에 새 정점 자리를 이어 붙인 배열 (원래 정점은 이미 다 셈함).
@@ -216,9 +236,12 @@ function musFine(X) {
   const n = MESH.count, P = F.P, Dm = MUS.domes ? MUS.domes.M : null, Lm = MUS.lift ? MUS.lift.M : null, G = MUS.groove.M, s0 = MUS.fs0 || 0, gd = MUS.fgd || 0, l0 = MUS.fl0 || 0;
   if (!F.h || F.h.length !== n + F.n) { F.h = new Float32Array(n + F.n); F.nr = new Float32Array(3 * (n + F.n)); }
   const h = F.h, nr = F.nr; musNormals(X.subarray(0, 3 * n), nr.subarray(0, 3 * n));
+  const SH = MUS.fsh || [];
   for (let i = 0; i < n; i++) h[i] = s0 * (Dm ? Dm[i] : 0) + l0 * (Lm ? Lm[i] : 0) - gd * G[i];
+  for (const sh of SH) { const w = sh.w, A = sh.M; for (let i = 0; i < n; i++) h[i] += w * A[i]; }
   for (let j = 0; j < F.n; j++) {
     const a = P[2*j], b = P[2*j+1], k = n + j; h[k] = s0 * F.D[j] + l0 * (F.L ? F.L[j] : 0) - gd * F.G[j];
+    for (const sh of SH) h[k] += sh.w * sh.F[j];
     const ax = nr[3*a], ay = nr[3*a+1], az = nr[3*a+2], bx = nr[3*b], by = nr[3*b+1], bz = nr[3*b+2];
     const ex = X[3*b] - X[3*a], ey = X[3*b+1] - X[3*a+1], ez = X[3*b+2] - X[3*a+2], cw = Math.max(0, ax * bx + ay * by + az * bz) / 8, ea = (ex * ax + ey * ay + ez * az) * cw, eb = (ex * bx + ey * by + ez * bz) * cw;   // 법선이 크게 갈리는 골·주름에서는 곧은 가운데 (휜 곡선이 튀어나오지 않게)
     let nx = ax + bx, ny = ay + by, nz = az + bz; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
