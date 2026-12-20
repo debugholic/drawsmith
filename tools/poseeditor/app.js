@@ -5,9 +5,10 @@ const renderer = new THREE.WebGLRenderer({canvas: cvs, antialias: true, alpha: t
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.setScissorTest(false);
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8178, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(4, 10, 7); scene.add(sun);
-const rim = new THREE.DirectionalLight(0xffffff, 0.7); rim.position.set(-6, 4, -6); scene.add(rim);
+// 빛 세기: 밝은 면이 하얗게 날아가지 않는 만큼만. 세면 몸이 통째로 희게 떠서 근육 사이 그늘과 살 위 무늬가 묻힘
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8178, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(4, 10, 7); scene.add(sun);
+const rim = new THREE.DirectionalLight(0xffffff, 0.45); rim.position.set(-6, 4, -6); scene.add(rim);
 // 빛은 카메라를 따라 돎: 뒤나 옆에서 봐도 등·종아리 굴곡이 앞에서 본 가슴처럼 그늘로 드러나게
 const SUN = new THREE.Vector3(4, 10, 7), RIM = new THREE.Vector3(-6, 4, -6), _lv = new THREE.Vector3();
 function lightFollow(t) { for (const [l, v] of [[sun, SUN], [rim, RIM]]) { l.position.copy(t).add(_lv.copy(v).applyQuaternion(cam.quaternion)); l.target.position.copy(t); l.target.updateMatrixWorld(); } }
