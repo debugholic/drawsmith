@@ -370,6 +370,22 @@ function palmDepth(sd, f) { const G = fingerSegs(sd), g = G[FNUM[f]], W = S.P[ID
 function fitCurl(sd, f, target = PALM_TIP) {   // 이 손가락 굽힘을 손끝이 손바닥 겉면에 닿는 값으로 (반으로 나눠 찾음)
   let lo = 40, hi = 100; const d = v => { setV(sd, f, v); const x = palmDepth(sd, f); return x === null ? -99 : x; };
   if (d(hi) <= target) return hi; for (let k = 0; k < 9; k++) { const m = (lo + hi) / 2; if (d(m) > target) hi = m; else lo = m; } setV(sd, f, lo); return lo; }
+// 접은 손가락끼리 붙이기: 이웃한 접은 손가락의 뿌리·가운데 마디 사이 틈(굵기 합의 몫)이 FIST_GAP이 되게 벌림 값을 맞춤.
+// 굽히는 축이 손가락마다 달라, 벌림 0으로 접으면 손가락이 서로 벌어지고 너클이 따로 놂 (주먹이 갈퀴처럼 보임).
+const FIST_GAP = -0.08;
+function fingerGaps(sd, pairs) { const G = fingerSegs(sd), out = [];
+  for (const [f, g] of pairs) { const A = G[FNUM[f]], B = G[FNUM[g]]; if (!A || !B) continue; for (const k of [0, 1]) { const rr = A[k].r + B[k].r; out.push((segDist(A[k].a, A[k].b, B[k].a, B[k].b) - rr) / rr); } }
+  return out; }
+function fitSpread(sd, curled) {   // curled: 주먹으로 접은 손가락 이름들
+  const F = ['index', 'middle', 'ring', 'little'], pairs = [];
+  for (let i = 0; i + 1 < F.length; i++) if (curled.includes(F[i]) && curled.includes(F[i + 1])) pairs.push([F[i], F[i + 1]]);
+  const P = curled.filter(f => f !== 'middle' || !curled.includes('index') || !curled.includes('ring')).map(f => f + '.spread').filter(k => hasV(sd, k)); if (!pairs.length || !P.length) return;
+  const cost = () => { let c = 0; for (const x of fingerGaps(sd, pairs)) c += (x - FIST_GAP) ** 2; for (const k of P) c += 1e-5 * getV(sd, k) ** 2; return c; };
+  let c0 = cost();
+  for (const st of [4, 2, 1]) for (let sw = 0; sw < 12; sw++) { let better = false;
+    for (const k of P) for (const sg of [1, -1]) { const v = getV(sd, k); setV(sd, k, v + sg * st); if (getV(sd, k) === v) continue; const c1 = cost(); if (c1 < c0 - 1e-9) { c0 = c1; better = true; } else setV(sd, k, v); }
+    if (!better) break; }
+}
 let FISTC = {};   // 쪽마다 주먹 굽힘 (휴식 손 마디 몫에서 손끝이 손바닥에 닿는 값). 손 모양이 몸마다 달라 처음 쓸 때 잼
 function fistOf(sd, f) { if (f === 'thumb') return FIST.thumb; const key = sd + f; if (FISTC[key] !== undefined) return FISTC[key];
   const keep = clone(pose.values || {}), ht = pose.rotations['hand_tip.' + sd]; clearHand(sd); const v = fitCurl(sd, f); pose.values = keep; if (ht) pose.rotations['hand_tip.' + sd] = ht; return FISTC[key] = v; }
@@ -426,10 +442,11 @@ function thumbPen(sd) { const G = fingerSegs(sd); let p = 0; if (!G['1']) return
   return p; }
 // 엄지 끝을 goal에 가깝게, 손가락을 파고들지 않게: 엄지 뿌리 세 축·굽힘·마디 몫(과 fingers면 손가락 굽힘)을 조금씩 바꿔 봄.
 // 손가락은 처음 값보다 조금 덜 굽어도 되고(엄지를 덮음), 손끝은 손바닥을 뚫지 않게.
-function fitThumb(sd, goal, fingers) {
+function fitThumb(sd, goal, fingers, goal2) {   // goal2: 엄지 끝마디 뿌리(끝 관절)가 갈 자리 (주면 엄지가 그 두 점을 잇는 방향으로 누움)
   const FG = fingers ? ['index', 'middle', 'ring', 'little'] : [], F0 = {}; for (const f of FG) F0[f] = getV(sd, f);
   const P = ['thumb.lift', 'thumb.cross', 'thumb.opp', 'thumb', 'thumb.2', 'thumb.3', ...FG].filter(k => hasV(sd, k));
   const cost = () => { const d = sub(tipPos(sd, 'thumb'), goal); let c = 40 * thumbPen(sd) + 2 * dot(d, d);
+    if (goal2) { const g1 = fingerSegs(sd)['1'], d2 = g1 && g1[2] ? sub(g1[2].a, goal2) : [0, 0, 0]; c += dot(d2, d2); }
     for (const f of FG) c += 4e-4 * (F0[f] - 4 - getV(sd, f)) ** 2 + 0.5 * Math.max(0, (palmDepth(sd, f) ?? -99) - PALM_TIP) ** 2; return c; };
   let c0 = cost();
   for (const st of [8, 4, 2, 1]) for (let sw = 0; sw < 10; sw++) { let better = false;
@@ -437,13 +454,15 @@ function fitThumb(sd, goal, fingers) {
     if (!better) break; }
 }
 // 주먹의 엄지: 밖 = 굽힌 두 손가락(기본 검지·중지) 가운데 마디 앞면에 얹음, 안 = 엄지 끝을 약지 너클과 약지 끝 사이(주먹 안 빈 곳)로 넣고 손가락이 덮음
-function thumbOut(sd, f = 'index', g = 'middle') { S = solve(pose); const G = fingerSegs(sd), A = G[FNUM[f]], B = G[FNUM[g]], w = S.P[IDX['wrist.' + sd]]; if (!A || !B || !G['1']) return;
-  const mid = x => mul(add(x[1].a, x[1].b), 0.5), m = add(mul(mid(A), 0.6), mul(mid(B), 0.4)), r = A[1].r + G['1'][2].r;
-  fitThumb(sd, add(m, mul(unit(sub(m, w)), r)), false); }
+function thumbOut(sd, f = 'index', g = 'middle') { S = solve(pose); const G = fingerSegs(sd), A = G[FNUM[f]], B = G[FNUM[g]], w = S.P[IDX['wrist.' + sd]]; if (!A || !B || !G['1'] || !G['2'] || !G['5']) return;
+  // 주먹 겉면(손바닥 반대쪽) 방향: 손등 법선의 반대. 엄지 끝은 둘째 손가락 가운데 마디 위, 끝 관절은 첫째 손가락 가운데 마디 위에 얹음 (엄지가 두 손가락을 가로질러 굽음)
+  const n = mul(unit(cross(sub(G['2'][0].a, w), sub(G['5'][0].a, w))), sd === 'left' ? -1 : 1), mid = x => mul(add(x[1].a, x[1].b), 0.5);
+  fitThumb(sd, add(mid(B), mul(n, THUMB_SIT * (B[1].r + G['1'][2].r))), false, add(mid(A), mul(n, THUMB_SIT * (A[1].r + G['1'][1].r)))); }
+const THUMB_SIT = 0.9;   // 엄지가 손가락 위에 얹히는 높이 (두 굵기 합의 몫. 1보다 작으면 살짝 눌림)
 function thumbIn(sd) { S = solve(pose); const G = fingerSegs(sd); if (!G['4']) return; fitThumb(sd, mul(add(G['4'][0].a, G['4'][2].b), 0.5), true); }
 // 손 모양 틀 (값은 왼·오른 같음). fn이 있으면 값을 넣은 뒤 그 함수로 마무리 (맞대기 등)
 const FISTV = {index: 92, middle: 92, ring: 92, little: 92, 'index.3': 15, 'middle.3': 15, 'ring.3': 15, 'little.3': 15};
-const T_OUT = {thumb: 35, 'thumb.lift': 10, 'thumb.cross': 30, 'thumb.opp': 25, 'thumb.3': 10};   // 주먹 위로 접은 엄지 (검지·중지 가운데 마디 위)
+const T_OUT = {thumb: 35, 'thumb.lift': 10, 'thumb.cross': 30, 'thumb.opp': 25, 'thumb.2': 15, 'thumb.3': 30};   // 주먹 위로 접은 엄지 (검지·중지 가운데 마디 위)
 const T_IN = {thumb: 30, 'thumb.lift': -5, 'thumb.cross': 45, 'thumb.opp': 15};                      // 손바닥 안으로 접은 엄지 (손가락 밑, 시작값: thumbIn이 다듬음)
 const HANDS = [
   ['휴식', null],
@@ -468,7 +487,9 @@ function applyHand(sd, k) {
   const h = HANDS[k]; clearHand(sd); if (!h[1]) return;
   for (const [key, v] of Object.entries(h[1])) if (hasV(sd, key)) setV(sd, key, v);
   for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) if (hasV(sd, f) && (pose.values || {})[hk(sd, f)] === undefined) setV(sd, f, restV(sd, f));
-  for (const f of ['index', 'middle', 'ring', 'little']) if (hasV(sd, f) && getV(sd, f) >= 80) fitCurl(sd, f);   // 주먹으로 접은 손가락: 손끝이 손바닥 겉면에 닿게 (표 값 92는 손등을 뚫음)
+  const fist = ['index', 'middle', 'ring', 'little'].filter(f => hasV(sd, f) && getV(sd, f) >= 80);
+  for (const f of fist) fitCurl(sd, f);   // 주먹으로 접은 손가락: 손끝이 손바닥 겉면에 닿게 (표 값 92는 손등을 뚫음)
+  if (!Object.keys(h[1]).some(k => /spread/.test(k))) fitSpread(sd, fist);   // 벌림을 따로 정하지 않은 틀: 접은 손가락끼리 붙임
   if (h[2]) h[2](sd);
 }
 function clampTw(n, v) {   // 비틀림 범위가 있는 관절은 고리로 범위 밖까지 못 돌림 (몸 기준 값 = 값 × 왼 1·오른 -1)
