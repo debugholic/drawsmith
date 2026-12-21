@@ -143,7 +143,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     const lo = s.aq ? add(A.P, mv(A.R, sub(s.aq, A.p0))) : o, le = s.bq ? add(B.P, mv(B.R, sub(s.bq, B.p0))) : e;
     const ab = sub(e, o), L = norm(ab), a = mul(ab, 1 / L), kk = Math.max(s.kmin || SHORT_MIN, norm(sub(le, lo)) / s.L0);   // 아주 짧아져도 더는 굵어지지 않음. 근육 자료가 가닥마다 한도(kmin)를 줄 수 있음 (팔을 들면 어깨 근육이 한가운데만 뾰족 솟지 않게)
     // 짧아질 때 두꺼워지는 빠르기(kx)와 한도(kmax)도 가닥마다 줄 수 있음 (힘주면 봉긋 솟는 근육)
-    return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(s.kmax || 1.3, Math.max(0.3, Math.pow(kk, -(s.kx || 1.5))))};
+    return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(s.kmax || 1.3, Math.max(s.kthin || 0.3, Math.pow(kk, -(s.kx || 1.5))))};   // kthin: 늘어날 때 얇아지는 한도 (가닥마다 줄 수 있음. 팔꿈치를 굽히면 삼두가 늘어나 팔이 가늘어지지 않게)
   });
   // 2. 살을 가닥에 맞춰 옮기고 근육 두께를 더함
   // 근육량 1을 넘는 몫은 근육마다 정한 비율(EX)로 근육 전체를 고르게 부풀림 (아래 5). 결의 굴곡은 근육량 1의 두께로만.
