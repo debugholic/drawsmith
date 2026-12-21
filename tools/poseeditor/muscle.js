@@ -12,7 +12,7 @@ function musLoad(m) {
     E: f(m.E, Uint16Array), mush: {its: m.mush.its, nb: f(m.mush.nb, Uint16Array), D: f(m.mush.D, Float32Array)},
     domes: m.domes ? {d: m.domes.d, M: f(m.domes.M, Float32Array)} : null,
     lift: m.lift ? {d: m.lift.d, M: f(m.lift.M, Float32Array)} : null,
-    skin: m.skin ? {its: m.skin.its, D: f(m.skin.D, Float32Array)} : null,
+    skin: m.skin ? {its: m.skin.its, D: f(m.skin.D, Float32Array), W: m.skin.W ? f(m.skin.W, Float32Array) : null} : null,
     groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)},
     fat: {d: m.fat.d, M: f(m.fat.M, Float32Array), K: m.fat.K ? f(m.fat.K, Float32Array) : null, kd: m.fat.kd || 0, J: m.fat.J ? f(m.fat.J, Float32Array) : null, S: m.fat.S ? f(m.fat.S, Float32Array) : null, V: m.fat.V ? f(m.fat.V, Float32Array) : null, vd: m.fat.vd || 0, sag: m.fat.sag || 0, nav: m.fat.nav ? f(m.fat.nav, Float32Array) : null, W: m.fat.W ? f(m.fat.W, Float32Array) : null, U: m.fat.U ? f(m.fat.U, Float32Array) : null, B: m.fat.B ? f(m.fat.B, Float32Array) : null, bd: m.fat.bd || 0, wd: m.fat.wd || 0, Wl: m.fat.Wl ? f(m.fat.Wl, Float32Array) : null, steps: Array.isArray(m.fat.steps) ? m.fat.steps.filter(x => Array.isArray(x) && isFinite(+x[1])).map(x => [String(x[0]), +x[1]]) : []},
     EX: m.EX ? f(m.EX, Float32Array) : null, shapes: (m.shapes || []).map(sh => ({M: f(sh.M, Float32Array), F: sh.F ? f(sh.F, Float32Array) : null, c: sh.c || 0, m: sh.m || 0, f: sh.f || 0, g: typeof sh.g === 'number' && isFinite(sh.g) ? sh.g : (sh.f || 0)})), base: m.base ? {D: f(m.base.D, Float32Array), c: m.base.c || 0, m: m.base.m || 0, f: m.base.f || 0} : null, bases: (m.bases || []).map(b => ({D: f(b.D, Float32Array), c: b.c || 0, m: b.m || 0, f: b.f || 0})), swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0, flat: m.swell.flat || 0, cov: m.swell.cov || 0} : null,
@@ -146,7 +146,9 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     let top = 0; for (let i = 0; i < n; i++) { const q = Q[3*i] = Q[3*i+1] = Q[3*i+2] = 1 + Math.min(1, SQUEEZE_BELLY * BV[i]) * (Math.min(SQUEEZE_RAW, A0[i] / Math.max(A1[i], 1e-9)) - 1); if (q > top) top = q; }
     M.sqOn = top > 1 + SQUEEZE_MIN; if (M.sqOn) musSmooth(Q, SQUEEZE_ITS, null); } else M.sqOn = false;   // 눌린 데가 없으면 (허리를 안 굽힌 자세) 펴는 일을 건너뜀   // 접힌 금에 몰린 값을 배 전체로 넓게 폄 (금에서만 두꺼워지면 살이 챙처럼 뾰족하게 나옴)
   // 0. 피부 정리: 뼈가 끌고 온 살을 넓게 편 뒤 쉬는 자세의 살결을 다시 얹음. 관절 둘레 찌그러짐·꺼짐(자세 탓)을 근육·살 층보다 먼저 없앰
-  if (M.skin) musMush(V, M.skin);
+  // 몫 W가 있으면 점마다 그 몫만큼만 (손가락처럼 가는 부위는 넓게 펴면 납작해져서 뺌)
+  if (M.skin) { const W = M.skin.W, B0 = W ? (M.skin.B || (M.skin.B = new Float32Array(3 * n))) : null; if (W) B0.set(V); musMush(V, M.skin);
+    if (W) for (let i = 0; i < n; i++) { const w = W[i]; if (w < 1) for (let k = 3 * i; k < 3 * i + 3; k++) V[k] = B0[k] + w * (V[k] - B0[k]); } }
   const V0 = M.ride ? (M.V0 || (M.V0 = new Float32Array(3 * n))) : null; if (V0) V0.set(V);
   // 1. 가닥마다 지금 양 끝
   const SS = M.strands.map(s => {
