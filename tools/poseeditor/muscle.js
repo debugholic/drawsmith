@@ -78,6 +78,7 @@ function musNormals(X, N) {
 }
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
+const FAT_HIGH0 = 3.6, FAT_HIGH = 0.35;   // 체지방이 이 값을 넘으면 살이 더 빨리 붙음 (고도비만이 비만과 뚜렷이 다르게)
 const VISC_EASE = 0.6;   // 내장 지방이 배를 미는 양: 체지방 1을 막 넘은 데서는 천천히 시작 (15%쯤에서 아랫배가 먼저 나오지 않게)
 // 살이 근육을 가리는 정도를 읽을 때 쓰는 체지방 값: 근육 자료의 vis 표([[체지방, 가리는 값], ...], 마지막 점 뒤는 기울기 1)를 따름. 표가 없으면 그대로
 function musVis(fe) { const T = MUS && MUS.vis; if (!T || !T.length) return fe; if (fe <= T[0][0]) return fe + T[0][1] - T[0][0];
@@ -191,7 +192,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   M.fgd = Math.max(0, M.groove.d * def);
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   //    살찔수록 두꺼운 지방이 아래로 쏠리고(처짐 S), 배 속 내장 지방이 배 벽을 통째로 밀어냄(V). K는 체지방과 상관없는 기본 살 (보통 몸에도 있는 두께)
-  if (FE !== 1 || ((M.fat.W || M.fat.Wl) && WAIST_AT1) || M.fat.K || (M.shapes && M.shapes.length)) { const F = M.fat, Fm = F.M, fd = F.d * (FE - 1) * (FE < 1 ? LEAN_SHRINK : 1);
+  if (FE !== 1 || ((M.fat.W || M.fat.Wl) && WAIST_AT1) || M.fat.K || (M.shapes && M.shapes.length)) { const F = M.fat, Fm = F.M, fd = F.d * (FE - 1) * (FE < 1 ? LEAN_SHRINK : 1 + FAT_HIGH * Math.max(0, FE - FAT_HIGH0));
     const w = F.S && FE > 1 ? Math.min(1, F.sag * (FE - 1)) : 0, vd = F.V && FE > 1 ? F.vd * Math.pow(FE - 1, 0.8) * Math.min(1, (FE - 1) / VISC_EASE) : 0, wd = F.W && FE < 1 + WAIST_AT1 ? F.wd * Math.min(WAIST_MAX, 1 + WAIST_AT1 - FE) : 0;
     const wl = F.Wl ? F.wd * Math.min(WAIST_MAX, 1 + WAIST_AT1 - Math.min(FE, 1)) : 0;   // 살이 빠질 때만 가늘어지는 자리 (Wl): 허리(W)와 같은 식이되 체지방 1을 넘어도 풀리지 않음 (살이 쪄도 거의 굵어지지 않는 아래팔 등)
     const u = F.U && FE > FAT_SPREAD0 ? Math.min(FAT_SPREAD_MAX, (FE - FAT_SPREAD0) / 2) : 0;   // 아주 살찌면 지방이 허리 띠에서 온몸으로 번짐, 지방이 빠질수록 허리 둘레가 가늘어짐
