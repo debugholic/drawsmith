@@ -369,6 +369,28 @@ class BodyMeshTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("aim[0].twist", out)
 
+    def test_aim_roll_along(self):
+        # along: roll을 뼈를 따라 나눈다. 머리 쪽(t ≤ t0)은 돌지 않고 꼬리 쪽(t ≥ t1)은 다 돌며, 부모 뼈 살은 그대로
+        base = {"bone": "b", "dir": [0.766, -0.643, 0.0]}
+        _, none = self.body(dict(self.spec, aim=[base]))
+        _, full = self.body(dict(self.spec, aim=[dict(base, roll=[0, 0, -1])]))
+        _, part = self.body(dict(self.spec, aim=[dict(base, roll=[0, 0, -1], along=[0.3, 0.9])]))
+        V = lambda m: np.array(m["vertices"])
+        ring = lambda i: slice(i * SEG, (i + 1) * SEG)   # 뼈 b: 고리 4(t=0) ~ 고리 8(t=1)
+        for i in (2, 4, 5):   # 부모 뼈 살, 섞임 고리, t = 0.25
+            np.testing.assert_allclose(V(part)[ring(i)], V(none)[ring(i)], atol=1e-9)
+        np.testing.assert_allclose(V(part)[ring(RINGS - 1)], V(full)[ring(RINGS - 1)], atol=1e-9)
+        for i in (6, 7):      # 사이: 어느 쪽과도 다르고, 뼈 축에서 떨어진 거리는 그대로 (축 둘레로만 돎)
+            self.assertGreater(np.abs(V(part)[ring(i)] - V(none)[ring(i)]).max(), 1e-3)
+            self.assertGreater(np.abs(V(part)[ring(i)] - V(full)[ring(i)]).max(), 1e-3)
+            c = V(none)[ring(i)].mean(0)
+            np.testing.assert_allclose(np.linalg.norm(V(part)[ring(i)] - c, axis=1), np.linalg.norm(V(none)[ring(i)] - c, axis=1), atol=1e-6)
+        for bad in (dict(base, along=[0.3, 0.9]), dict(base, roll=[0, 0, -1], along=[0.9, 0.3]), dict(base, roll=[0, 0, -1], along=[0.3])):
+            p = write(self.tmp / "bad.json", dict(self.spec, aim=[bad]))
+            code, out = run("body", FIX / "stick.skeleton.json", FIX / "stick.pose.json", p, "-o", self.tmp / "x.json", "--json")
+            self.assertEqual(code, 1, out)
+            self.assertIn("aim[0].along", out)
+
     def test_correct_weights(self):
         from drawsmith.figure.bodymesh import correct_weights
         up, side, fwd = np.array([0, 1.0, 0]), np.array([1.0, 0, 0]), np.array([0, 0, 1.0])

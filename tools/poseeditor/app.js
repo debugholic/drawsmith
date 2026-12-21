@@ -81,6 +81,7 @@ function autoToes() {
 function boneT() {
   autoToes();
   const off = S.P[0], T = [{R: I3(), t: [0,0,0]}], TS = [T[0]], J = n => S.P[IDX[n]];
+  const T0 = [T[0]], TS0 = [T[0]], AL = [null];   // along(roll을 뼈를 따라 나눔)이 있는 뼈: 돌기 전 자세(T0·TS0)와 축·각도·머리 자리(AL). 나머지 뼈는 T·TS와 같음
   const ml = (x, y) => typeof x === 'number' ? (typeof y === 'number' ? x * y : y.map(v => v * x)) : typeof y === 'number' ? x.map(v => v * y) : x.map((v, i) => v * y[i]);
   const ex = e => typeof e === 'number' ? e : typeof e === 'string' ? J(e) : Array.isArray(e) ? e : e.sub ? sub(ex(e.sub[0]), ex(e.sub[1])) : e.add ? e.add.map(ex).reduce((a, b) => typeof a === 'number' ? a + b : add(a, b))
     : e.mid ? mul(add(ex(e.mid[0]), ex(e.mid[1])), 0.5) : e.mul ? ml(ex(e.mul[0]), ex(e.mul[1])) : e.unit ? unit(ex(e.unit)) : e.neg ? mul(ex(e.neg), -1)
@@ -93,13 +94,14 @@ function boneT() {
         const deg = bendAngle(bd.angle) * bd.factor;
         if (deg) X = about(axisAngle(mv(X.R, bd.axis), deg), add(mv(X.R, h), X.t), X);
       }
-      T.push(X); TS.push(X); continue;
+      T.push(X); TS.push(X); T0.push(X); TS0.push(X); AL.push(null); continue;
     }
     const ph = add(mv(X.R, h), X.t), cur = mv(X.R, sub(tl, h)), d = ex(b.dir);
     if (norm(cur) > 1e-12) X = about(rotBetweenPy(cur, d), ph, X);
+    let al = null;
     if (b.roll) {
       const ax = unit(d), f = reject(mv(X.R, [0,0,1]), ax), g = reject(ex(b.roll), ax);
-      if (norm(f) > 1e-9 && norm(g) > 1e-9) X = about(axisAngle(ax, Math.atan2(dot(cross(f, g), ax), dot(f, g)) * R2D * (b.twist ?? 1)), ph, X);
+      if (norm(f) > 1e-9 && norm(g) > 1e-9) { const ang = Math.atan2(dot(cross(f, g), ax), dot(f, g)) * R2D * (b.twist ?? 1); X = about(axisAngle(ax, ang), ph, X); if (b.along && Math.abs(ang) > 1e-9) al = {ax, ang}; }
     }
     if (b.at) X = {R: X.R, t: add(X.t, sub(ex(b.at), add(mv(X.R, h), X.t)))};
     let XS = X;
@@ -108,8 +110,10 @@ function boneT() {
       const Sm = [0,1,2].map(i => [0,1,2].map(j => (i === j ? q : 0) + (k - q) * a0[i] * a0[j]));
       XS = {R: mm(X.R, Sm), t: add(mv(X.R, sub(h, mv(Sm, h))), X.t)}; } }
     T.push(X); TS.push(XS);
+    if (al) { al.piv = add(mv(X.R, h), X.t); const U = axisAngle(al.ax, -al.ang); T0.push(about(U, al.piv, X)); TS0.push(about(U, al.piv, XS)); } else { T0.push(X); TS0.push(XS); }
+    AL.push(al);
   }
-  return {T, TS};
+  return {T, TS, T0, TS0, AL};
 }
 function rodr(k, a, u) { const c = Math.cos(a), s = Math.sin(a), kd = dot(k, u); return add(add(mul(u, c), mul(cross(k, u), s)), mul(k, kd * (1 - c))); }
 // bend 각도 (drawsmith bodymesh.bend_angle과 같은 문법): 숫자, {pose, default}, {value, default}, {add}, {mul}
@@ -123,7 +127,7 @@ function bendAngle(a) {
   const r = (pose.rotations || {})[a.pose[0]] || {}; return r[a.pose[1]] !== undefined ? r[a.pose[1]] : bendAngle(a.default ?? 0);
 }
 function skin(out) {
-  const {T, TS} = boneT(), off = S.P[0], n = MESH.count, V = MESH.V, BI = MESH.BI, BW = MESH.BW, HW = MESH.HW, K = MESH.K;
+  const {T, TS, T0, TS0, AL} = boneT(), off = S.P[0], n = MESH.count, V = MESH.V, BI = MESH.BI, BW = MESH.BW, HW = MESH.HW, K = MESH.K;
   const Rf = TS.map(x => [x.R[0][0], x.R[0][1], x.R[0][2], x.R[1][0], x.R[1][1], x.R[1][2], x.R[2][0], x.R[2][1], x.R[2][2], x.t[0], x.t[1], x.t[2]]);
   const sb = MESH.scale, hb = MESH.bones[sb.bone - 1], Th = T[sb.bone], piv = add(mv(Th.R, add(hb.head, off)), Th.t), kk = sb.factor - 1;
   for (let i = 0; i < n; i++) {
@@ -132,9 +136,19 @@ function skin(out) {
       ox += w * (r[0]*x + r[1]*y + r[2]*z + r[9]); oy += w * (r[3]*x + r[4]*y + r[5]*z + r[10]); oz += w * (r[6]*x + r[7]*y + r[8]*z + r[11]); }
     out[3*i] = ox; out[3*i+1] = oy; out[3*i+2] = oz;
   }
-  // keep: 크게 굽힌 관절의 섞임 정점을 관절 둘레로 돌려 섞음 (drawsmith bodymesh.keep_delta와 같은 계산)
+  // along: roll을 뼈를 따라 나눔 (drawsmith bodymesh.along_delta와 같은 계산). 다 돈 자리에서 정점마다 되돌릴 몫(B)만큼 뼈 축 둘레로 되돌림
+  MESH.rolled = [];   // 이번 자세에서 뼈를 따라 나눈 돌림들: 근육 층이 살을 넓게 펼 때 풀었다가 다시 돌림 (muscle.js musRoll)
+  for (const az of MESH.along || []) {
+    const g = AL[az.b]; if (!g) continue; const X = TS[az.b], a = -g.ang / R2D;
+    if (az.RI) MESH.rolled.push({ax: g.ax, piv: g.piv, ang: g.ang / R2D, I: az.RI, F: az.RF});
+    for (let j = 0; j < az.I.length; j++) {
+      const i = az.I[j], w = az.W[j], u = sub(add(mv(X.R, [V[3*i] + off[0], V[3*i+1] + off[1], V[3*i+2] + off[2]]), X.t), g.piv), r = rodr(g.ax, a * az.B[j], u);
+      out[3*i] += w * (r[0] - u[0]); out[3*i+1] += w * (r[1] - u[1]); out[3*i+2] += w * (r[2] - u[2]);
+    }
+  }
+  // keep: 크게 굽힌 관절의 섞임 정점을 관절 둘레로 돌려 섞음 (drawsmith bodymesh.keep_delta와 같은 계산). 이 뼈는 돌기 전 자세로 봄
   for (const kz of MESH.keep || []) {
-    const Xp = TS[kz.p], Xc = TS[kz.c], Rr = mm(T[kz.c].R, tr(T[kz.p].R)), hb = MESH.bones[kz.c - 1];
+    const Xp = TS[kz.p], Xc = TS0[kz.c], Rr = mm(T0[kz.c].R, tr(T[kz.p].R)), hb = MESH.bones[kz.c - 1];
     const piv = add(mv(T[kz.c].R, add(hb.head, off)), T[kz.c].t);
     const th = Math.acos(Math.max(-1, Math.min(1, (Rr[0][0] + Rr[1][1] + Rr[2][2] - 1) / 2)));
     let ax = [Rr[2][1] - Rr[1][2], Rr[0][2] - Rr[2][0], Rr[1][0] - Rr[0][1]]; const an = norm(ax);
@@ -150,7 +164,7 @@ function skin(out) {
   }
   // correct: 크게 든 자세에서 다듬어 둔 모양을 뼈 방향에 따라 섞음 (drawsmith bodymesh correct와 같은 계산)
   for (const cz of MESH.correct || []) {
-    const Rp = cz.p ? T[cz.p].R : I3(), Rc = cz.c ? T[cz.c].R : I3(), rel = unit(mv(tr(Rp), mv(Rc, cz.r))), sg = cz.s * Math.PI / 180;
+    const Rp = cz.p ? T[cz.p].R : I3(), Rc = cz.c ? T0[cz.c].R : I3(), rel = unit(mv(tr(Rp), mv(Rc, cz.r))), sg = cz.s * Math.PI / 180;
     const g = d => Math.exp(-Math.pow(Math.acos(Math.max(-1, Math.min(1, dot(rel, d)))) / sg, 2));
     const gs = cz.K.map(k => g(k.d)), tot = Math.max(1, gs.reduce((a, b) => a + b, 0) + g(cz.r));
     cz.K.forEach((k, j) => {
@@ -178,7 +192,7 @@ function paint(bad) {
     const r = await fetch(new URLSearchParams(location.search).get('mesh') || 'mesh.json'); const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
-    MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
+    MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), along: (m.along || []).map(z => ({b: z.b, I: b64(z.I, Uint16Array), B: b64(z.B, Float32Array), W: b64(z.W, Float32Array), RI: z.RI && b64(z.RI, Uint16Array), RF: z.RF && b64(z.RF, Float32Array)})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
     MESH.extra = {lm: m.landmarks || {}, vid: m.vid ? b64(m.vid, Uint16Array) : null, unit: m.unit || 1};   // 당기기 붓: 표시 정점, 원래 정점 번호, 몸 단위
     MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
     if (MUS && MUS.fat.steps.length) {   // 근육 자료가 준 체지방 단계 (이름, 체지방 값): 단추로 바로 옮김
