@@ -13,6 +13,7 @@ let CON = null, CONTACT = true;
 const CON_NT = 12, CON_NP = 16, CON_T0 = -0.25, CON_T1 = 1.25;   // 굵기 칸: 뼈를 따라 12칸 (마디 앞뒤로 뼈 길이의 1/4씩 더), 둘레 16칸
 const CON_END = 0.15;        // 칸 양 끝에서 이만큼에 걸쳐 미는 힘이 사라짐 (끝에서 턱이 지지 않게)
 const CON_ROOT = 0.2;        // 몸통 살은 팔다리가 시작하는 자리에서 이만큼(뼈 길이의 몫) 지나야 온전히 밀림 (어깨·엉덩이 둘레 살은 뼈를 둘러싼 것이 제자리)
+const CON_JOIN = 0.1;        // 마디가 이어지는 관절(팔꿈치·무릎·손목)에서는 힘을 줄이지 않고 이만큼(뼈 길이의 몫) 서로 넘겨 밂 (두 마디 사이에 안 밀린 살이 뿔처럼 남지 않게)
 const CON_J0 = 0.12, CON_J1 = 0.45;   // 팔다리 살에서 살갗을 따라 이 거리 안의 몸통 살은 밀지 않고, 이 거리부터 온전히 밂
 const CON_COVER = 1.5;       // 팔다리를 덮은 몸통 살이 팔다리 굵기의 이 배수보다 두꺼우면 밀지 않음 (1배까지는 온전히 밀고, 그 사이는 차츰 덜)
 const CON_NEAR = 0.15;       // 붙은 자리가 쉬는 자세보다 팔다리 뼈에 이만큼 가까워지면 온전히 밂 (그보다 덜 가까워졌으면 그만큼 덜)
@@ -35,7 +36,7 @@ function conInit() {
   for (const sd of CON_SIDES) for (const [a, b, kind, limb] of [['shoulder', 'elbow', 'arm', 'A'], ['elbow', 'wrist', 'arm', 'A'], ['wrist', 'hand_tip', 'hand', 'A'], ['hip', 'knee', 'leg', 'L'], ['knee', 'ankle', 'leg', 'L']]) {
     const ja = IDX[a + '.' + sd], jb = IDX[b + '.' + sd]; if (ja === undefined || jb === undefined) continue;
     const own = []; for (let i = 0; i < n; i++) if (PJ[i] === ja) { own.push(i); part[i] = C.segs.length; }
-    C.segs.push({a: ja, b: jb, kind, limb: limb + sd, own: Uint16Array.from(own), R: new Float32Array(CON_NT * CON_NP), G: new Float32Array(CON_NT * CON_NP), T: new Float32Array(CON_NT * CON_NP), F: null, rmax: 0, t0: 0, t1: 1, hit: 0}); }
+    C.segs.push({a: ja, b: jb, kind, limb: limb + sd, own: Uint16Array.from(own), R: new Float32Array(CON_NT * CON_NP), G: new Float32Array(CON_NT * CON_NP), T: new Float32Array(CON_NT * CON_NP), F: null, rmax: 0, t0: 0, t1: 1, hit: 0, root: a === 'shoulder' || a === 'hip', cont: kind !== 'hand'}); }   // root: 몸통에서 나오는 첫 마디, cont: 끝에 다음 마디가 이어짐
   for (let i = 0; i < n; i++) if (part[i] < 0) { const nm = N[PJ[i]]; part[i] = /^(head|neck)/.test(nm) ? -2 : /^(ankle|toe|ball|heel)/.test(nm) ? -3 : -1; }
   // 팔·다리마다, 그 살에서 살갗을 따라 잰 거리 (CON_J1까지만 알면 됨)
   const EL = new Float32Array(E.length / 2); for (let e = 0; e < E.length; e += 2) { const a = 3 * E[e], b = 3 * E[e + 1]; EL[e / 2] = Math.hypot(R[a] - R[b], R[a+1] - R[b+1], R[a+2] - R[b+2]); }
@@ -137,7 +138,7 @@ function contact(V, B) {   // V: 근육·살까지 얹은 몸 (제자리에서 �
   const put = (i, x, y, z, m) => { if (m > M[i]) { M[i] = m; D[3*i] = x; D[3*i+1] = y; D[3*i+2] = z; H[i] = 1; hit++; } };   // 한 살을 여러 마디가 밀면 가장 크게 미는 것만
   // 2a. 몸통 살: 팔다리와 겹치거나 팔다리를 덮었으면 붙은 자리 쪽으로, 팔다리를 다 지날 때까지
   const NV = conNormals(C, V); if (!B) B = V;
-  for (const g of C.segs) { const ti = g.ti, tw = g.tw, td = g.td, F = g.F, A = F.A, u = F.u, rm = g.rmax, ta = Math.max(0, g.t0), tb = g.t1, dent = g.kind === 'hand' ? 0 : CON_DENT; if (!(rm > 0)) continue;
+  for (const g of C.segs) { const ti = g.ti, tw = g.tw, td = g.td, F = g.F, A = F.A, u = F.u, rm = g.rmax, ta = g.root ? Math.max(0, g.t0) : g.t0 - CON_JOIN, tb = g.cont ? g.t1 + CON_JOIN : g.t1, dent = g.kind === 'hand' ? 0 : CON_DENT; if (!(rm > 0)) continue;
     for (let k = 0; k < ti.length; k++) { const i = ti[k]; let w = (td[k] - conAxisDist(F, B, i)) / CON_NEAR; if (w <= 0) continue; w = Math.min(1, w); w = w * w * (3 - 2 * w);
       const x = V[3*i] - A[0], y = V[3*i+1] - A[1], z = V[3*i+2] - A[2], hh = x * u[0] + y * u[1] + z * u[2], t = hh / F.L; if (t <= ta || t >= tb) continue;
       const rx = x - hh * u[0], ry = y - hh * u[1], rz = z - hh * u[2], r2 = rx * rx + ry * ry + rz * rz;
@@ -149,7 +150,7 @@ function contact(V, B) {   // V: 근육·살까지 얹은 몸 (제자리에서 �
       const rd = rx * dx + ry * dy + rz * dz; let Rr = rm, s = 0, p = 0, cov = 0;
       for (let it = 0; it < 3; it++) { const q = rd * rd - (r2 - Rr * Rr); if (q <= 0) { s = 0; break; } const sq = Math.sqrt(q); s = sq - rd; cov = -rd - sq; if (s <= 0 || cov >= len) { s = 0; break; }   // s: 팔다리를 지나 나가는 자리. 붙은 자리에 닿기 전에 팔다리를 만나야 함 (살 속에 든 팔다리)
         p = conAng(F, rx + s * dx, ry + s * dy, rz + s * dz); if (it < 2) Rr = conLook(g.R, t, p); }
-      if (s <= 0) continue; const f = tw[k] * w * Math.min(1, (t - ta) / CON_ROOT, (tb - t) / CON_END, (CON_COVER * Rr - cov) / (0.5 * Rr)); if (f <= 0) continue;   // cov: 팔다리를 덮은 살의 두께. 너무 깊이 묻혔으면 (자세가 뼈대째 파고든 것) 풀지 않음: 살을 다 걷어 내면 몸에 골짜기가 파임
+      if (s <= 0) continue; const f = tw[k] * w * Math.min(1, g.root ? (t - ta) / CON_ROOT : 1, g.cont ? 1 : (tb - t) / CON_END, (CON_COVER * Rr - cov) / (0.5 * Rr)); if (f <= 0) continue;   // cov: 팔다리를 덮은 살의 두께. 너무 깊이 묻혔으면 (자세가 뼈대째 파고든 것) 풀지 않음: 살을 다 걷어 내면 몸에 골짜기가 파임
       const dn = dent * Math.min(s, Rr), mv = Math.min(s - dn + CON_GAP, len + CON_DEEP * Rr) * f; put(i, mv * dx, mv * dy, mv * dz, mv);
       if (dn > 0) { const q = conBin(t, p); if (dn * f > g.G[q]) g.G[q] = dn * f; g.hit++; } } }
   // 2b. 머리·발이 팔다리 속에 들었으면 그 팔다리가 눌림
