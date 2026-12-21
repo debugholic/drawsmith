@@ -78,6 +78,11 @@ function musNormals(X, N) {
 }
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
+const VISC_EASE = 0.6;   // 내장 지방이 배를 미는 양: 체지방 1을 막 넘은 데서는 천천히 시작 (15%쯤에서 아랫배가 먼저 나오지 않게)
+// 살이 근육을 가리는 정도를 읽을 때 쓰는 체지방 값: 근육 자료의 vis 표([[체지방, 가리는 값], ...], 마지막 점 뒤는 기울기 1)를 따름. 표가 없으면 그대로
+function musVis(fe) { const T = MUS && MUS.vis; if (!T || !T.length) return fe; if (fe <= T[0][0]) return fe + T[0][1] - T[0][0];
+  for (let i = 1; i < T.length; i++) if (fe <= T[i][0]) { const a = T[i-1], b = T[i]; return a[1] + (b[1] - a[1]) * (fe - a[0]) / (b[0] - a[0]); }
+  const l = T[T.length - 1]; return fe + l[1] - l[0]; }
 const GROOVE_PER_MASS = 0.35, GROOVE_COVER = 1.2, DOME_COVER = 0.9, SQUEEZE_MIN = 0.05, SQUEEZE_RAW = 4, SQUEEZE_MAX = 2.5, SQUEEZE_ITS = 60, SQUEEZE_DIR = 0.3, SQUEEZE_BELLY = 3, FAT_DIR_ITS = 80, FAT_DIR_T = 0.12, COVER_ITS = 25, COVER_FINE = 6, COVER_FULL = 0.6, COVER_PEAK = 0.6;   // 근육량 1마다 골이 깊어지는 몫 (근육량 5에서 한도 2.4) / 체지방 1을 넘는 몫이 골을 덮는 빠르기 (1.83에서 다 덮음) / 힘줄로 나뉜 칸을 덮는 빠르기 / 가장 눌린 자리가 이만큼도 안 눌렸으면 보지 않음, 눌린 몫을 잴 때의 한도와 두꺼워지는 한도(배), 눌린 몫을 둘레로 펴는 횟수, 이만큼 눌리면 배 살이 한 방향만 따름, 배 지도 값이 1/3을 넘으면 온전히 배로 봄 / 두꺼운 살을 얹는 방향을 펴는 횟수, 살이 이만큼 두꺼우면 편 방향만 따름 / 골짜기를 메울 때 견주는 면을 펴는 횟수, 그 가운데 잔 굴곡을 묻는 데 쓰는 횟수, 체지방 1을 이만큼 넘으면 다 메움, 솟은 자리가 깎이는 몫 (살은 골짜기를 메우고 봉우리도 조금 덮어 겉이 근육보다 매끈함)
 const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2, RIDE_CORE_ITS = 80;   // 젖꼭지 한가운데는 몸 메시 결이 구겨져 있어 먼저 이웃 평균으로 메움 (얇은 판만으로는 오목이 남음)   // 젖꼭지 둘레 얇은 판 펴기: 한 번에 옮기는 몫, 횟수 배수
 const SWELL_COVER0 = 0.3, SWELL_COVER1 = 1.6;   // 체지방이 이만큼 이하면 근육 윤곽 그대로, 이만큼 이상이면 다 덮음
@@ -105,7 +110,7 @@ function musMush0(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없�
   }
 }
 function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
-  const FE = FAT + FAT_PER_MASS * Math.max(0, MUSC - 1);   // 근육이 커지면 그 위 살·지방층도 함께 두꺼워짐 (같은 체지방 값이 근육량과 상관없이 같은 몸 상태)
+  const FE = FAT + FAT_PER_MASS * Math.max(0, MUSC - 1), FV = musVis(FE);   // 근육이 커지면 그 위 살·지방층도 함께 두꺼워짐 (같은 체지방 값이 근육량과 상관없이 같은 몸 상태)
   if (!MUS) return V;
   const n = MESH.count, M = MUS, acc = M.acc, D = M.D; acc.fill(0);
   // 뼈로 옮긴 살이 눌린 몫 (쉬는 자세 넓이 / 지금 넓이): 숙인 배처럼 살이 위아래로 눌린 자리는 그만큼 두꺼워져야 부피가 그대로임 (아래 7)
@@ -169,9 +174,9 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     for (let i = 0; i < n; i++) { const s = k * (W[3*i] * (K ? K[i] : 1) + (T ? tg * T[i] : 0)); W[3*i] = s * N[3*i]; W[3*i+1] = s * N[3*i+1]; W[3*i+2] = s * N[3*i+2]; }
     for (let k3 = 0; k3 < 3 * n; k3++) V[k3] += W[k3]; }
   // 5b. 힘줄로 나뉜 칸마다 따로 솟음 (복직근 등): 근육량이 늘수록, 살이 얇을수록 또렷 (두꺼운 살은 덮음)
-  if (M.tex && M.tex.u) M.tex.u.musTexK.value = Math.max(0, Math.min(1, M.tex.c + M.tex.m * (MUSC - 1) + M.tex.f * (1 - FE)));
+  if (M.tex && M.tex.u) M.tex.u.musTexK.value = Math.max(0, Math.min(1, M.tex.c + M.tex.m * (MUSC - 1) + M.tex.f * (1 - FV)));
   M.fs0 = 0; M.fgd = 0; M.fsh = null; M.fcov = 0;   // 잘게 나눈 자리(musFine)가 같은 칸 높이·골 깊이·모양 지도 무게를 쓰게
-  if (M.domes) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.max(ABS_BASE * Math.min(1, MUSC), Math.min(MUSC - 1, 2) + 0.5 * ABS_BASE) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1 + DOME_COVER * (1 - FE)));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게). 살이 붙으면 칸이 묻힘 (체지방 2.1에서 다 묻힘: 살찐 배에 칸이 혹처럼 남지 않게)
+  if (M.domes) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.max(ABS_BASE * Math.min(1, MUSC), Math.min(MUSC - 1, 2) + 0.5 * ABS_BASE) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1 + DOME_COVER * (1 - FV)));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게). 살이 붙으면 칸이 묻힘 (체지방 2.1에서 다 묻힘: 살찐 배에 칸이 혹처럼 남지 않게)
     M.fs0 = Math.max(0, s0);
     if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Dm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 5c. 근육 덩어리를 그 모양대로 더 두툼하게 (가닥 두께만으로는 매끈히 펴는 단계에서 번져 둥근 공처럼 되는 자리, 대흉근 등): 근육량 1을 넘는 몫에 비례, 두꺼운 살은 조금 덮음
@@ -182,18 +187,18 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
   // 골 깊이 = (근육량 몫) × (살이 덮는 몫) + (살이 빠진 몫). 예전에는 근육량 몫에서 살 몫을 뺐는데, 근육량 몫이 한도(2.4)를 훌쩍 넘어
   // 근육량 3 이상이면 체지방을 올려도 골이 그대로 깊었음 (살이 붙은 몸도 껍질을 벗긴 듯 보임). 곱하면 근육량과 상관없이 살이 골을 덮음.
-  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + GROOVE_PER_MASS * (MUSC - 1)) * Math.max(0, 1 - GROOVE_COVER * Math.max(0, FE - 1)) + LEAN_GROOVE * Math.max(0, 1 - FE));   // 살이 얇을수록 근육 사이 골만 깊게
+  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + GROOVE_PER_MASS * (MUSC - 1)) * Math.max(0, 1 - GROOVE_COVER * Math.max(0, FV - 1)) + LEAN_GROOVE * Math.max(0, 1 - FV));   // 살이 얇을수록 근육 사이 골만 깊게
   M.fgd = Math.max(0, M.groove.d * def);
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   //    살찔수록 두꺼운 지방이 아래로 쏠리고(처짐 S), 배 속 내장 지방이 배 벽을 통째로 밀어냄(V). K는 체지방과 상관없는 기본 살 (보통 몸에도 있는 두께)
   if (FE !== 1 || ((M.fat.W || M.fat.Wl) && WAIST_AT1) || M.fat.K || (M.shapes && M.shapes.length)) { const F = M.fat, Fm = F.M, fd = F.d * (FE - 1) * (FE < 1 ? LEAN_SHRINK : 1);
-    const w = F.S && FE > 1 ? Math.min(1, F.sag * (FE - 1)) : 0, vd = F.V && FE > 1 ? F.vd * Math.pow(FE - 1, 0.8) : 0, wd = F.W && FE < 1 + WAIST_AT1 ? F.wd * Math.min(WAIST_MAX, 1 + WAIST_AT1 - FE) : 0;
+    const w = F.S && FE > 1 ? Math.min(1, F.sag * (FE - 1)) : 0, vd = F.V && FE > 1 ? F.vd * Math.pow(FE - 1, 0.8) * Math.min(1, (FE - 1) / VISC_EASE) : 0, wd = F.W && FE < 1 + WAIST_AT1 ? F.wd * Math.min(WAIST_MAX, 1 + WAIST_AT1 - FE) : 0;
     const wl = F.Wl ? F.wd * Math.min(WAIST_MAX, 1 + WAIST_AT1 - Math.min(FE, 1)) : 0;   // 살이 빠질 때만 가늘어지는 자리 (Wl): 허리(W)와 같은 식이되 체지방 1을 넘어도 풀리지 않음 (살이 쪄도 거의 굵어지지 않는 아래팔 등)
     const u = F.U && FE > FAT_SPREAD0 ? Math.min(FAT_SPREAD_MAX, (FE - FAT_SPREAD0) / 2) : 0;   // 아주 살찌면 지방이 허리 띠에서 온몸으로 번짐, 지방이 빠질수록 허리 둘레가 가늘어짐
     const bd = F.B && FE > 1 ? F.bd * (FE - 1) : 0;   // 살찔수록 가슴살·뱃살이 따로 더 붙음
     // 모양 지도: 근육이 커지고 살이 빠질수록 드러나는 모양(가슴 근육 윤곽, 옆구리) 또는 늘 있는 모양. 무게 = c + m·(근육량-1) + f·(1-체지방), 0~1.
     //    g가 있으면 체지방 1을 넘는 쪽은 f 대신 g를 씀 (살이 빠질 때 드러나는 빠르기와 살이 찔 때 묻히는 빠르기가 다른 윤곽)
-    const SH = (M.shapes || []).map(sh => ({M: sh.M, F: sh.F, w: Math.max(0, Math.min(1, sh.c + sh.m * (MUSC - 1) + (FE > 1 ? sh.g : sh.f) * (1 - FE)))})).filter(sh => sh.w > 0);
+    const SH = (M.shapes || []).map(sh => ({M: sh.M, F: sh.F, w: Math.max(0, Math.min(1, sh.c + sh.m * (MUSC - 1) + (FV > 1 ? sh.g : sh.f) * (1 - FV)))})).filter(sh => sh.w > 0);
     M.fsh = SH.filter(sh => sh.F);   // 잘게 나눈 자리의 값(F)까지 실어 온 모양 지도: 새 정점은 그 자리 값으로 (원래 메시 간격보다 좁은 근육 경계가 번지지 않게)
     //    L: 살이 빠질 때 줄어드는 몫 (어깨처럼 근육 위 살이 얇은 곳은 덜 빠짐)
     const X = M.tmp, NN = musNavN(N), SQ = M.sqOn ? M.sq : null; if (F.V && !M.fV) M.fV = new Float32Array(n); for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); if (fd < 0 && F.L) m *= F.L[i]; let s = fd * m + (F.K ? F.kd * F.K[i] : 0) + (bd ? bd * F.B[i] : 0) - (wd ? wd * F.W[i] : 0) - (wl ? wl * F.Wl[i] : 0); const q = SQ ? 1 + Math.min(1, SQUEEZE_BELLY * F.V[i]) * (Math.max(1, Math.min(SQUEEZE_MAX, SQ[3*i])) - 1) : 1; if (s > 0) s *= q; X[3*i] = s; X[3*i+1] = F.V ? F.V[i] * q : 0; X[3*i+2] = 0; }
@@ -222,7 +227,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     //    살이 붙으면 근육 사이 골짜기부터 메워짐: 넓게 편 면보다 안쪽에 있는 자리는 그 면까지 올리고, 솟은 자리는 조금만 낮춤.
     //    지방층을 법선 쪽으로 고르게 얹기만 하면 근육이 큰 몸은 체지방을 올려도 근육 사이가 그대로 깊어, 살이 붙은 몸도 껍질을 벗긴 듯 보임
     M.fcov = 0;
-    if (FE > 1) { const c = M.fcov = Math.min(1, (FE - 1) / COVER_FULL), Cm = musCoverM(), Sm = M.tmp; Sm.set(V); musSmooth(Sm, COVER_FINE, Cm);
+    if (FV > 1) { const c = M.fcov = Math.min(1, (FV - 1) / COVER_FULL), Cm = musCoverM(), Sm = M.tmp; Sm.set(V); musSmooth(Sm, COVER_FINE, Cm);
       for (let i = 0; i < n; i++) { const g = c * 2 * Cm[i]; if (!g) continue; for (let k = 3*i; k < 3*i + 3; k++) V[k] += g * (Sm[k] - V[k]); }   // 잔 굴곡(힘줄 선·갈비 사이 같은 가는 턱)은 골·턱 가리지 않고 먼저 묻힘
       musSmooth(Sm, COVER_ITS - COVER_FINE, Cm);
       for (let i = 0; i < n; i++) { if (!Cm[i]) continue; const a = 3*i, h = (Sm[a] - V[a]) * N[a] + (Sm[a+1] - V[a+1]) * N[a+1] + (Sm[a+2] - V[a+2]) * N[a+2]; 
