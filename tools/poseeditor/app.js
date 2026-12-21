@@ -128,6 +128,7 @@ function bendAngle(a) {
 }
 function skin(out) {
   const {T, TS, T0, TS0, AL} = boneT(), off = S.P[0], n = MESH.count, V = MESH.V, BI = MESH.BI, BW = MESH.BW, HW = MESH.HW, K = MESH.K;
+  MESH.boneT = T;   // 근육 층이 몸 메시 뼈의 굽힘을 읽음 (muscle.js musPose)
   const Rf = TS.map(x => [x.R[0][0], x.R[0][1], x.R[0][2], x.R[1][0], x.R[1][1], x.R[1][2], x.R[2][0], x.R[2][1], x.R[2][2], x.t[0], x.t[1], x.t[2]]);
   const sb = MESH.scale, hb = MESH.bones[sb.bone - 1], Th = T[sb.bone], piv = add(mv(Th.R, add(hb.head, off)), Th.t), kk = sb.factor - 1;
   for (let i = 0; i < n; i++) {

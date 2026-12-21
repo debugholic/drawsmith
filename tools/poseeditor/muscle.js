@@ -20,7 +20,7 @@ function musLoad(m) {
     fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array), L: m.fine.L ? f(m.fine.L, Float32Array) : null} : null,
     start: Array.isArray(m.start) && isFinite(+m.start[0]) && isFinite(+m.start[1]) ? [+m.start[0], +m.start[1]] : null,   // 처음 값: [근육량, 체지방] (없으면 화면의 기본값)
     vis: Array.isArray(m.vis) ? m.vis.filter(x => Array.isArray(x) && isFinite(+x[0]) && isFinite(+x[1])).map(x => [+x[0], +x[1]]) : null,   // 살이 근육을 가리는 정도 표 (musVis)
-    pose: (m.pose || []).filter(ps => ps && ps.D && Array.isArray(ps.deg)).map(ps => ({a: ps.a, b: ps.b, ref: ps.ref, deg: [+ps.deg[0], +ps.deg[1]], c: ps.c || 0, m: ps.m || 0, axis: Array.isArray(ps.axis) && ps.axis.length === 3 ? ps.axis.map(Number) : null, D: f(ps.D, Float32Array)})),   // 자세를 따라 솟는 모양 (musPose)
+    pose: (m.pose || []).filter(ps => ps && ps.D && Array.isArray(ps.deg)).map(ps => ({a: ps.a, b: ps.b, ref: ps.ref, bone: typeof ps.bone === 'string' ? ps.bone : null, deg: [+ps.deg[0], +ps.deg[1]], c: ps.c || 0, m: ps.m || 0, axis: Array.isArray(ps.axis) && ps.axis.length === 3 ? ps.axis.map(Number) : null, D: f(ps.D, Float32Array)})),   // 자세를 따라 솟는 모양 (musPose)
     builds: Array.isArray(m.builds) ? m.builds.filter(x => Array.isArray(x) && isFinite(+x[1]) && isFinite(+x[2])).map(x => [String(x[0]), +x[1], +x[2]]) : [],   // 체형 목록: [이름, 근육량, 체지방]
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bq || s.bp, s.aq || s.ap))}));   // aq·bq: 길이만 재는 점 (아래 muscleLayer 1)
@@ -113,13 +113,20 @@ function musMush0(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없�
   }
 }
 // 자세를 따라 솟는 모양: 뼈 a→b의 방향이 쉬는 자세의 방향(axis가 있으면 그 축)에서 벗어난 각(ref 관절 틀에서 잼)이 deg[0]에서 deg[1]로 갈 때 0에서 1로 켜짐.
+// a·b·ref 대신 bone(몸 메시 뼈 이름)을 주면 그 뼈가 부모 뼈에 대해 돈 각으로 켜지고 D는 그 뼈를 따라 돎 (굽힌 손가락 마디 등).
 // 켜진 만큼 D(쉬는 자세의 ref 관절 틀에서 본 옮김)를 ref 관절을 따라 돌려 더함. 세기는 c + m × (근육량 − 1), 0 아래로는 안 감.
 // 뼈대만으로는 안 나오는 움직임에 씀 (팔을 벌리면 어깨뼈가 돌아 광배근이 옆으로 펼쳐지는 것 등).
 function musPose(V) {
   const n = MESH.count;
-  for (const ps of MUS.pose) { const g = ps.c + ps.m * (MUSC - 1); if (!(g > 0) || IDX[ps.a] === undefined || IDX[ps.b] === undefined || IDX[ps.ref] === undefined) continue;
-    const A = musJoint(ps.a), B = musJoint(ps.b), R = musJoint(ps.ref).R, d0 = ps.axis || sub(B.p0, A.p0), d1 = mv(tr(R), sub(B.P, A.P)), l0 = norm(d0), l1 = norm(d1); if (!l0 || !l1) continue;
-    const ang = Math.acos(Math.max(-1, Math.min(1, dot(d0, d1) / (l0 * l1)))) * 180 / Math.PI, t = Math.max(0, Math.min(1, (ang - ps.deg[0]) / ((ps.deg[1] - ps.deg[0]) || 1))), w = g * t * t * (3 - 2 * t); if (!w) continue;
+  for (const ps of MUS.pose) { const g = ps.c + ps.m * (MUSC - 1); if (!(g > 0)) continue; let ang, R;
+    if (ps.bone) {   // 몸 메시 뼈(손가락 마디 등)가 부모 뼈에 대해 쉬는 메시에서 돈 각. D는 그 뼈를 따라 돎
+      const T = MESH.boneT; if (ps.bk === undefined) ps.bk = MESH.bones.findIndex(x => x.name === ps.bone); if (!T || ps.bk < 0) continue;
+      const X = T[ps.bk + 1], Xp = T[MESH.bones[ps.bk].parent]; if (!X || !Xp) continue; const Rr = mm(X.R, tr(Xp.R)); R = X.R;
+      ang = Math.acos(Math.max(-1, Math.min(1, (Rr[0][0] + Rr[1][1] + Rr[2][2] - 1) / 2))) * 180 / Math.PI;
+    } else { if (IDX[ps.a] === undefined || IDX[ps.b] === undefined || IDX[ps.ref] === undefined) continue;
+      const A = musJoint(ps.a), B = musJoint(ps.b); R = musJoint(ps.ref).R; const d0 = ps.axis || sub(B.p0, A.p0), d1 = mv(tr(R), sub(B.P, A.P)), l0 = norm(d0), l1 = norm(d1); if (!l0 || !l1) continue;
+      ang = Math.acos(Math.max(-1, Math.min(1, dot(d0, d1) / (l0 * l1)))) * 180 / Math.PI; }
+    const t = Math.max(0, Math.min(1, (ang - ps.deg[0]) / ((ps.deg[1] - ps.deg[0]) || 1))), w = g * t * t * (3 - 2 * t); if (!w) continue;
     const D = ps.D; for (let i = 0; i < n; i++) { const x = D[3*i], y = D[3*i+1], z = D[3*i+2]; if (!x && !y && !z) continue; const d = mv(R, [x, y, z]); V[3*i] += w * d[0]; V[3*i+1] += w * d[1]; V[3*i+2] += w * d[2]; } }
 }
 function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
