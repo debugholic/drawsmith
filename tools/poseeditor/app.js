@@ -195,6 +195,7 @@ function paint(bad) {
     MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), along: (m.along || []).map(z => ({b: z.b, I: b64(z.I, Uint16Array), B: b64(z.B, Float32Array), W: b64(z.W, Float32Array), RI: z.RI && b64(z.RI, Uint16Array), RF: z.RF && b64(z.RF, Float32Array)})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
     MESH.extra = {lm: m.landmarks || {}, vid: m.vid ? b64(m.vid, Uint16Array) : null, unit: m.unit || 1};   // 당기기 붓: 표시 정점, 원래 정점 번호, 몸 단위
     MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
+    if (MUS && MUS.start) { const em = $('mus_m'), ef = $('mus_f'); em.value = MUS.start[0]; ef.value = MUS.start[1]; MUSC = +em.value; FAT = +ef.value; $('mus_m_o').value = MUSC.toFixed(2); $('mus_f_o').value = FAT.toFixed(2); }   // 근육 자료가 준 처음 값
     if (MUS && MUS.fat.steps.length) {   // 근육 자료가 준 체지방 단계 (이름, 체지방 값): 단추로 바로 옮김
       const box = $('mus_steps'), el = $('mus_f'); box.hidden = false;
       for (const [name, v] of MUS.fat.steps) { const b = document.createElement('button'); b.textContent = name; b.dataset.v = v; b.onclick = () => { el.value = v; el.dispatchEvent(new Event('input')); }; box.appendChild(b); }
@@ -218,7 +219,8 @@ let C = null, need = true;
 function update() {
   C = checks();
   $('checks').innerHTML = C.out.map(([t, k]) => `<li class="${k}">${t}</li>`).join(''); showCom();
-  if (MESH) { const X = geo.attributes.position.array; muscleLayer(skin(X.subarray(0, 3 * MESH.count))); musFine(X); scPost(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
+  // B: 뼈로만 옮긴 살 (근육·살을 얹기 전). 맞닿은 살이 물러날 자리
+  if (MESH) { const X = geo.attributes.position.array; const V = skin(X.subarray(0, 3 * MESH.count)), B = MESH.base || (MESH.base = new Float32Array(3 * MESH.count)); B.set(V); contact(muscleLayer(V), B); musFine(X); scPost(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;
@@ -885,6 +887,7 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
 tog('t_mesh', on => { if (body) body.visible = on; });
 tog('t_bone', on => { bones.visible = on; });
+tog('t_contact', on => { CONTACT = on; update(); });   // 맞닿음 처리 (contact.js)
 function markMusBtns() {   // 지금 값과 같은 체지방 단계 단추·체형 단추를 켬
   for (const b of $('mus_steps').children) b.classList.toggle('on', Math.abs(+b.dataset.v - FAT) < 1e-6);
   for (const b of $('mus_builds').children) b.classList.toggle('on', Math.abs(+b.dataset.m - MUSC) < 1e-6 && Math.abs(+b.dataset.f - FAT) < 1e-6); }
@@ -948,6 +951,6 @@ function fuzz(n = 300, seed = 1) {
     for (const [key, e] of Object.entries(overs())) { const d = e - (base[key] || 0); if (d > worst[0]) worst = [d, key]; } }
   pose = keep; reset(); return {over: +worst[0].toFixed(2), at: worst[1], ok: worst[0] <= 4};
 }
-window.__pe = {shoulderROM: n => shoulderROM(n), measured: n => measured(n), limOf, setSpine, fuzz, fitRanges, clampAxes, dragNape, limited: (f, skip) => limited(f, skip), overs: () => overs(), get lastFit() { return lastFit; }, dragTip, tipPos, fingerVal, getV, setV, applyHand, touchTips, fingerOverlap, thumbOverlap, fingerSegs, HANDS, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get MUS() { return MUS; }, update: () => update(), get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
+window.__pe = {shoulderROM: n => shoulderROM(n), measured: n => measured(n), limOf, setSpine, fuzz, fitRanges, clampAxes, dragNape, limited: (f, skip) => limited(f, skip), overs: () => overs(), get lastFit() { return lastFit; }, dragTip, tipPos, fingerVal, getV, setV, applyHand, touchTips, fingerOverlap, thumbOverlap, fingerSegs, HANDS, clavFollow, assist: nm => { used = {}; assist(nm); }, dragAcro, acroPos, protractOf, elevOf, solve, presets: D.presets, names: N, get S() { return S; }, get MUS() { return MUS; }, get CON() { return CON; }, update: () => update(), get pose() { return pose; }, set pose(p) { pose = p; reset(); }, mirror, applyRot, select, skin: () => MESH && skin(new Float32Array(3 * MESH.count)), checks: () => checks().out, gfx: {renderer, scene, cam, handles, setYaw, gizmo, orbit}};
 
 cvs.addEventListener('pointerleave', () => { ptr = null; need = true; });

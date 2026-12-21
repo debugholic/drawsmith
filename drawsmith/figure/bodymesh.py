@@ -46,10 +46,11 @@ aim에 stretch가 있으면 `volume`(0~2)과 `girth`(0.5~2)로 근육 굵기를 
 팔을 들 때 상부승모근이 짧고 두툼해지게, 가슴→어깨 도움 뼈(girth > 1)로 소흉근 볼륨을 받치고 팔 들면 늘어나며 얇아지게.
 aim에 roll이 있으면 `twist`(0~1, 기본 1)로 그 돌림의 몫만 따른다: 부모를 따라 방향만 맞춘 자리에서 roll까지 도는
 각도의 twist배. 예: 위팔 윗뼈는 0.3, 아랫뼈는 1로 두면 팔이 돌 때 어깨에서 한꺼번에 비틀려 가늘어지지 않고 위팔을 따라 나눠 돈다.
-aim에 roll과 `along: [t0, t1]`(0 ≤ t0 < t1 ≤ 1)이 있으면 그 돌림을 뼈 하나 안에서 뼈를 따라 나눈다: 이 뼈(와 이 뼈를 그대로
+aim에 roll과 `along: [t0, t1]`(-1 ≤ t0 < t1 ≤ 1)이 있으면 그 돌림을 뼈 하나 안에서 뼈를 따라 나눈다: 이 뼈(와 이 뼈를 그대로
 따르는 자손 뼈)에 붙은 정점은 뼈 머리에서 꼬리 쪽 자리 t가 t0 이하면 돌지 않고, t1 이상이면 다 돌고, 사이는 매끄럽게 이어진다.
 자식 뼈는 다 돈 자세를 물려받는다. keep·correct는 이 뼈를 돌기 전 자세로 본다 (머리 관절 둘레 섞임 자리는 돌지 않으므로).
 예: 위팔에 두면 삼각근·겨드랑이 살은 그대로이고 이두·삼두만 팔꿈치가 굽는 쪽을 따라 돈다.
+t0가 0보다 작으면 머리 관절 자리(t = 0)의 살도 이미 얼마쯤 돈다: 어깨 살이 팔을 따라 조금 함께 돌게 할 때 쓴다.
 
 경로는 몸 파일 기준. 메시 좌표는 x 몸 왼쪽, y 위, z 앞이라고 본다 (drawsmith 골격과 같음).
 """
@@ -497,8 +498,8 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         al = it.get("along")
         if al is not None and (r is None or not isinstance(al, (list, tuple)) or len(al) != 2
                                or any(not isinstance(x, (int, float)) or isinstance(x, bool) for x in al)
-                               or not 0 <= al[0] < al[1] <= 1):
-            raise BodyMeshError("along은 [t0, t1] (0 ≤ t0 < t1 ≤ 1)이고 roll과 함께 씁니다.", w + ".along")
+                               or not -1 <= al[0] < al[1] <= 1):
+            raise BodyMeshError("along은 [t0, t1] (-1 ≤ t0 < t1 ≤ 1)이고 roll과 함께 씁니다.", w + ".along")
         aims[it["bone"]] = (d, r, at, to, joints[tj] if tj is not None else None, float(vol), float(gir), float(tw),
                             None if al is None else (float(al[0]), float(al[1])))
 

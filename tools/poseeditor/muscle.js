@@ -18,6 +18,7 @@ function musLoad(m) {
     EX: m.EX ? f(m.EX, Float32Array) : null, shapes: (m.shapes || []).map(sh => ({M: f(sh.M, Float32Array), F: sh.F ? f(sh.F, Float32Array) : null, c: sh.c || 0, m: sh.m || 0, f: sh.f || 0, g: typeof sh.g === 'number' && isFinite(sh.g) ? sh.g : (sh.f || 0)})), base: m.base ? {D: f(m.base.D, Float32Array), c: m.base.c || 0, m: m.base.m || 0, f: m.base.f || 0} : null, bases: (m.bases || []).map(b => ({D: f(b.D, Float32Array), c: b.c || 0, m: b.m || 0, f: b.f || 0})), swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0, flat: m.swell.flat || 0, cov: m.swell.cov || 0} : null,
     tex: m.tex ? {F: m.tex.F, B: m.tex.B, A: f(m.tex.A, Float32Array), W: f(m.tex.W, Float32Array), S: m.tex.S || null, A2: m.tex.A2 ? f(m.tex.A2, Float32Array) : null, W2: m.tex.W2 ? f(m.tex.W2, Float32Array) : null, g: m.tex.g || 1, a: m.tex.a || 1, c: m.tex.c || 0, m: m.tex.m || 0, f: m.tex.f || 0, u: null} : null,
     fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array), L: m.fine.L ? f(m.fine.L, Float32Array) : null} : null,
+    start: Array.isArray(m.start) && isFinite(+m.start[0]) && isFinite(+m.start[1]) ? [+m.start[0], +m.start[1]] : null,   // 처음 값: [근육량, 체지방] (없으면 화면의 기본값)
     builds: Array.isArray(m.builds) ? m.builds.filter(x => Array.isArray(x) && isFinite(+x[1]) && isFinite(+x[2])).map(x => [String(x[0]), +x[1], +x[2]]) : [],   // 체형 목록: [이름, 근육량, 체지방]
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bq || s.bp, s.aq || s.ap))}));   // aq·bq: 길이만 재는 점 (아래 muscleLayer 1)
@@ -54,6 +55,19 @@ function musNavB() {
   const B = MUS.navB = new Float32Array(n); for (let i = 0; i < n; i++) B[i] = Math.min(1, 3 * A[3*i] / (mx || 1));
   return B;
 }
+// 살이 골짜기를 메울 자리 (값은 한 번에 이웃 평균 쪽으로 가는 몫): 얼굴·손·발은 뺌 (눈·입·손가락 사이가 메워지지 않게). 배꼽·젖꼭지 둘레도 뺌
+function musCoverM() {
+  if (MUS.coverM) return MUS.coverM; const n = MESH.count, C = MUS.coverM = new Float32Array(n), nb = MUS.fat.nav ? musNavB() : null, R = MUS.ride ? MUS.ride.M : null;
+  for (let i = 0; i < n; i++) C[i] = /^(head|wrist|ankle)/.test(N[MESH.PJ[i]]) ? 0 : 0.5 * (1 - (nb ? nb[i] : 0)) * (1 - (R ? Math.min(1, R[i]) : 0));
+  return C;
+}
+function musAreas(X, A) {   // 정점마다 둘레 세모들의 넓이 합
+  A.fill(0); const I = MESH.I;
+  for (let t = 0; t < I.length; t += 3) { const a = 3 * I[t], b = 3 * I[t+1], c = 3 * I[t+2];
+    const ux = X[b] - X[a], uy = X[b+1] - X[a+1], uz = X[b+2] - X[a+2], vx = X[c] - X[a], vy = X[c+1] - X[a+1], vz = X[c+2] - X[a+2];
+    const s = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx); A[I[t]] += s; A[I[t+1]] += s; A[I[t+2]] += s; }
+  return A;
+}
 function musNormals(X, N) {
   N.fill(0); const I = MESH.I;
   for (let t = 0; t < I.length; t += 3) { const a = 3 * I[t], b = 3 * I[t+1], c = 3 * I[t+2];
@@ -64,6 +78,7 @@ function musNormals(X, N) {
 }
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
+const GROOVE_PER_MASS = 0.35, GROOVE_COVER = 1.2, DOME_COVER = 0.9, SQUEEZE_MIN = 0.05, SQUEEZE_RAW = 4, SQUEEZE_MAX = 2.5, SQUEEZE_ITS = 60, SQUEEZE_DIR = 0.3, SQUEEZE_BELLY = 3, FAT_DIR_ITS = 80, FAT_DIR_T = 0.12, COVER_ITS = 25, COVER_FINE = 6, COVER_FULL = 0.6, COVER_PEAK = 0.6;   // 근육량 1마다 골이 깊어지는 몫 (근육량 5에서 한도 2.4) / 체지방 1을 넘는 몫이 골을 덮는 빠르기 (1.83에서 다 덮음) / 힘줄로 나뉜 칸을 덮는 빠르기 / 가장 눌린 자리가 이만큼도 안 눌렸으면 보지 않음, 눌린 몫을 잴 때의 한도와 두꺼워지는 한도(배), 눌린 몫을 둘레로 펴는 횟수, 이만큼 눌리면 배 살이 한 방향만 따름, 배 지도 값이 1/3을 넘으면 온전히 배로 봄 / 두꺼운 살을 얹는 방향을 펴는 횟수, 살이 이만큼 두꺼우면 편 방향만 따름 / 골짜기를 메울 때 견주는 면을 펴는 횟수, 그 가운데 잔 굴곡을 묻는 데 쓰는 횟수, 체지방 1을 이만큼 넘으면 다 메움, 솟은 자리가 깎이는 몫 (살은 골짜기를 메우고 봉우리도 조금 덮어 겉이 근육보다 매끈함)
 const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2, RIDE_CORE_ITS = 80;   // 젖꼭지 한가운데는 몸 메시 결이 구겨져 있어 먼저 이웃 평균으로 메움 (얇은 판만으로는 오목이 남음)   // 젖꼭지 둘레 얇은 판 펴기: 한 번에 옮기는 몫, 횟수 배수
 const SWELL_COVER0 = 0.3, SWELL_COVER1 = 1.6;   // 체지방이 이만큼 이하면 근육 윤곽 그대로, 이만큼 이상이면 다 덮음
 const SHORT_MIN = 0.6;   // 가닥이 쉬는 길이의 이만큼보다 짧아져도 굵기는 이만큼일 때와 같음
@@ -93,6 +108,12 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   const FE = FAT + FAT_PER_MASS * Math.max(0, MUSC - 1);   // 근육이 커지면 그 위 살·지방층도 함께 두꺼워짐 (같은 체지방 값이 근육량과 상관없이 같은 몸 상태)
   if (!MUS) return V;
   const n = MESH.count, M = MUS, acc = M.acc, D = M.D; acc.fill(0);
+  // 뼈로 옮긴 살이 눌린 몫 (쉬는 자세 넓이 / 지금 넓이): 숙인 배처럼 살이 위아래로 눌린 자리는 그만큼 두꺼워져야 부피가 그대로임 (아래 7)
+  //    배(내장 지방 지도가 있는 자리)에서만 봄: 겨드랑이·사타구니·굽힌 팔꿈치 안쪽도 넓이가 줄지만, 거기까지 두껍게 하면 접힌 자리가 더 파묻힘
+  const BV = M.fat && M.fat.V;
+  if (FE > 1 && BV) { const A0 = M.rA || (M.rA = musAreas(restEval().V, new Float32Array(n))), A1 = musAreas(V, M.cA || (M.cA = new Float32Array(n))), Q = M.sq || (M.sq = new Float32Array(3 * n));
+    let top = 0; for (let i = 0; i < n; i++) { const q = Q[3*i] = Q[3*i+1] = Q[3*i+2] = 1 + Math.min(1, SQUEEZE_BELLY * BV[i]) * (Math.min(SQUEEZE_RAW, A0[i] / Math.max(A1[i], 1e-9)) - 1); if (q > top) top = q; }
+    M.sqOn = top > 1 + SQUEEZE_MIN; if (M.sqOn) musSmooth(Q, SQUEEZE_ITS, null); } else M.sqOn = false;   // 눌린 데가 없으면 (허리를 안 굽힌 자세) 펴는 일을 건너뜀   // 접힌 금에 몰린 값을 배 전체로 넓게 폄 (금에서만 두꺼워지면 살이 챙처럼 뾰족하게 나옴)
   // 0. 피부 정리: 뼈가 끌고 온 살을 넓게 편 뒤 쉬는 자세의 살결을 다시 얹음. 관절 둘레 찌그러짐·꺼짐(자세 탓)을 근육·살 층보다 먼저 없앰
   if (M.skin) musMush(V, M.skin);
   const V0 = M.ride ? (M.V0 || (M.V0 = new Float32Array(3 * n))) : null; if (V0) V0.set(V);
@@ -149,8 +170,8 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     for (let k3 = 0; k3 < 3 * n; k3++) V[k3] += W[k3]; }
   // 5b. 힘줄로 나뉜 칸마다 따로 솟음 (복직근 등): 근육량이 늘수록, 살이 얇을수록 또렷 (두꺼운 살은 덮음)
   if (M.tex && M.tex.u) M.tex.u.musTexK.value = Math.max(0, Math.min(1, M.tex.c + M.tex.m * (MUSC - 1) + M.tex.f * (1 - FE)));
-  M.fs0 = 0; M.fgd = 0; M.fsh = null;   // 잘게 나눈 자리(musFine)가 같은 칸 높이·골 깊이·모양 지도 무게를 쓰게
-  if (M.domes) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.max(ABS_BASE * Math.min(1, MUSC), Math.min(MUSC - 1, 2) + 0.5 * ABS_BASE) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1.6 - 0.6 * FE));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게)
+  M.fs0 = 0; M.fgd = 0; M.fsh = null; M.fcov = 0;   // 잘게 나눈 자리(musFine)가 같은 칸 높이·골 깊이·모양 지도 무게를 쓰게
+  if (M.domes) { const Dm = M.domes.M, N = M.Ns, s0 = M.domes.d * (Math.max(ABS_BASE * Math.min(1, MUSC), Math.min(MUSC - 1, 2) + 0.5 * ABS_BASE) + 0.3 * Math.max(0, MUSC - 3)) * Math.max(0, Math.min(1.3, 1 + DOME_COVER * (1 - FE)));   // 근육량 3 넘으면 천천히 (칸이 혹처럼 튀지 않게). 살이 붙으면 칸이 묻힘 (체지방 2.1에서 다 묻힘: 살찐 배에 칸이 혹처럼 남지 않게)
     M.fs0 = Math.max(0, s0);
     if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Dm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 5c. 근육 덩어리를 그 모양대로 더 두툼하게 (가닥 두께만으로는 매끈히 펴는 단계에서 번져 둥근 공처럼 되는 자리, 대흉근 등): 근육량 1을 넘는 몫에 비례, 두꺼운 살은 조금 덮음
@@ -159,7 +180,9 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     M.fl0 = Math.max(0, s0);
     if (s0 > 0) for (let i = 0; i < n; i++) { const s = s0 * Lm[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; } }
   // 6. 근육 사이 골 (근육 많고 지방 적을수록 깊게), 7. 지방층
-  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + 0.8 * (MUSC - 1) - 0.8 * Math.max(0, FE - 1)) + LEAN_GROOVE * Math.max(0, 1 - FE));   // 살이 얇을수록 근육 사이 골만 깊게
+  // 골 깊이 = (근육량 몫) × (살이 덮는 몫) + (살이 빠진 몫). 예전에는 근육량 몫에서 살 몫을 뺐는데, 근육량 몫이 한도(2.4)를 훌쩍 넘어
+  // 근육량 3 이상이면 체지방을 올려도 골이 그대로 깊었음 (살이 붙은 몸도 껍질을 벗긴 듯 보임). 곱하면 근육량과 상관없이 살이 골을 덮음.
+  const N = M.Ns, def = Math.max(0, Math.min(2.4, 1 + GROOVE_PER_MASS * (MUSC - 1)) * Math.max(0, 1 - GROOVE_COVER * Math.max(0, FE - 1)) + LEAN_GROOVE * Math.max(0, 1 - FE));   // 살이 얇을수록 근육 사이 골만 깊게
   M.fgd = Math.max(0, M.groove.d * def);
   if (def > 0) { const G = M.groove.M, gd = M.groove.d * def; for (let i = 0; i < n; i++) { const s = gd * G[i]; V[3*i] -= s * N[3*i]; V[3*i+1] -= s * N[3*i+1]; V[3*i+2] -= s * N[3*i+2]; } }
   //    살찔수록 두꺼운 지방이 아래로 쏠리고(처짐 S), 배 속 내장 지방이 배 벽을 통째로 밀어냄(V). K는 체지방과 상관없는 기본 살 (보통 몸에도 있는 두께)
@@ -173,16 +196,37 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     const SH = (M.shapes || []).map(sh => ({M: sh.M, F: sh.F, w: Math.max(0, Math.min(1, sh.c + sh.m * (MUSC - 1) + (FE > 1 ? sh.g : sh.f) * (1 - FE)))})).filter(sh => sh.w > 0);
     M.fsh = SH.filter(sh => sh.F);   // 잘게 나눈 자리의 값(F)까지 실어 온 모양 지도: 새 정점은 그 자리 값으로 (원래 메시 간격보다 좁은 근육 경계가 번지지 않게)
     //    L: 살이 빠질 때 줄어드는 몫 (어깨처럼 근육 위 살이 얇은 곳은 덜 빠짐)
-    const X = M.tmp, NN = musNavN(N); if (F.V && !M.fV) M.fV = new Float32Array(n); for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); if (fd < 0 && F.L) m *= F.L[i]; let s = fd * m + (F.K ? F.kd * F.K[i] : 0) + (bd ? bd * F.B[i] : 0) - (wd ? wd * F.W[i] : 0) - (wl ? wl * F.Wl[i] : 0); X[3*i] = s; X[3*i+1] = F.V ? F.V[i] : 0; X[3*i+2] = 0; }
+    const X = M.tmp, NN = musNavN(N), SQ = M.sqOn ? M.sq : null; if (F.V && !M.fV) M.fV = new Float32Array(n); for (let i = 0; i < n; i++) { let m = w ? Fm[i] + w * (F.S[i] - Fm[i]) : Fm[i]; if (u) m += u * (F.U[i] - m); if (fd < 0 && F.L) m *= F.L[i]; let s = fd * m + (F.K ? F.kd * F.K[i] : 0) + (bd ? bd * F.B[i] : 0) - (wd ? wd * F.W[i] : 0) - (wl ? wl * F.Wl[i] : 0); const q = SQ ? 1 + Math.min(1, SQUEEZE_BELLY * F.V[i]) * (Math.max(1, Math.min(SQUEEZE_MAX, SQ[3*i])) - 1) : 1; if (s > 0) s *= q; X[3*i] = s; X[3*i+1] = F.V ? F.V[i] * q : 0; X[3*i+2] = 0; }
     if (F.nav) musSmooth(X, NAV_FAT_ITS, musNavB());   // 지방 두께·내장 지방 값을 배꼽 둘레에서 고르게
-    for (let i = 0; i < n; i++) { const s = X[3*i]; if (F.V) M.fV[i] = X[3*i+1]; X[3*i] = s * NN[3*i]; X[3*i+1] = s * NN[3*i+1]; X[3*i+2] = s * NN[3*i+2]; }
+    //    두꺼운 살은 넓게 편 방향으로 얹음: 굽힌 몸의 오목한 자리(숙인 배, 접힌 옆구리)는 법선이 서로 마주 보아, 법선대로 두껍게 얹으면 윗배가 아랫배 속으로 파고듦.
+    //    살이 얇으면 법선 그대로(굴곡을 따름), FAT_DIR_T보다 두꺼우면 둘레와 같은 방향 (배가 접혀도 한 덩어리로 밖으로 나옴)
+    const WN = FE > 1 ? (M.wN || (M.wN = new Float32Array(3 * n))) : null; if (WN) { WN.set(N); musSmooth(WN, FAT_DIR_ITS, null); }
+    //    눌린 배는 한 방향으로: 숙인 배는 접힌 금 위아래의 법선이 크게 마주 보아, 넓게 편 방향으로도 윗배가 아랫배 위로 챙처럼 겹침.
+    //    배(내장 지방 지도 V가 있는 자리)에서 눌린 몫으로 무게를 준 평균 법선 = 접힌 금이 바라보는 쪽. 눌린 자리의 살은 그쪽으로만 나옴 (한 덩어리로 불룩)
+    let cdir = null, CA = null;
+    if (SQ && F.V) { let x = 0, y = 0, z = 0; for (let i = 0; i < n; i++) { const w = F.V[i] * Math.max(0, SQ[3*i] - 1); if (w > 0) { x += w * N[3*i]; y += w * N[3*i+1]; z += w * N[3*i+2]; } }
+      const l = Math.hypot(x, y, z); if (l > 1e-6) { cdir = [x / l, y / l, z / l]; CA = M.sqA || (M.sqA = new Float32Array(n)); for (let i = 0; i < n; i++) CA[i] = Math.min(1, SQUEEZE_BELLY * F.V[i]) * Math.max(0, Math.min(1, (SQ[3*i] - 1) / SQUEEZE_DIR)); } }
+    for (let i = 0; i < n; i++) { const s = X[3*i]; if (F.V) M.fV[i] = X[3*i+1]; let dx = NN[3*i], dy = NN[3*i+1], dz = NN[3*i+2];
+      if (WN && s > 0) { const a = Math.min(1, s / FAT_DIR_T), l = Math.hypot(WN[3*i], WN[3*i+1], WN[3*i+2]) || 1; dx += a * (WN[3*i] / l - dx); dy += a * (WN[3*i+1] / l - dy); dz += a * (WN[3*i+2] / l - dz); const q = Math.hypot(dx, dy, dz) || 1; dx /= q; dy /= q; dz /= q; }
+      if (CA && CA[i] > 0) { const a = CA[i]; dx += a * (cdir[0] - dx); dy += a * (cdir[1] - dy); dz += a * (cdir[2] - dz); const q = Math.hypot(dx, dy, dz) || 1; dx /= q; dy /= q; dz /= q; }
+      X[3*i] = s * dx; X[3*i+1] = s * dy; X[3*i+2] = s * dz; }
     //    내장 지방은 배 벽을 통째로 밀어냄: 넓게 편 법선 쪽으로 (배꼽 둘레 오목한 면의 법선을 따라 밀면 배꼽 둘레에 판이 섬)
-    if (vd) { const VN = M.vN || (M.vN = new Float32Array(3 * n)); VN.set(N); musSmooth(VN, VISC_NSMOOTH, null);
-      for (let i = 0; i < n; i++) { const v = M.fV[i]; if (!v) continue; const a = 3*i, l = Math.hypot(VN[a], VN[a+1], VN[a+2]) || 1, s = vd * v / l; X[a] += s * VN[a]; X[a+1] += s * VN[a+1]; X[a+2] += s * VN[a+2]; } }
+    if (vd) { const VN = WN || M.vN || (M.vN = new Float32Array(3 * n)); if (!WN) { VN.set(N); musSmooth(VN, VISC_NSMOOTH, null); }
+      for (let i = 0; i < n; i++) { const v = M.fV[i]; if (!v) continue; const a = 3*i, l = Math.hypot(VN[a], VN[a+1], VN[a+2]) || 1, c = CA ? CA[i] : 0; let dx = VN[a] / l, dy = VN[a+1] / l, dz = VN[a+2] / l;
+        if (c > 0) { dx += c * (cdir[0] - dx); dy += c * (cdir[1] - dy); dz += c * (cdir[2] - dz); const q = Math.hypot(dx, dy, dz) || 1; dx /= q; dy /= q; dz /= q; }
+        const s = vd * v; X[a] += s * dx; X[a+1] += s * dy; X[a+2] += s * dz; } }
     musSmooth(X, FAT_SMOOTH, null);
     for (let k = 0; k < 3 * n; k++) V[k] += X[k];
     // 모양 지도는 지방층처럼 넓게 펴지 않고 그대로 (펴면 윤곽이 뭉개져 거의 안 보임)
     for (const sh of SH) for (let i = 0; i < n; i++) { const s = sh.w * sh.M[i]; if (!s) continue; V[3*i] += s * N[3*i]; V[3*i+1] += s * N[3*i+1]; V[3*i+2] += s * N[3*i+2]; }
+    //    살이 붙으면 근육 사이 골짜기부터 메워짐: 넓게 편 면보다 안쪽에 있는 자리는 그 면까지 올리고, 솟은 자리는 조금만 낮춤.
+    //    지방층을 법선 쪽으로 고르게 얹기만 하면 근육이 큰 몸은 체지방을 올려도 근육 사이가 그대로 깊어, 살이 붙은 몸도 껍질을 벗긴 듯 보임
+    M.fcov = 0;
+    if (FE > 1) { const c = M.fcov = Math.min(1, (FE - 1) / COVER_FULL), Cm = musCoverM(), Sm = M.tmp; Sm.set(V); musSmooth(Sm, COVER_FINE, Cm);
+      for (let i = 0; i < n; i++) { const g = c * 2 * Cm[i]; if (!g) continue; for (let k = 3*i; k < 3*i + 3; k++) V[k] += g * (Sm[k] - V[k]); }   // 잔 굴곡(힘줄 선·갈비 사이 같은 가는 턱)은 골·턱 가리지 않고 먼저 묻힘
+      musSmooth(Sm, COVER_ITS - COVER_FINE, Cm);
+      for (let i = 0; i < n; i++) { if (!Cm[i]) continue; const a = 3*i, h = (Sm[a] - V[a]) * N[a] + (Sm[a+1] - V[a+1]) * N[a+1] + (Sm[a+2] - V[a+2]) * N[a+2]; 
+        const s = c * 2 * Cm[i] * (h > 0 ? h : COVER_PEAK * h); V[a] += s * N[a]; V[a+1] += s * N[a+1]; V[a+2] += s * N[a+2]; } }
     //    팔꿈치·무릎처럼 마디가 접히는 곳은 살이 차오르며 턱이 메워짐: 늘였다 줄였다 번갈아 펴서 (Taubin) 굵기는 그대로, 위팔·아래팔 사이 턱만 매끈하게
     if (F.J && FE > 1) { const g = Math.min(1, (FE - 1) / 2), J = F.J, A = M.fjA || (M.fjA = new Float32Array(n)), B = M.fjB || (M.fjB = new Float32Array(n));
       for (let i = 0; i < n; i++) { A[i] = 0.5 * g * J[i]; B[i] = -0.53 * g * J[i]; }
@@ -261,7 +305,7 @@ function musFine(X) {
   const n = MESH.count, P = F.P, Dm = MUS.domes ? MUS.domes.M : null, Lm = MUS.lift ? MUS.lift.M : null, G = MUS.groove.M, s0 = MUS.fs0 || 0, gd = MUS.fgd || 0, l0 = MUS.fl0 || 0;
   if (!F.h || F.h.length !== n + F.n) { F.h = new Float32Array(n + F.n); F.nr = new Float32Array(3 * (n + F.n)); }
   const h = F.h, nr = F.nr; musNormals(X.subarray(0, 3 * n), nr.subarray(0, 3 * n));
-  const SH = MUS.fsh || [];
+  const SH = MUS.fsh || [], cv = 1 - (MUS.fcov || 0);
   for (let i = 0; i < n; i++) h[i] = s0 * (Dm ? Dm[i] : 0) + l0 * (Lm ? Lm[i] : 0) - gd * G[i];
   for (const sh of SH) { const w = sh.w, A = sh.M; for (let i = 0; i < n; i++) h[i] += w * A[i]; }
   for (let j = 0; j < F.n; j++) {
@@ -271,7 +315,7 @@ function musFine(X) {
     const ex = X[3*b] - X[3*a], ey = X[3*b+1] - X[3*a+1], ez = X[3*b+2] - X[3*a+2], cw = Math.max(0, ax * bx + ay * by + az * bz) / 8, ea = (ex * ax + ey * ay + ez * az) * cw, eb = (ex * bx + ey * by + ez * bz) * cw;   // 법선이 크게 갈리는 골·주름에서는 곧은 가운데 (휜 곡선이 튀어나오지 않게)
     let nx = ax + bx, ny = ay + by, nz = az + bz; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     nr[3*k] = nx; nr[3*k+1] = ny; nr[3*k+2] = nz;
-    const d = h[k] - 0.5 * (h[a] + h[b]);
+    const d = cv * (h[k] - 0.5 * (h[a] + h[b]));   // 살이 덮은 만큼 잔 굴곡도 얕게
     X[3*k] = 0.5 * (X[3*a] + X[3*b]) + eb * bx - ea * ax + d * nx; X[3*k+1] = 0.5 * (X[3*a+1] + X[3*b+1]) + eb * by - ea * ay + d * ny; X[3*k+2] = 0.5 * (X[3*a+2] + X[3*b+2]) + eb * bz - ea * az + d * nz;
   }
 }

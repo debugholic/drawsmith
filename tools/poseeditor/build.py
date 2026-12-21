@@ -225,7 +225,7 @@ print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘�
 od = Path(ARGS.out); od.mkdir(parents=True, exist_ok=True)
 json.dump(mesh, open(od / "mesh.json", "w"))
 page = (HERE / "page.html").read_text(encoding="utf-8")
-for key, f in (("__SOLVER__", ("solver.js",)), ("__CHECKS__", ("checks.js",)), ("__APP__", ("muscle.js", "app.js", "sculpt.js"))):
+for key, f in (("__SOLVER__", ("solver.js",)), ("__CHECKS__", ("checks.js",)), ("__APP__", ("muscle.js", "contact.js", "app.js", "sculpt.js"))):
     page = page.replace(key, "\n".join((HERE / x).read_text(encoding="utf-8") for x in f))
 page = page.replace("__DATA__", json.dumps(out, ensure_ascii=False).replace("<", "\\u003c"))
 (od / "index.html").write_text(page, encoding="utf-8")
