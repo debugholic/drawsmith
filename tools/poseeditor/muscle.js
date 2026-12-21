@@ -19,6 +19,8 @@ function musLoad(m) {
     tex: m.tex ? {F: m.tex.F, B: m.tex.B, A: f(m.tex.A, Float32Array), W: f(m.tex.W, Float32Array), S: m.tex.S || null, A2: m.tex.A2 ? f(m.tex.A2, Float32Array) : null, W2: m.tex.W2 ? f(m.tex.W2, Float32Array) : null, g: m.tex.g || 1, a: m.tex.a || 1, c: m.tex.c || 0, m: m.tex.m || 0, f: m.tex.f || 0, u: null} : null,
     fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array), L: m.fine.L ? f(m.fine.L, Float32Array) : null} : null,
     start: Array.isArray(m.start) && isFinite(+m.start[0]) && isFinite(+m.start[1]) ? [+m.start[0], +m.start[1]] : null,   // 처음 값: [근육량, 체지방] (없으면 화면의 기본값)
+    vis: Array.isArray(m.vis) ? m.vis.filter(x => Array.isArray(x) && isFinite(+x[0]) && isFinite(+x[1])).map(x => [+x[0], +x[1]]) : null,   // 살이 근육을 가리는 정도 표 (musVis)
+    pose: (m.pose || []).filter(ps => ps && ps.D && Array.isArray(ps.deg)).map(ps => ({a: ps.a, b: ps.b, ref: ps.ref, deg: [+ps.deg[0], +ps.deg[1]], c: ps.c || 0, m: ps.m || 0, axis: Array.isArray(ps.axis) && ps.axis.length === 3 ? ps.axis.map(Number) : null, D: f(ps.D, Float32Array)})),   // 자세를 따라 솟는 모양 (musPose)
     builds: Array.isArray(m.builds) ? m.builds.filter(x => Array.isArray(x) && isFinite(+x[1]) && isFinite(+x[2])).map(x => [String(x[0]), +x[1], +x[2]]) : [],   // 체형 목록: [이름, 근육량, 체지방]
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bq || s.bp, s.aq || s.ap))}));   // aq·bq: 길이만 재는 점 (아래 muscleLayer 1)
@@ -109,6 +111,16 @@ function musMush0(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없�
     const d0 = MD[p], d1 = MD[p+1], d2 = MD[p+2];
     V[p] = Sm[p] + d0*tx + d1*bx + d2*nx; V[p+1] = Sm[p+1] + d0*ty + d1*by + d2*ny; V[p+2] = Sm[p+2] + d0*tz + d1*bz + d2*nz;
   }
+}
+// 자세를 따라 솟는 모양: 뼈 a→b의 방향이 쉬는 자세의 방향(axis가 있으면 그 축)에서 벗어난 각(ref 관절 틀에서 잼)이 deg[0]에서 deg[1]로 갈 때 0에서 1로 켜짐.
+// 켜진 만큼 D(쉬는 자세의 ref 관절 틀에서 본 옮김)를 ref 관절을 따라 돌려 더함. 세기는 c + m × (근육량 − 1), 0 아래로는 안 감.
+// 뼈대만으로는 안 나오는 움직임에 씀 (팔을 벌리면 어깨뼈가 돌아 광배근이 옆으로 펼쳐지는 것 등).
+function musPose(V) {
+  const n = MESH.count;
+  for (const ps of MUS.pose) { const g = ps.c + ps.m * (MUSC - 1); if (!(g > 0) || IDX[ps.a] === undefined || IDX[ps.b] === undefined || IDX[ps.ref] === undefined) continue;
+    const A = musJoint(ps.a), B = musJoint(ps.b), R = musJoint(ps.ref).R, d0 = ps.axis || sub(B.p0, A.p0), d1 = mv(tr(R), sub(B.P, A.P)), l0 = norm(d0), l1 = norm(d1); if (!l0 || !l1) continue;
+    const ang = Math.acos(Math.max(-1, Math.min(1, dot(d0, d1) / (l0 * l1)))) * 180 / Math.PI, t = Math.max(0, Math.min(1, (ang - ps.deg[0]) / ((ps.deg[1] - ps.deg[0]) || 1))), w = g * t * t * (3 - 2 * t); if (!w) continue;
+    const D = ps.D; for (let i = 0; i < n; i++) { const x = D[3*i], y = D[3*i+1], z = D[3*i+2]; if (!x && !y && !z) continue; const d = mv(R, [x, y, z]); V[3*i] += w * d[0]; V[3*i+1] += w * d[1]; V[3*i+2] += w * d[2]; } }
 }
 function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   const FE = FAT + FAT_PER_MASS * Math.max(0, MUSC - 1), FV = musVis(FE);   // 근육이 커지면 그 위 살·지방층도 함께 두꺼워짐 (같은 체지방 값이 근육량과 상관없이 같은 몸 상태)
@@ -276,6 +288,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
       const nm = [0, 0, 0, 0, 0, 0]; for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; const o = V[3*i] > 0 ? 0 : 3; for (let c = 0; c < 3; c++) nm[o+c] += b * N[3*i+c]; }
       for (const o of [0, 3]) { const l = Math.hypot(nm[o], nm[o+1], nm[o+2]) || 1; for (let c = 0; c < 3; c++) nm[o+c] /= l; }
       for (let i = 0; i < n; i++) { const b = Bp[i]; if (!b) continue; const o = V[3*i] > 0 ? 0 : 3; V[3*i] += b * nm[o]; V[3*i+1] += b * nm[o+1]; V[3*i+2] += b * nm[o+2]; } } }
+  if (M.pose.length) musPose(V);
   return V;
 }
 // 무늬 그림: 근육 경계선과 결을 살빛에 곱해 입힘 (굴곡만으로는 메시 간격보다 가는 선이 안 나옴).
