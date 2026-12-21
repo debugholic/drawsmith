@@ -20,7 +20,7 @@ function musLoad(m) {
     fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array), L: m.fine.L ? f(m.fine.L, Float32Array) : null} : null,
     start: Array.isArray(m.start) && isFinite(+m.start[0]) && isFinite(+m.start[1]) ? [+m.start[0], +m.start[1]] : null,   // 처음 값: [근육량, 체지방] (없으면 화면의 기본값)
     vis: Array.isArray(m.vis) ? m.vis.filter(x => Array.isArray(x) && isFinite(+x[0]) && isFinite(+x[1])).map(x => [+x[0], +x[1]]) : null,   // 살이 근육을 가리는 정도 표 (musVis)
-    pose: (m.pose || []).filter(ps => ps && ps.D && Array.isArray(ps.deg)).map(ps => ({a: ps.a, b: ps.b, ref: ps.ref, bone: typeof ps.bone === 'string' ? ps.bone : null, deg: [+ps.deg[0], +ps.deg[1]], c: ps.c || 0, m: ps.m || 0, axis: Array.isArray(ps.axis) && ps.axis.length === 3 ? ps.axis.map(Number) : null, D: f(ps.D, Float32Array)})),   // 자세를 따라 솟는 모양 (musPose)
+    pose: (m.pose || []).filter(ps => ps && (ps.D || ps.M) && Array.isArray(ps.deg)).map(ps => ({a: ps.a, b: ps.b, ref: ps.ref, M: ps.M ? f(ps.M, Float32Array) : null, its: ps.its || 10, keep: ps.keep === undefined ? 0.5 : +ps.keep, bone: typeof ps.bone === 'string' ? ps.bone : null, deg: [+ps.deg[0], +ps.deg[1]], c: ps.c || 0, m: ps.m || 0, axis: Array.isArray(ps.axis) && ps.axis.length === 3 ? ps.axis.map(Number) : null, D: ps.D ? f(ps.D, Float32Array) : null})),   // 자세를 따라 솟는 모양, 또는 자세를 따라 접힌 턱을 펴는 자리 M (musPose)
     builds: Array.isArray(m.builds) ? m.builds.filter(x => Array.isArray(x) && isFinite(+x[1]) && isFinite(+x[2])).map(x => [String(x[0]), +x[1], +x[2]]) : [],   // 체형 목록: [이름, 근육량, 체지방]
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
   M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bq || s.bp, s.aq || s.ap))}));   // aq·bq: 길이만 재는 점 (아래 muscleLayer 1)
@@ -128,6 +128,11 @@ function musPose(V) {
       const A = musJoint(ps.a), B = musJoint(ps.b); R = musJoint(ps.ref).R; const d0 = ps.axis || sub(B.p0, A.p0), d1 = mv(tr(R), sub(B.P, A.P)), l0 = norm(d0), l1 = norm(d1); if (!l0 || !l1) continue;
       ang = Math.acos(Math.max(-1, Math.min(1, dot(d0, d1) / (l0 * l1)))) * 180 / Math.PI; }
     const t = Math.max(0, Math.min(1, (ang - ps.deg[0]) / ((ps.deg[1] - ps.deg[0]) || 1))), w = g * t * t * (3 - 2 * t); if (!w) continue;
+    if (ps.M) {   // 마디가 크게 돌아 살이 겹쳐 턱이 서는 자리: 각을 따라 그 자리만 폄 (keep 1이면 부피 그대로, 0이면 그냥 고름)
+      const A = ps.sA || (ps.sA = new Float32Array(n)), B = ps.sB || (ps.sB = new Float32Array(n)), Mk = ps.M;
+      for (let i = 0; i < n; i++) { A[i] = 0.5 * w * Mk[i]; B[i] = -0.53 * ps.keep * w * Mk[i]; }
+      for (let it = 0; it < ps.its; it++) { musSmooth(V, 1, A); if (ps.keep) musSmooth(V, 1, B); }
+      continue; }
     const D = ps.D; for (let i = 0; i < n; i++) { const x = D[3*i], y = D[3*i+1], z = D[3*i+2]; if (!x && !y && !z) continue; const d = mv(R, [x, y, z]); V[3*i] += w * d[0]; V[3*i+1] += w * d[1]; V[3*i+2] += w * d[2]; } }
 }
 function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
