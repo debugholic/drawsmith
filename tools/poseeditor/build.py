@@ -96,7 +96,7 @@ L = lambda p: (p - at) / unit
 aims = {}
 for it, w in bm._expand(spec["aim"], spec["sides"], "aim"):
     aims[it["bone"]] = {"dir": it["dir"], "roll": it.get("roll"), "at": it.get("at"), "stretch": it.get("stretch"), "tailj": it.get("tail"),
-                        "volume": it.get("volume", 0), "girth": it.get("girth", 1), "twist": it.get("twist", 1)}
+                        "volume": it.get("volume", 0), "girth": it.get("girth", 1), "twist": it.get("twist", 1), "along": it.get("along")}
 bends = {}
 for it, w in bm._expand(spec.get("bend", []), spec["sides"], "bend"):
     ax = it["axis"]
@@ -185,6 +185,23 @@ for z in bm.keep_zones(bm._expand(spec.get("keep", []), spec["sides"], "keep"), 
                  "I": b64(np.array([v for v, _, _ in sel], np.uint16)), "F": b64(np.array([f for _, f, _ in sel], np.float32)),
                  "M": b64(np.array([q for _, _, q in sel], np.float32)),
                  "A": None if bm.keep_axis(z) is None else [float(x) for x in bm.keep_axis(z)]})
+along = []   # along: roll을 뼈를 따라 나눔 (drawsmith bodymesh along과 같은 계산). 정점마다 되돌릴 몫(B)과 그 뼈 무게(W)
+def under(g):   # 편집기 뼈 목록에서 g 아래에 달린 뼈들
+    out = set()
+    for b in A:
+        p = bonelist[ai[b] - 1]["parent"]
+        while p and p != ai[g]: p = bonelist[p - 1]["parent"]
+        if p and b != g: out.add(ai[b])
+    return out
+for g in A:
+    al = aims[g]["along"] if g in aims else None
+    if not al or aims[g]["roll"] is None: continue
+    back = 1 - bm.along_weight(V[used], joints[bones[g]["head"]], joints[aims[g]["tailj"] or bones[g]["tail"]], al[0], al[1])
+    wg = (wt * (idx == ai[g])).sum(1); sel = np.nonzero((wg > 0) & (back > 0))[0]
+    # 정점마다 이 돌림을 받은 몫 (이 뼈 몫은 뼈를 따른 자리만큼, 아래 뼈 몫은 전부): 근육 층이 살을 넓게 펼 때 돌림을 풀었다가 다시 돌리는 데 씀
+    got = wg * (1 - back) + (wt * np.isin(idx, sorted(under(g)))).sum(1); rs = np.nonzero(got > 1e-4)[0]
+    along.append({"b": ai[g], "I": b64(sel.astype(np.uint16)), "B": b64(back[sel].astype(np.float32)), "W": b64(wg[sel].astype(np.float32)),
+                  "RI": b64(rs.astype(np.uint16)), "RF": b64(got[rs].astype(np.float32))})
 corr = []   # correct: 자세별 보정 모양 (drawsmith bodymesh correct와 같은 계산)
 for it in bm.correct_items(spec, base, bones, n):
     r = joints[bones[it["bone"]]["tail"]] - joints[bones[it["bone"]]["head"]]
@@ -195,7 +212,7 @@ for it in bm.correct_items(spec, base, bones, n):
                    "D": b64((D[sel] / unit).astype(np.float32))})
     corr.append({"p": ai.get(eff[it["parent"]], 0) if eff[it["parent"]] else 0, "c": ai.get(eff[it["bone"]], 0) if eff[it["bone"]] else 0,
                  "r": (r / np.linalg.norm(r)).tolist(), "s": it["sigma"], "K": ks})
-mesh = {"count": m, "keep": keep, "correct": corr, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
+mesh = {"count": m, "keep": keep, "along": along, "correct": corr, "tris": len(tri), "bones": bonelist, "scale": {"bone": A.index(sc["bone"]) + 1 if sc["bone"] in A else 0, "factor": sc["factor"]},
         "V": b64(Vl), "I": b64(tri), "K": K, "BI": b64(idx), "BW": b64(wt), "HW": b64(hw), "PJ": b64(pj),
         "license": "MakeHuman 1.1 base mesh and targets, CC0",
         "vid": b64(np.array(used, np.uint16)), "unit": float(unit),   # 당기기 붓: 원래 정점 번호와 몸 단위 (저장한 값을 target으로)

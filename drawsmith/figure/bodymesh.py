@@ -46,6 +46,10 @@ aim에 stretch가 있으면 `volume`(0~2)과 `girth`(0.5~2)로 근육 굵기를 
 팔을 들 때 상부승모근이 짧고 두툼해지게, 가슴→어깨 도움 뼈(girth > 1)로 소흉근 볼륨을 받치고 팔 들면 늘어나며 얇아지게.
 aim에 roll이 있으면 `twist`(0~1, 기본 1)로 그 돌림의 몫만 따른다: 부모를 따라 방향만 맞춘 자리에서 roll까지 도는
 각도의 twist배. 예: 위팔 윗뼈는 0.3, 아랫뼈는 1로 두면 팔이 돌 때 어깨에서 한꺼번에 비틀려 가늘어지지 않고 위팔을 따라 나눠 돈다.
+aim에 roll과 `along: [t0, t1]`(0 ≤ t0 < t1 ≤ 1)이 있으면 그 돌림을 뼈 하나 안에서 뼈를 따라 나눈다: 이 뼈(와 이 뼈를 그대로
+따르는 자손 뼈)에 붙은 정점은 뼈 머리에서 꼬리 쪽 자리 t가 t0 이하면 돌지 않고, t1 이상이면 다 돌고, 사이는 매끄럽게 이어진다.
+자식 뼈는 다 돈 자세를 물려받는다. keep·correct는 이 뼈를 돌기 전 자세로 본다 (머리 관절 둘레 섞임 자리는 돌지 않으므로).
+예: 위팔에 두면 삼각근·겨드랑이 살은 그대로이고 이두·삼두만 팔꿈치가 굽는 쪽을 따라 돈다.
 
 경로는 몸 파일 기준. 메시 좌표는 x 몸 왼쪽, y 위, z 앞이라고 본다 (drawsmith 골격과 같음).
 """
@@ -352,6 +356,23 @@ def reweight(items, wts: dict, V: np.ndarray, joints: dict, bones: dict) -> dict
     return out
 
 
+def along_weight(Vz, head, tail, t0: float, t1: float) -> np.ndarray:
+    """roll을 뼈를 따라 나눌 때 정점마다 도는 몫 (0~1). 머리에서 꼬리 쪽 자리 t가 t0 이하면 0, t1 이상이면 1."""
+    a = np.asarray(tail, dtype=np.float64) - head
+    x = np.clip(((Vz - head) @ a / float(a @ a) - t0) / (t1 - t0), 0.0, 1.0)
+    return x * x * (3 - 2 * x)
+
+
+def along_delta(Vz, back, Xs, ax, ang: float, piv):
+    """roll을 뼈를 따라 나눈 고침값: 다 돈 자리(스키닝 행렬 Xs)와, 거기서 정점마다 back(0~1) 몫만큼 축 둘레로 되돌린 자리의 차이.
+
+    ax: 뼈 방향 (단위), ang: 다 돈 각도 (라디안), piv: 뼈 머리 자리."""
+    u = Vz @ Xs[:3, :3].T + Xs[:3, 3] - piv
+    th = -ang * np.asarray(back, dtype=np.float64)
+    c, s = np.cos(th)[:, None], np.sin(th)[:, None]
+    return u * c + np.cross(ax, u) * s + ax * (u @ ax)[:, None] * (1 - c) - u
+
+
 def keep_delta(Vz, f, Xp, Xc, Rrel, piv):
     """섞임 정점의 고침값: 두 뼈 사이를 직선으로 섞는 대신 관절 둘레로 돌려 섞은 자리와의 차이.
 
@@ -473,7 +494,13 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         tw = it.get("twist", 1)
         if not isinstance(tw, (int, float)) or isinstance(tw, bool) or not 0 <= tw <= 1 or (tw != 1 and r is None):
             raise BodyMeshError("twist는 0~1 숫자이고 roll과 함께 씁니다.", w + ".twist")
-        aims[it["bone"]] = (d, r, at, to, joints[tj] if tj is not None else None, float(vol), float(gir), float(tw))
+        al = it.get("along")
+        if al is not None and (r is None or not isinstance(al, (list, tuple)) or len(al) != 2
+                               or any(not isinstance(x, (int, float)) or isinstance(x, bool) for x in al)
+                               or not 0 <= al[0] < al[1] <= 1):
+            raise BodyMeshError("along은 [t0, t1] (0 ≤ t0 < t1 ≤ 1)이고 roll과 함께 씁니다.", w + ".along")
+        aims[it["bone"]] = (d, r, at, to, joints[tj] if tj is not None else None, float(vol), float(gir), float(tw),
+                            None if al is None else (float(al[0]), float(al[1])))
 
     bends = {}
     for it, w in _expand(spec.get("bend", []), sides, "bend"):
@@ -496,6 +523,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         bends.setdefault(b, []).append((ax / np.linalg.norm(ax), np.radians(ang * float(fac))))
 
     W, Ws = {}, {}   # W: 뼈 자세(자식이 물려받음), Ws: 스키닝 행렬(stretch는 이 뼈와 맞추지 않은 자손 뼈에만)
+    along = {}       # roll을 뼈를 따라 나누는 뼈: (뼈 방향, 다 돈 각도, 머리 자리, t0, t1)
     for b in order:
         p = bones[b].get("parent")
         T = W[p] if p is not None else np.eye(4)
@@ -514,10 +542,14 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
                 if np.linalg.norm(f) > 1e-9 and np.linalg.norm(g) > 1e-9:
                     ang = float(np.arctan2(np.cross(f, g) @ ax, f @ g)) * aims[b][7]
                     T = _about(_axis_angle(ax, ang), ph) @ T
+                    if aims[b][8] is not None and abs(ang) > 1e-12:
+                        along[b] = (ax, ang)
             at, to = aims[b][2], aims[b][3]
             if at is not None:
                 T = T.copy()
                 T[:3, 3] += at - (T[:3, :3] @ head[b] + T[:3, 3])
+            if b in along:
+                along[b] += (T[:3, :3] @ head[b] + T[:3, 3], *aims[b][8])
             if to is not None:
                 L0 = float(np.linalg.norm(tb - head[b]))
                 if L0 > 1e-12:
@@ -554,18 +586,37 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         vb[idx[upd]] = bi[b]
     P = np.where(ws[:, None] > 0, acc / np.maximum(ws, 1e-12)[:, None], V)
 
+    # along: roll을 뼈를 따라 나눔. 다 돈 자세로 옮긴 정점을 자리(t)에 따라 축 둘레로 되돌림
+    W0, Ws0 = dict(W), dict(Ws)   # 돌기 전 자세 (keep·correct가 이 뼈를 볼 때)
+    for g, (ax, ang, piv, t0, t1) in along.items():
+        U = _about(_axis_angle(ax, -ang), piv)
+        W0[g], Ws0[g] = U @ W[g], U @ Ws[g]
+        sub = {g}   # 이 뼈의 스키닝 행렬을 그대로 쓰는 자손 (aim·bend 없는 뼈)
+        for d in order:
+            if bones[d].get("parent") in sub and d not in aims and d not in bends:
+                sub.add(d)
+        gw = np.zeros(n)
+        for d in sorted(sub):
+            if d in wts:
+                arr = np.asarray(wts[d], dtype=np.float64).reshape(-1, 2)
+                np.add.at(gw, arr[:, 0].astype(int), arr[:, 1])
+        tb = aims[g][4] if aims[g][4] is not None else tail[g]
+        back = 1 - along_weight(V, head[g], tb, t0, t1)
+        idx = np.nonzero((gw > 0) & (back > 0))[0]
+        P[idx] += (gw[idx] / np.maximum(ws[idx], 1e-12))[:, None] * along_delta(V[idx], back[idx], Ws[g], ax, ang, piv)
+
     zones = keep_zones(_expand(spec.get("keep", []), sides, "keep"), bones, wts, n, set(aims) | set(bends), order)
     for z in zones:
         p, c, idx = z["parent"], z["bone"], z["vertices"]
         piv = W[c][:3, :3] @ head[c] + W[c][:3, 3]
-        dl = keep_delta(V[idx], z["frac"], Ws[p], Ws[c], W[c][:3, :3] @ W[p][:3, :3].T, piv)
+        dl = keep_delta(V[idx], z["frac"], Ws[p], Ws0[c], W0[c][:3, :3] @ W[p][:3, :3].T, piv)
         if z["where"] is not None:   # where: 이 타원체 안 정점만 (가운데 전부, 밖으로 갈수록 0)
             if not isinstance(z["where"], dict):
                 raise BodyMeshError("where는 {center, offset, radius}여야 합니다.", z["w"] + ".where")
             dl = dl * ellipsoid(z["where"], z["w"] + ".where", Vraw[idx], jraw, bones)[:, None]
         ax = keep_axis(z)
         if ax is not None:   # axis: 관절이 이 축 둘레로 도는 몫만큼만 고침 (팔 벌림은 고치고 앞으로 들기는 덜)
-            Rr = W[c][:3, :3] @ W[p][:3, :3].T
+            Rr = W0[c][:3, :3] @ W[p][:3, :3].T
             k = np.array([Rr[2, 1] - Rr[1, 2], Rr[0, 2] - Rr[2, 0], Rr[1, 0] - Rr[0, 1]])
             if np.linalg.norm(k) > 1e-12:
                 dl = dl * abs(float(k @ (W[p][:3, :3] @ ax)) / np.linalg.norm(k))
@@ -576,7 +627,7 @@ def pose(spec: dict, base: Path, positions: dict, body: dict, rotations: dict, a
         p, c = it["parent"], it["bone"]
         rest = tail[c] - head[c]
         rest = rest / np.linalg.norm(rest)
-        cur = W[c][:3, :3] @ rest
+        cur = W0[c][:3, :3] @ rest
         rel = W[p][:3, :3].T @ cur
         wk = correct_weights(rel / np.linalg.norm(rel), rest, [d for d, _ in it["keys"]], it["sigma"])
         for q, (_, D) in zip(wk, it["keys"]):

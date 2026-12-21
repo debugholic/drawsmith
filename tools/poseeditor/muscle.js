@@ -20,7 +20,7 @@ function musLoad(m) {
     fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array), L: m.fine.L ? f(m.fine.L, Float32Array) : null} : null,
     builds: Array.isArray(m.builds) ? m.builds.filter(x => Array.isArray(x) && isFinite(+x[1]) && isFinite(+x[2])).map(x => [String(x[0]), +x[1], +x[2]]) : [],   // 체형 목록: [이름, 근육량, 체지방]
     ride: m.ride ? {its: m.ride.its, M: f(m.ride.M, Float32Array), sits: m.ride.sits || 0, S: m.ride.S ? f(m.ride.S, Float32Array) : null, bump: m.ride.bump ? f(m.ride.bump, Float32Array) : null} : null};
-  M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bp, s.ap))}));
+  M.strands = m.strands.map(s => ({...s, L0: norm(sub(s.bq || s.bp, s.aq || s.ap))}));   // aq·bq: 길이만 재는 점 (아래 muscleLayer 1)
   const n = MESH.count; M.deg = new Float32Array(n); for (let e = 0; e < M.E.length; e += 2) { M.deg[M.E[e]]++; M.deg[M.E[e + 1]]++; }
   M.tmp = new Float32Array(3 * n); M.acc = new Float32Array(3 * n); M.D = new Float32Array(3 * n); M.N = new Float32Array(3 * n); M.S = new Float32Array(3 * n);
   return M;
@@ -68,7 +68,17 @@ const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2, RIDE_CORE_ITS = 80;   // 젖꼭지 
 const SWELL_COVER0 = 0.3, SWELL_COVER1 = 1.6;   // 체지방이 이만큼 이하면 근육 윤곽 그대로, 이만큼 이상이면 다 덮음
 const SHORT_MIN = 0.6;   // 가닥이 쉬는 길이의 이만큼보다 짧아져도 굵기는 이만큼일 때와 같음
 const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 20, FAT_PER_MASS = 0.05, FAT_SPREAD0 = 1.5, FAT_SPREAD_MAX = 0.75, ABS_BASE = 2, WAIST_AT1 = 0.5, WAIST_MAX = 0.8, FAT_FILL_ITS = 120, VISC_NSMOOTH = 30, NAV_FAT_SPREAD = 12, NAV_FAT_ITS = 60;   // 근육량 1에도 복근 칸이 솟음 / 체지방 1에서도 허리가 조금 들어감   // 근육량 5·체지방 1 = 따로 쳤을 때 체지방 1.2
-function musMush(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
+// 뼈를 따라 나눈 돌림(몸 파일 aim의 along)을 풀거나(sgn -1) 다시 돌림(+1). 살을 넓게 펴는 단계는 이웃 자리의 평균이라
+// 한 뼈 안에 몰아 둔 비틀림을 팔 전체로 고르게 번지게 함 (위팔 가운데가 절반만 돌아 이두가 팔꿈치 굽는 쪽을 못 따라감).
+// 그래서 펴기 전에 돌림을 풀고, 편 뒤 정해 둔 몫대로 다시 돌림. Ns: 함께 돌릴 법선들
+function musRoll(V, sgn, Ns) {
+  for (const z of MESH.rolled || []) { const ax = z.ax, pv = z.piv;
+    for (let j = 0; j < z.I.length; j++) { const i = 3 * z.I[j], a = sgn * z.ang * z.F[j];
+      const r = rodr(ax, a, [V[i] - pv[0], V[i+1] - pv[1], V[i+2] - pv[2]]); V[i] = pv[0] + r[0]; V[i+1] = pv[1] + r[1]; V[i+2] = pv[2] + r[2];
+      for (const N of Ns || []) { const q = rodr(ax, a, [N[i], N[i+1], N[i+2]]); N[i] = q[0]; N[i+1] = q[1]; N[i+2] = q[2]; } } }
+}
+function musMush(V, P) { musRoll(V, -1); musMush0(V, P); musRoll(V, 1, P ? [MUS.N] : [MUS.N, MUS.Ns]); }
+function musMush0(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
   const M = MUS, n = MESH.count, Sm = M.tmp, its = P ? P.its : M.mush.its; Sm.set(V); musSmooth(Sm, its, null); musNormals(Sm, M.N);
   const nb = M.mush.nb, MD = P ? P.D : M.mush.D, N = M.N; if (!P) (M.Ns || (M.Ns = new Float32Array(3 * n))).set(N);   // 편 면의 법선: 골·지방·굴곡은 이 방향으로
   for (let i = 0; i < n; i++) {
@@ -89,8 +99,12 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   // 1. 가닥마다 지금 양 끝
   const SS = M.strands.map(s => {
     const A = musJoint(s.a), B = musJoint(s.b), o = add(A.P, mv(A.R, sub(s.ap, A.p0))), e = add(B.P, mv(B.R, sub(s.bp, B.p0)));
-    const ab = sub(e, o), L = norm(ab), a = mul(ab, 1 / L), kk = Math.max(s.kmin || SHORT_MIN, L / s.L0);   // 아주 짧아져도 더는 굵어지지 않음. 근육 자료가 가닥마다 한도(kmin)를 줄 수 있음 (팔을 들면 어깨 근육이 한가운데만 뾰족 솟지 않게)
-    return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(1.3, Math.max(0.3, Math.pow(kk, -1.5)))};
+    // 길이는 가닥 양 끝 사이가 기본. 근육 자료가 길이만 재는 점(aq·bq, 같은 관절에 붙음)을 따로 줄 수 있음: 가닥 끝은 살을 묶으려고 관절 바로 앞에 두지만
+    // 실제 힘줄은 관절을 지나 다음 뼈에 붙어, 관절을 굽히면 그보다 훨씬 많이 짧아짐 (팔꿈치를 굽힐 때 이두가 솟음)
+    const lo = s.aq ? add(A.P, mv(A.R, sub(s.aq, A.p0))) : o, le = s.bq ? add(B.P, mv(B.R, sub(s.bq, B.p0))) : e;
+    const ab = sub(e, o), L = norm(ab), a = mul(ab, 1 / L), kk = Math.max(s.kmin || SHORT_MIN, norm(sub(le, lo)) / s.L0);   // 아주 짧아져도 더는 굵어지지 않음. 근육 자료가 가닥마다 한도(kmin)를 줄 수 있음 (팔을 들면 어깨 근육이 한가운데만 뾰족 솟지 않게)
+    // 짧아질 때 두꺼워지는 빠르기(kx)와 한도(kmax)도 가닥마다 줄 수 있음 (힘주면 봉긋 솟는 근육)
+    return {o, a, kk, sv: 1 + s.vol * (Math.pow(kk, -0.5) - 1), kf: Math.min(s.kmax || 1.3, Math.max(0.3, Math.pow(kk, -(s.kx || 1.5))))};
   });
   // 2. 살을 가닥에 맞춰 옮기고 근육 두께를 더함
   // 근육량 1을 넘는 몫은 근육마다 정한 비율(EX)로 근육 전체를 고르게 부풀림 (아래 5). 결의 굴곡은 근육량 1의 두께로만.
