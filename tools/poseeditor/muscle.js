@@ -101,6 +101,25 @@ function musRoll(V, sgn, Ns) {
       const r = rodr(ax, a, [V[i] - pv[0], V[i+1] - pv[1], V[i+2] - pv[2]]); V[i] = pv[0] + r[0]; V[i+1] = pv[1] + r[1]; V[i+2] = pv[2] + r[2];
       for (const N of Ns || []) { const q = rodr(ax, a, [N[i], N[i+1], N[i+2]]); N[i] = q[0]; N[i+1] = q[1]; N[i+2] = q[2]; } } }
 }
+// 팔꿈치·무릎을 접으면 살을 넓게 펴는 단계들이 접힌 관을 둥글게 깎아 관절 둘레가 안쪽으로 빨려 듦 (아래팔이 반 토막 나고 팔이 바나나처럼 휨).
+// 접힌 각만큼 그 관절 둘레는 펴는 몫을 줄여 뼈가 옮긴 살을 그대로 둠. [위 관절, 접히는 관절, 아래 관절]: 둘레는 위·아래 뼈 몫(PJ)의 살 가운데
+// 지금 관절에서 짧은 쪽 뼈 길이의 FOLD_R배 안쪽. 각이 FOLD_DEG[0]에서 [1]로 갈 때 0에서 FOLD_CUT까지 줄임
+const FOLD_JOINTS = [['shoulder', 'elbow', 'wrist'], ['hip', 'knee', 'ankle']], FOLD_DEG = [20, 90], FOLD_CUT = 1, FOLD_R = 0.8;
+function musFoldW(W0, V) {   // W0: 원래 몫 (없으면 1), V: 지금 자세의 살. 접힌 관절이 없으면 W0 그대로
+  const M = MUS, n = MESH.count;
+  if (!M.fold) { M.fold = [];
+    for (const [a, b, c] of FOLD_JOINTS) for (const sd of ['left', 'right']) { const ja = a + '.' + sd, jb = b + '.' + sd, jc = c + '.' + sd; if (!M.rest[ja] || !M.rest[jb] || !M.rest[jc]) continue;
+      const pa = M.rest[ja].p, pb = M.rest[jb].p, pc = M.rest[jc].p, ka = IDX[ja], kb = IDX[jb], I = [];
+      for (let i = 0; i < n; i++) if (MESH.PJ[i] === ka || MESH.PJ[i] === kb) I.push(i);
+      M.fold.push({ja, jb, jc, r: FOLD_R * Math.min(norm(sub(pb, pa)), norm(sub(pc, pb))), I: Int32Array.from(I)}); }
+    M.foldW = new Float32Array(n); }
+  const Wf = M.foldW; let on = false; if (W0) Wf.set(W0); else Wf.fill(1);
+  for (const z of M.fold) { const A = S.P[IDX[z.ja]], B = S.P[IDX[z.jb]], C = S.P[IDX[z.jc]], u = sub(B, A), v = sub(C, B), l = norm(u) * norm(v); if (!l) continue;
+    const ang = Math.acos(Math.max(-1, Math.min(1, dot(u, v) / l))) * 180 / Math.PI, t = Math.max(0, Math.min(1, (ang - FOLD_DEG[0]) / (FOLD_DEG[1] - FOLD_DEG[0]))), f = FOLD_CUT * t * t * (3 - 2 * t);
+    if (!f) continue; on = true;
+    for (const i of z.I) { const d = Math.hypot(V[3*i] - B[0], V[3*i+1] - B[1], V[3*i+2] - B[2]), q = Math.max(0, 1 - d / z.r); if (q > 0) Wf[i] *= 1 - f * q * q * (3 - 2 * q); } }
+  return on ? Wf : W0;
+}
 function musMush(V, P) { musRoll(V, -1); musMush0(V, P); musRoll(V, 1, P ? [MUS.N] : [MUS.N, MUS.Ns]); }
 function musMush0(V, P) {   // P: {its, D} 펴는 횟수와 쉬는 살결 (없으면 근육 뒤 다듬기 몫)
   const M = MUS, n = MESH.count, Sm = M.tmp, its = P ? P.its : M.mush.its; Sm.set(V); musSmooth(Sm, its, null); musNormals(Sm, M.N);
@@ -147,7 +166,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     M.sqOn = top > 1 + SQUEEZE_MIN; if (M.sqOn) musSmooth(Q, SQUEEZE_ITS, null); } else M.sqOn = false;   // 눌린 데가 없으면 (허리를 안 굽힌 자세) 펴는 일을 건너뜀   // 접힌 금에 몰린 값을 배 전체로 넓게 폄 (금에서만 두꺼워지면 살이 챙처럼 뾰족하게 나옴)
   // 0. 피부 정리: 뼈가 끌고 온 살을 넓게 편 뒤 쉬는 자세의 살결을 다시 얹음. 관절 둘레 찌그러짐·꺼짐(자세 탓)을 근육·살 층보다 먼저 없앰
   // 몫 W가 있으면 점마다 그 몫만큼만 (손가락처럼 가는 부위는 넓게 펴면 납작해져서 뺌)
-  if (M.skin) { const W = M.skin.W, B0 = W ? (M.skin.B || (M.skin.B = new Float32Array(3 * n))) : null; if (W) B0.set(V); musMush(V, M.skin);
+  if (M.skin) { const W = musFoldW(M.skin.W, V), B0 = W ? (M.skin.B || (M.skin.B = new Float32Array(3 * n))) : null; if (W) B0.set(V); musMush(V, M.skin);
     if (W) for (let i = 0; i < n; i++) { const w = W[i]; if (w < 1) for (let k = 3 * i; k < 3 * i + 3; k++) V[k] = B0[k] + w * (V[k] - B0[k]); } }
   const V0 = M.ride ? (M.V0 || (M.V0 = new Float32Array(3 * n))) : null; if (V0) V0.set(V);
   // 1. 가닥마다 지금 양 끝
@@ -187,7 +206,9 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
   for (const sh of M.sheets) musSmooth(D, sh.its, sh.M);   // 넓은 근육은 한 판으로
   musSmooth(D, M.edge.its, M.edge.M);                     // 근육 사이 경계
   for (let k = 0; k < 3 * n; k++) V[k] += D[k];
-  musMush(V);   // 살 전체를 고르게 펴고 쉬는 살결을 다시 얹음
+  { const Wm = musFoldW(null, V), B1 = Wm ? (M.B1 || (M.B1 = new Float32Array(3 * n))) : null; if (B1) B1.set(V);
+    musMush(V);   // 살 전체를 고르게 펴고 쉬는 살결을 다시 얹음 (접힌 관절 둘레는 덜 폄)
+    if (B1) for (let i = 0; i < n; i++) { const w = Wm[i]; if (w < 1) for (let k = 3 * i; k < 3 * i + 3; k++) V[k] = B1[k] + w * (V[k] - B1[k]); } }
   // 5. 근육이 불어난 몫: 근육 하나가 통째로 고르게 커지게 넓게 펴서 법선 쪽으로 (솟은 곳만 더 솟지 않게).
   //    근육 위 살·지방층도 함께 두꺼워짐: 뼈에서 살까지의 두께(T)에 비례해 몸 전체가 고르게 (근육 자리만 부풀어 늘린 듯 보이지 않게)
   if (grow) { const W = M.Ws || (M.Ws = new Float32Array(3 * n)); for (let i = 0; i < n; i++) W[3*i] = W[3*i+1] = W[3*i+2] = Sw[i];
@@ -255,11 +276,11 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     //    살이 붙으면 근육 사이 골짜기부터 메워짐: 넓게 편 면보다 안쪽에 있는 자리는 그 면까지 올리고, 솟은 자리는 조금만 낮춤.
     //    지방층을 법선 쪽으로 고르게 얹기만 하면 근육이 큰 몸은 체지방을 올려도 근육 사이가 그대로 깊어, 살이 붙은 몸도 껍질을 벗긴 듯 보임
     M.fcov = 0;
-    if (FV > 1) { const c = M.fcov = Math.min(1, (FV - 1) / (COVER_FULL * (1 + COVER_MASS * Math.max(0, MUSC - 1)))), Cm = musCoverM(), Sm = M.tmp; Sm.set(V); musSmooth(Sm, COVER_FINE, Cm);
-      for (let i = 0; i < n; i++) { const g = c * 2 * Cm[i]; if (!g) continue; for (let k = 3*i; k < 3*i + 3; k++) V[k] += g * (Sm[k] - V[k]); }   // 잔 굴곡(힘줄 선·갈비 사이 같은 가는 턱)은 골·턱 가리지 않고 먼저 묻힘
+    if (FV > 1) { const c = M.fcov = Math.min(1, (FV - 1) / (COVER_FULL * (1 + COVER_MASS * Math.max(0, MUSC - 1)))), Cm = musCoverM(), Sm = M.tmp; Sm.set(V); musSmooth(Sm, COVER_FINE, Cm); const Wf = musFoldW(null, V);   // 접힌 관절 둘레는 견주는 면이 모서리를 깎아 낮추지 않게 덜 메움
+      for (let i = 0; i < n; i++) { const g = c * 2 * Cm[i] * (Wf ? Wf[i] : 1); if (!g) continue; for (let k = 3*i; k < 3*i + 3; k++) V[k] += g * (Sm[k] - V[k]); }   // 잔 굴곡(힘줄 선·갈비 사이 같은 가는 턱)은 골·턱 가리지 않고 먼저 묻힘
       musSmooth(Sm, COVER_ITS - COVER_FINE, Cm);
       for (let i = 0; i < n; i++) { if (!Cm[i]) continue; const a = 3*i, h = (Sm[a] - V[a]) * N[a] + (Sm[a+1] - V[a+1]) * N[a+1] + (Sm[a+2] - V[a+2]) * N[a+2]; 
-        const s = c * 2 * Cm[i] * (h > 0 ? h : COVER_PEAK * h); V[a] += s * N[a]; V[a+1] += s * N[a+1]; V[a+2] += s * N[a+2]; } }
+        const s = c * 2 * Cm[i] * (Wf ? Wf[i] : 1) * (h > 0 ? h : COVER_PEAK * h); V[a] += s * N[a]; V[a+1] += s * N[a+1]; V[a+2] += s * N[a+2]; } }
     //    팔꿈치·무릎처럼 마디가 접히는 곳은 살이 차오르며 턱이 메워짐: 늘였다 줄였다 번갈아 펴서 (Taubin) 굵기는 그대로, 위팔·아래팔 사이 턱만 매끈하게
     if (F.J && FE > 1) { const g = Math.min(1, (FE - 1) / 2), J = F.J, A = M.fjA || (M.fjA = new Float32Array(n)), B = M.fjB || (M.fjB = new Float32Array(n));
       for (let i = 0; i < n; i++) { A[i] = 0.5 * g * J[i]; B[i] = -0.53 * g * J[i]; }
