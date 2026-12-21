@@ -89,6 +89,7 @@ function musVis(fe) { const T = MUS && MUS.vis; if (!T || !T.length) return fe; 
 const GROOVE_PER_MASS = 0.35, GROOVE_COVER = 1.2, DOME_COVER = 0.9, SQUEEZE_MIN = 0.05, SQUEEZE_RAW = 4, SQUEEZE_MAX = 2.5, SQUEEZE_ITS = 60, SQUEEZE_DIR = 0.3, SQUEEZE_BELLY = 3, FAT_DIR_ITS = 80, FAT_DIR_T = 0.12, COVER_ITS = 25, COVER_FINE = 6, COVER_FULL = 0.6, COVER_PEAK = 0.6;   // 근육량 1마다 골이 깊어지는 몫 (근육량 5에서 한도 2.4) / 체지방 1을 넘는 몫이 골을 덮는 빠르기 (1.83에서 다 덮음) / 힘줄로 나뉜 칸을 덮는 빠르기 / 가장 눌린 자리가 이만큼도 안 눌렸으면 보지 않음, 눌린 몫을 잴 때의 한도와 두꺼워지는 한도(배), 눌린 몫을 둘레로 펴는 횟수, 이만큼 눌리면 배 살이 한 방향만 따름, 배 지도 값이 1/3을 넘으면 온전히 배로 봄 / 두꺼운 살을 얹는 방향을 펴는 횟수, 살이 이만큼 두꺼우면 편 방향만 따름 / 골짜기를 메울 때 견주는 면을 펴는 횟수, 그 가운데 잔 굴곡을 묻는 데 쓰는 횟수, 체지방 1을 이만큼 넘으면 다 메움, 솟은 자리가 깎이는 몫 (살은 골짜기를 메우고 봉우리도 조금 덮어 겉이 근육보다 매끈함)
 const RIDE_PLATE_MU = 0.2, RIDE_PLATE_X = 2, RIDE_CORE_ITS = 80;   // 젖꼭지 한가운데는 몸 메시 결이 구겨져 있어 먼저 이웃 평균으로 메움 (얇은 판만으로는 오목이 남음)   // 젖꼭지 둘레 얇은 판 펴기: 한 번에 옮기는 몫, 횟수 배수
 const SWELL_COVER0 = 0.3, SWELL_COVER1 = 1.6;   // 체지방이 이만큼 이하면 근육 윤곽 그대로, 이만큼 이상이면 다 덮음
+const COVER_MASS = 0.5;   // 근육이 클수록 살이 근육 사이를 다 메우는 체지방이 늦어짐 (근육량 1마다 이 몫만큼): 근육이 큰 몸은 살이 붙어도 가슴·어깨 덩어리의 경계가 남음 (없으면 가슴이 둥근 봉우리로 뭉개짐)
 const SHORT_MIN = 0.6;   // 가닥이 쉬는 길이의 이만큼보다 짧아져도 굵기는 이만큼일 때와 같음
 const LEAN_GROOVE = 3 / 0.7, LEAN_SHRINK = 0.25, FAT_SMOOTH = 20, FAT_PER_MASS = 0.05, FAT_SPREAD0 = 1.5, FAT_SPREAD_MAX = 0.75, ABS_BASE = 2, WAIST_AT1 = 0.5, WAIST_MAX = 0.8, FAT_FILL_ITS = 120, VISC_NSMOOTH = 30, NAV_FAT_SPREAD = 12, NAV_FAT_ITS = 60;   // 근육량 1에도 복근 칸이 솟음 / 체지방 1에서도 허리가 조금 들어감   // 근육량 5·체지방 1 = 따로 쳤을 때 체지방 1.2
 // 뼈를 따라 나눈 돌림(몸 파일 aim의 along)을 풀거나(sgn -1) 다시 돌림(+1). 살을 넓게 펴는 단계는 이웃 자리의 평균이라
@@ -247,7 +248,7 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     //    살이 붙으면 근육 사이 골짜기부터 메워짐: 넓게 편 면보다 안쪽에 있는 자리는 그 면까지 올리고, 솟은 자리는 조금만 낮춤.
     //    지방층을 법선 쪽으로 고르게 얹기만 하면 근육이 큰 몸은 체지방을 올려도 근육 사이가 그대로 깊어, 살이 붙은 몸도 껍질을 벗긴 듯 보임
     M.fcov = 0;
-    if (FV > 1) { const c = M.fcov = Math.min(1, (FV - 1) / COVER_FULL), Cm = musCoverM(), Sm = M.tmp; Sm.set(V); musSmooth(Sm, COVER_FINE, Cm);
+    if (FV > 1) { const c = M.fcov = Math.min(1, (FV - 1) / (COVER_FULL * (1 + COVER_MASS * Math.max(0, MUSC - 1)))), Cm = musCoverM(), Sm = M.tmp; Sm.set(V); musSmooth(Sm, COVER_FINE, Cm);
       for (let i = 0; i < n; i++) { const g = c * 2 * Cm[i]; if (!g) continue; for (let k = 3*i; k < 3*i + 3; k++) V[k] += g * (Sm[k] - V[k]); }   // 잔 굴곡(힘줄 선·갈비 사이 같은 가는 턱)은 골·턱 가리지 않고 먼저 묻힘
       musSmooth(Sm, COVER_ITS - COVER_FINE, Cm);
       for (let i = 0; i < n; i++) { if (!Cm[i]) continue; const a = 3*i, h = (Sm[a] - V[a]) * N[a] + (Sm[a+1] - V[a+1]) * N[a+1] + (Sm[a+2] - V[a+2]) * N[a+2]; 
