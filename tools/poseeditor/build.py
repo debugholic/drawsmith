@@ -17,7 +17,7 @@ from drawsmith.figure import bodymesh as bm
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--body", required=True); ap.add_argument("--style"); ap.add_argument("--mesh-body", required=True)
-ap.add_argument("--preset", action="append", default=[]); ap.add_argument("--muscle", help="근육·지방 층 자료 (json, 몸 메시와 같은 정점 순서)"); ap.add_argument("--head", help="머리 메시 자료 (head.js가 읽는 json). 주면 몸 메시의 머리 대신 그림"); ap.add_argument("-o", "--out", required=True)
+ap.add_argument("--preset", action="append", default=[]); ap.add_argument("--muscle", help="근육·지방 층 자료 (json, 몸 메시와 같은 정점 순서)"); ap.add_argument("--head", help="머리 메시 자료 (head.js가 읽는 json). 주면 몸 메시의 머리 대신 그림"); ap.add_argument("--hair", help="머리카락 자료 (--head와 함께)"); ap.add_argument("-o", "--out", required=True)
 ARGS = ap.parse_args()
 data = read_json(ARGS.body, "b")
 if ARGS.style: data, _ = st.apply(data, st.load(ARGS.style))
@@ -226,6 +226,7 @@ print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘�
 od = Path(ARGS.out); od.mkdir(parents=True, exist_ok=True)
 json.dump(mesh, open(od / "mesh.json", "w"))
 if ARGS.head: shutil.copyfile(ARGS.head, od / "head.json"); out["head"] = "head.json"
+if ARGS.head and ARGS.hair: shutil.copyfile(ARGS.hair, od / "hair.json"); out["hair"] = "hair.json"
 page = (HERE / "page.html").read_text(encoding="utf-8")
 for key, f in (("__SOLVER__", ("solver.js",)), ("__CHECKS__", ("checks.js",)), ("__APP__", ("muscle.js", "contact.js", "head.js", "app.js", "sculpt.js"))):
     page = page.replace(key, "\n".join((HERE / x).read_text(encoding="utf-8") for x in f))

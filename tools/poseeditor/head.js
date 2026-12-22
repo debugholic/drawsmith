@@ -39,6 +39,7 @@ function headUpdate(X) {   // X: 몸 정점 (다 셈한 뒤)
   for (const i of H.R) { const p = 3 * i, x = q[p] - c[0], y = q[p+1] - c[1], z = q[p+2] - c[2], a = D[p] - m[0], b = D[p+1] - m[1], d = D[p+2] - m[2];
     M[0][0] += y*y + z*z; M[1][1] += x*x + z*z; M[2][2] += x*x + y*y; M[0][1] -= x*y; M[0][2] -= x*z; M[1][2] -= y*z; v[0] += y*d - z*b; v[1] += z*a - x*d; v[2] += x*b - y*a; }
   M[1][0] = M[0][1]; M[2][0] = M[0][2]; M[2][1] = M[1][2]; const det = dot(M[0], cross(M[1], M[2])), w = det > 1e-12 ? [dot(v, cross(M[1], M[2])) / det, dot(v, cross(M[2], M[0])) / det, dot(v, cross(M[0], M[1])) / det] : [0, 0, 0];
+  hairUpdate(R, o, m, w, c);
   for (let i = 0; i < n; i++) { const p = 3 * i, x = q[p] - c[0], y = q[p+1] - c[1], z = q[p+2] - c[2], a = m[0] + w[1]*z - w[2]*y, b = m[1] + w[2]*x - w[0]*z, d = m[2] + w[0]*y - w[1]*x;
     q[p] += o[0] + a; q[p+1] += o[1] + b; q[p+2] += o[2] + d; D[p] -= a; D[p+1] -= b; D[p+2] -= d; }
   for (let it = 0; it < H.its; it++) {
@@ -56,6 +57,27 @@ function headNormals() {   // 몸 메시 법선까지 셈한 뒤: 이음매 띠(
 }
 function headPaint(col) {   // col(정점의 관절 번호) → 색. 눈은 제 색 그대로
   const H = HEAD; if (!H) return; const c = headMesh.geometry.attributes.color.array;
-  for (let i = 0; i < H.n; i++) { const k = H.S[i] ? col(MESH.PJ[H.I[3*i]]) : null; for (let v = 0; v < 3; v++) c[3*i+v] = k ? k[v] : H.C[3*i+v]; }
+  for (let i = 0; i < H.n; i++) { const k = H.S[i] ? col(MESH.PJ[H.I[3*i]]) : null; const h = k && H.K && hairOn ? H.K[i] : 0; for (let v = 0; v < 3; v++) c[3*i+v] = !k ? H.C[3*i+v] : h ? k[v] + h * (H.kc[v] - k[v]) : k[v]; }
   headMesh.geometry.attributes.color.needsUpdate = true;
+}
+// ---------- 머리카락 (고를 수 있음, build.py --hair) ----------
+// 자료: 가닥 묶음 groups (seg 마디짜리 세모 기둥 + 끝점, 선 자세 좌표)와 머리 정점마다 두피가 어두워지는 몫 shade. 머리를 따라 통째로 움직임.
+let hairMesh = null, hairOn = true;
+async function hairLoad(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error('머리카락 ' + r.status); const m = await r.json(), pos = [], col = [], idx = [], out = [], f = headBytes; let b0 = 0;
+  for (const g of m.groups) { const V = f(g.V, Int16Array), k = 3 * g.seg + 1;
+    for (let s = 0; s < g.n; s++) { const h = Math.sin((s + 1) * 12.9898) * 43758.5453, v = 0.8 + 0.4 * (h - Math.floor(h));   // 가닥마다 밝기를 조금 달리
+      for (let i = 0; i < k; i++) { const p = 3 * (s * k + i); for (let c = 0; c < 3; c++) { pos.push(V[p+c] / m.q + m.o[c] - m.j[c]); col.push(Math.min(1, m.color[c] * v * (0.8 + 0.45 * Math.min(1, Math.floor(i / 3) / g.seg)))); } }
+      const b = b0 + s * k; for (let j = 0; j < g.seg; j++) for (let e = 0; e < 3; e++) { const a = b + 3*j + e, a2 = b + 3*j + (e + 1) % 3; if (j < g.seg - 1) idx.push(a, a2, a + 3, a2, a2 + 3, a + 3); else idx.push(a, a2, b + k - 1); } }
+    b0 += g.n * k; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(col), 3)); g.setIndex(new THREE.BufferAttribute(Uint32Array.from(idx), 1)); g.computeVertexNormals();
+  // 법선: 가닥 제 면과 머리 바깥쪽을 반씩 (가닥마다 번쩍거리지 않고 머리 덩어리의 밝고 어두움이 보이게)
+  const N = g.attributes.normal.array; for (let i = 0; i < N.length; i += 3) { const x = pos[i], y = pos[i+1] - 0.12, z = pos[i+2] - 0.05, l = Math.hypot(x, y, z) || 1, a = N[i] + 1.1 * x / l, b = N[i+1] + 1.1 * y / l, c = N[i+2] + 1.1 * z / l, q = Math.hypot(a, b, c) || 1; N[i] = a / q; N[i+1] = b / q; N[i+2] = c / q; }
+  hairMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .62, metalness: 0, side: THREE.DoubleSide})); hairMesh.matrixAutoUpdate = false; hairMesh.frustumCulled = false;
+  HEAD.K = Float32Array.from(f(m.shade, Uint8Array), v => v / 255); HEAD.kc = m.color; scene.add(hairMesh); $('t_hair').hidden = false; hairShow(hairOn);
+}
+function hairShow(on) { hairOn = on; if (hairMesh) hairMesh.visible = on && body.visible; update(); }
+function hairUpdate(R, o, m, w, c) {   // 머리와 같은 옮김: q = R(p - j), 자리 = q + o + m + w × (q - c)
+  if (!hairMesh) return; const W = [[1, -w[2], w[1]], [w[2], 1, -w[0]], [-w[1], w[0], 1]], A = mm(W, R), t = sub(add(add(o, m), c), mv(W, c));
+  hairMesh.matrix.set(A[0][0], A[0][1], A[0][2], t[0], A[1][0], A[1][1], A[1][2], t[1], A[2][0], A[2][1], A[2][2], t[2], 0, 0, 0, 1); hairMesh.matrixWorldNeedsUpdate = true;
 }

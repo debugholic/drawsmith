@@ -213,7 +213,7 @@ function paint(bad) {
     geo.setIndex(new THREE.BufferAttribute(FN ? FN.T : MESH.I, 1));
     body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0}));
     musTexInit(geo, body.material, () => { need = true; }); scene.add(body); $('load').remove(); update();
-    if (D.head) headLoad(new URLSearchParams(location.search).get('head') || D.head).then(() => { need = true; }).catch(e => setMsg('머리 메시를 못 불러와 몸 메시의 머리로 봅니다 (' + e.message + ')'));
+    if (D.head) headLoad(new URLSearchParams(location.search).get('head') || D.head).then(() => D.hair && hairLoad(new URLSearchParams(location.search).get('hair') || D.hair)).then(() => { need = true; }).catch(e => setMsg('머리 메시를 못 불러와 몸 메시의 머리로 봅니다 (' + e.message + ')'));
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
 })();
 // ---------- 갱신 ----------
@@ -915,7 +915,8 @@ function markPart() { for (const el of $('parts').querySelectorAll('button.pt'))
 $('lock').onclick = () => { if (!sel) return; locks.has(sel) ? locks.delete(sel) : locks.add(sel); select(sel); drawLocks(); };
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw(+b.dataset.yaw));
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
-tog('t_mesh', on => { if (body) body.visible = on; if (headMesh) headMesh.visible = on; });
+tog('t_mesh', on => { if (body) body.visible = on; if (headMesh) headMesh.visible = on; if (hairMesh) hairMesh.visible = on && hairOn; });
+tog('t_hair', on => hairShow(on));
 tog('t_bone', on => { bones.visible = on; });
 tog('t_contact', on => { CONTACT = on; update(); });   // 맞닿음 처리 (contact.js)
 function markMusBtns() {   // 지금 값과 같은 체지방 단계 단추·체형 단추를 켬
