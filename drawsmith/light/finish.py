@@ -77,8 +77,8 @@ def received(color: np.ndarray, cells: np.ndarray) -> np.ndarray:
 def tone(color: np.ndarray, cells: np.ndarray) -> np.ndarray:
     """명암만. 색을 뺀 빛의 밝고 어두움. 밝기는 그림 안에서 맞춘다."""
     light, on = received(color, cells), cells[..., 3] > 0.5
-    full = np.percentile(light[on], 80) if on.any() else 1.0
-    v = 255 * (1 - np.exp(-1.6 * light / max(full, 1e-6))) ** (1 / 1.7)
+    full = np.percentile(light[on], 98) if on.any() else 1.0
+    v = 255 * (1 - np.exp(-2 * light / max(full, 1e-6))) ** (1 / 1.7)
     return np.repeat(np.uint8(np.where(on, v, 236))[..., None], 3, -1)
 
 
