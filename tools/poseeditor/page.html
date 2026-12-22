@@ -82,6 +82,14 @@ textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,monospace;backgro
 <div id="sliders"></div>
 <div class="row" style="margin-top:8px"><button id="lock">잠그기</button><button id="desel">고르기 풀기</button></div>
 </div>
+<div id="facebox" hidden><h2>얼굴</h2>
+<div class="row" id="fc_type" aria-label="얼굴 고르기"></div>
+<div class="row" id="fc_set" style="margin-top:8px" aria-label="표정"></div>
+<div id="fc_gaze" style="margin-top:8px"></div>
+<details style="margin-top:6px"><summary>부위별로 움직이기</summary>
+<div class="row" style="margin-top:6px"><label style="font-size:14px">움직일 쪽 <select id="fc_side"><option value="">양쪽</option><option value="L">왼쪽만</option><option value="R">오른쪽만</option></select></label></div>
+<div id="fc_rows"></div></details>
+<p class="hint">표정과 눈동자는 자세와 함께 저장됩니다. 얼굴 고르기는 보기 설정이라 자세 파일에는 안 들어갑니다.</p></div>
 <div><h2>무게와 관절</h2><ul id="checks"></ul><p class="hint" id="cominfo"></p><div class="row" style="margin-top:8px"><button id="balance">균형 맞추기</button><button id="fitrange">관절 범위 맞추기</button></div><p class="hint">균형: 잠긴 발은 그대로, 골반·몸통을 조금 옮겨 무게중심을 받침 안쪽으로. 범위: 모든 관절을 범위 안으로 넣으면서 처음 모양에 가장 가까운 자세로(넘친 몫은 이웃 관절이 나눠 맡음, 잠긴 손발은 제자리, 몇 초 걸림). 둘 다 되돌리기로 취소됩니다.</p></div>
 <div>
 <h2>손·발 잠금</h2>
