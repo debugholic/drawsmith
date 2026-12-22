@@ -4,15 +4,22 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 from fnmatch import fnmatchcase
+from pathlib import Path
 
 import numpy as np
 
-from . import face, shape, skin
-from .engine import LightError
+from . import eyes, face, hair, shape, skin
+from .engine import LightError, cache
 
 FORMAT = "drawsmith.mesh/1"
+KEEP = 6                     # 남겨 둘 몸의 수. 넘으면 오래 안 쓴 것부터 지운다
 CLOTH_GAP = 0.004            # 천이 살에서 떠 있는 거리(m)
+HAIR = {"brows": 1, "lashes": 1, "beard": 0, "down": 1, "grey": 0.15}
+"""털. brows 눈썹, lashes 속눈썹, beard 수염, down 솜털의 숱(1이 보통, 0이면 없음), grey 옅은 올의 비율."""
 
 
 def turned(v: np.ndarray) -> np.ndarray:
@@ -39,40 +46,119 @@ def covered(mesh: dict, names: list[str], where: str) -> np.ndarray:
     return on[np.asarray(mesh["vertex_bone"], int)].astype(float)
 
 
-def build(mesh: dict, thing: dict, where: str) -> dict:
-    """재질마다 (삼각형, 면 값, 꼭짓점 방향과 색). 장면 좌표, 단위 m, 옮기거나 돌리기 전."""
-    size, look = thing.get("unit", 0.24), thing.get("skin")
+def marks_of(mesh: dict, thing: dict, where: str) -> np.ndarray | None:
+    if "marks" not in thing:
+        for k in ("eyes", "hair", "squint", "gaze"):
+            if k in thing:
+                raise LightError(f"{k}를 쓰려면 얼굴 기준점(marks)이 있어야 합니다.", where)
+        return None
+    marks = np.asarray(thing["marks"], int)
+    if len(marks) != 68 or marks.min() < 0 or marks.max() >= len(mesh["vertices"]):
+        raise LightError("얼굴 기준점(marks)은 메시 정점 번호 68개여야 합니다.", f"{where}.marks")
+    return marks
+
+
+def eyes_of(thing: dict, size: float, where: str) -> list[tuple[np.ndarray, float]]:
+    """눈알마다 (가운데, 반지름). 메시 좌표로 적힌 것을 장면 좌표 cm로."""
+    out = []
+    for i, e in enumerate(thing.get("eyes", [])):
+        if not isinstance(e, dict) or set(e) != {"center", "radius"} or len(e["center"]) != 3 or not e["radius"] > 0:
+            raise LightError("눈은 {\"center\": [x, y, z], \"radius\": 수}로 적습니다.", f"{where}.eyes[{i}]")
+        out.append((turned(np.array(e["center"], float)) * size * 100, e["radius"] * size * 100))
+    return out
+
+
+def hair_of(thing: dict, where: str) -> dict | None:
+    if "hair" not in thing:
+        return None
+    want = thing["hair"]
+    if not isinstance(want, dict) or (lost := set(want) - set(HAIR)):
+        raise LightError(f"hair에 적을 수 있는 항목: {', '.join(HAIR)}", f"{where}.hair")
+    return {**HAIR, **want}
+
+
+def corners(q: np.ndarray, *values) -> np.ndarray:
+    """네모 번호표 → 삼각형 꼭짓점마다의 값(n, 3, 칸들)."""
+    t = np.concatenate([q[:, :3], q[q[:, 2] != q[:, 3]][:, [0, 2, 3]]])
+    return np.concatenate(values, 1)[t]
+
+
+def packed(c: np.ndarray) -> tuple:
+    """칸 = 자리 3, 방향 3, 색 3, 살결 4 → (삼각형, 면 값, 꼭짓점 방향과 색)."""
+    c = c[np.linalg.norm(np.cross(c[:, 1, :3] - c[:, 0, :3], c[:, 2, :3] - c[:, 0, :3]), axis=1) > 1e-12]
+    return c[..., :3], c[..., 9:].mean(1), np.concatenate([c[..., 3:6].reshape(-1, 9), c[..., 6:9].reshape(-1, 9)], 1)
+
+
+def kept(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
+    """build의 결과를 `$DRAW_WORK/light/`에 남겨 두고 다시 쓴다. 메시, 장면의 그 항목, 이 폴더의 코드가 모두 같을 때만 같은 것으로 본다."""
+    code = b"".join(f.read_bytes() for f in sorted(Path(__file__).parent.glob("*.py")))
+    own = {k: v for k, v in thing.items() if k not in ("file", "at", "turn")}
+    mark = hashlib.sha1(code + json.dumps([own, {k: v for k, v in mesh.items() if k != "camera"}], sort_keys=True).encode()).hexdigest()[:16]
+    at = cache() / f"body-{mark}.npz"
+    if at.exists():
+        os.utime(at)
+        with np.load(at) as z:
+            data = {k: z[k] for k in z.files}
+        return ({k[2:-2]: tuple(data[k[:-1] + str(i)] for i in range(3)) for k in data if k.startswith("f/") and k.endswith("/0")},
+                {k[2:]: v for k, v in data.items() if k.startswith("s/")})
+    faces, strands = build(mesh, thing, where)
+    faces = {m: tuple(np.asarray(a, "f4") for a in v) for m, v in faces.items()}
+    strands = {m: v.astype("f4") for m, v in strands.items()}
+    part = at.with_suffix(f".{os.getpid()}.part.npz")
+    np.savez(part, **{f"f/{m}/{i}": a for m, v in faces.items() for i, a in enumerate(v)}, **{f"s/{m}": v for m, v in strands.items()})
+    os.replace(part, at)
+    old = sorted((f for f in cache().glob("body-????????????????.npz")), key=lambda f: f.stat().st_mtime)
+    for f in old[:-KEEP]:
+        f.unlink(missing_ok=True)
+    return faces, strands
+
+
+def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
+    """({재질: (삼각형, 면 값, 꼭짓점 방향과 색)}, {재질: 털 토막}). 장면 좌표, 단위 m, 옮기거나 돌리기 전."""
+    size, look, seed = thing.get("unit", 0.24), thing.get("skin"), thing.get("seed", 0)
     if look is not None and "cover" not in thing:
         raise LightError("살갗을 입히려면 옷으로 덮을 뼈 목록(cover)을 적어야 합니다. 얼굴처럼 덮을 곳이 없으면 []로 적습니다.", where)
+    marks, eyeballs, want = marks_of(mesh, thing, where), eyes_of(thing, size, where), hair_of(thing, where)
+    gaze = eyes.look(*thing.get("gaze", [0, 0]))
     q = shape.quads(mesh["faces"])
-    p = turned(np.asarray(mesh["vertices"], float)) * size
+    p = turned(np.asarray(mesh["vertices"], float)) * size * 100                       # 여기서부터 cm
+    for c, r in eyeballs:
+        p = eyes.squint(p, c, r, *thing.get("squint", [0, 0]))
     wear = shape.spread(q, covered(mesh, thing.get("cover", []), f"{where}.cover"), 6)
-    p = np.c_[p, wear]
+    p = np.c_[p, wear, covered(mesh, thing.get("flesh", []), f"{where}.flesh")]
     for _ in range(thing.get("smooth", 2)):
         q, p = shape.smoother(q, p)
-    p, wear = p[:, :3], p[:, 3]
+    p, wear, flesh = p[:, :3], p[:, 3], p[:, 4]
+    for c, r in eyeballs:
+        p = eyes.fit_lids(p, c, r, gaze, flesh > 0.5)
     n = shape.normals(q, p)
-    color, feel = np.ones_like(p), np.zeros((len(p), 4))
-    if look is not None:
-        who, seed, cm = skin.who(look), thing.get("seed", 0), p * 100
-        if "marks" in thing:
-            marks = np.asarray(thing["marks"], int)
-            if len(marks) != 68 or marks.min() < 0 or marks.max() >= len(mesh["vertices"]):
-                raise LightError("얼굴 기준점(marks)은 메시 정점 번호 68개여야 합니다.", where)
-            fine = face.Relief(cm, n, cm[marks], who, seed)
-            color, feel = skin.face(cm, n, cm[marks], seed, who, lips=fine.lips)
+    color, feel, strands = np.ones_like(p), np.zeros((len(p), 4)), {}
+    if marks is not None:
+        lm, who = p[marks], skin.who(look or "tan")
+        fine = face.Relief(p, n, lm, who, seed)
+        bristle = hair.beard(p, lm) * (1 - fine.lips) * min(want["beard"], 1) if want else None
+        if look is not None:
+            color, feel = skin.face(p, n, lm, seed, who, bristle, fine.lips)
             color *= 1 - 0.18 * fine.crease[:, None] * [0.8, 1.1, 1.2]
-            p = p + n * fine.push[:, None] / 100
-            n = shape.normals(q, p)
-        else:
-            color, feel = skin.body(cm, seed, who)
-    t = np.concatenate([q[:, :3], q[q[:, 2] != q[:, 3]][:, [0, 2, 3]]])
-    cloth, bare = shape.cut(np.concatenate([p, n, color, feel], 1)[t], wear[t])
+        p = p + n * fine.push[:, None]
+        n = shape.normals(q, p)
+        if want:
+            strands = hair.Hair(p, n, q, lm, fine.lips, eyeballs, want, seed).shapes()
+    elif look is not None:
+        color, feel = skin.body(p, seed, skin.who(look))
+    full = corners(q, p / 100, n, color, feel)
+    wear, flesh = corners(q, wear[:, None])[..., 0], corners(q, flesh[:, None])[..., 0]
+    inner = (flesh > 0.5).any(1)
+    cloth, bare = shape.cut(full[~inner], wear[~inner])
     cloth[..., :3] += cloth[..., 3:6] * CLOTH_GAP
     cloth[..., 6:] = [1, 1, 1, 0, 0, 0, 0]
-    out = {}
-    for name, c in ((thing.get("material", "skin" if look is not None else "clay"), bare), (thing.get("cloth", "shorts"), cloth)):
+    wet = full[inner]
+    wet[..., 6:] = [1, 1, 1, 0, 0, 0, 0]
+    groups = {}
+    for name, c in ((thing.get("material", "skin" if look is not None else "clay"), bare), (thing.get("cloth", "shorts"), cloth), ("flesh", wet)):
         if len(c):
-            c = c[np.linalg.norm(np.cross(c[:, 1, :3] - c[:, 0, :3], c[:, 2, :3] - c[:, 0, :3]), axis=1) > 1e-12]
-            out[name] = c[..., :3], c[..., 9:].mean(1), np.concatenate([c[..., 3:6].reshape(-1, 9), c[..., 6:9].reshape(-1, 9)], 1)
-    return out
+            groups.setdefault(name, []).append(c)
+    for c, r in eyeballs:
+        for name, v, f, way, tint, clear in eyes.build(c, r, gaze):
+            groups.setdefault(name, []).append(corners(f, v / 100, way, tint, np.tile([clear, 0, 0, 0], (len(v), 1))))
+    return {m: packed(np.concatenate(c)) for m, c in groups.items()}, {m: s / 100 for m, s in strands.items()}

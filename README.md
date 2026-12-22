@@ -51,6 +51,7 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 
 - `mesh.json`은 `body` 명령의 결과입니다. `cover`는 옷으로 덮을 뼈 이름이고, 살갗을 입힐 때 꼭 적습니다.
 - 살갗은 `tan`, `fair`, `dark`, `young`, `old`가 있고 `{"like": "fair", "freckle": 3}`처럼 몇 값만 바꿀 수 있습니다.
+- 얼굴 기준점 68개의 정점 번호(`marks`)를 주면 얼굴로 칠하고, 눈과 털을 붙일 수 있습니다: `"eyes": [{"center": [3.1, 3.6, 7.9], "radius": 1.56}, …]`, `"gaze": [9, 0]`, `"hair": {"beard": 1}`.
 - 카메라를 `{"mesh": "mesh.json"}`으로 적으면 `outline`이 낸 선과 같은 자리에 놓입니다.
 - 빛 그림은 같은 기계에서 같은 장면이면 픽셀이 같고, 칩이 다르면 조금 다를 수 있습니다.
 

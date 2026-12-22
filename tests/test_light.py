@@ -1,14 +1,16 @@
 """빛 엔진과 살갗 (D-27). 시험 메시는 둥근 공이고, 작은 그림을 적은 빛으로 뽑는다."""
 import json
 import math
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import face, image, scene as S, shape, skin
+from drawsmith.light import eyes, face, hair, image, scene as S, shape, skin
 from drawsmith.light.engine import LightError, Points
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
@@ -28,6 +30,25 @@ def ball(rows=10, cols=16, r=1.0) -> dict:
         f.append((len(v) - 1, at(rows - 1, k + 1), at(rows - 1, k)))
     return {"format": "drawsmith.mesh/1", "camera": {"yaw": 0.0, "pitch": 0.0, "target": [0, 0, 0], "scale": 20.0, "origin": [32.0, 24.0], "size": [64, 48]},
             "vertices": [list(p) for p in v], "faces": [list(x) for x in f], "bones": ["a", "b.L"], "vertex_bone": [0 if p[1] >= 0 else 1 for p in v]}
+
+
+def plate(cols: int, rows: int):
+    """앞(-y)이 볼록한 판과 그 위의 얼굴 기준점 68개. 단위 cm. (자리, 방향, 네모, 기준점의 꼭짓점 번호)"""
+    x, z = np.meshgrid(np.linspace(-7, 7, cols), np.linspace(-9, 9, rows))
+    p = np.stack([x, 0.03 * x ** 2 - 9, z], -1).reshape(-1, 3)
+    n = shape.unit(np.stack([0.06 * p[:, 0], -np.ones(len(p)), 0 * p[:, 0]], -1))
+    m = np.zeros((68, 2))
+    m[[0, 16]], m[8] = [(-6.9, 3), (6.9, 3)], (0, -7)
+    m[[31, 35]], m[[30, 33]] = [(-1.5, 0), (1.5, 0)], [(0, 1), (0, 0)]
+    m[17:22], m[22:27] = [(-5 + k, 4.2) for k in range(5)], [(1 + k, 4.2) for k in range(5)]
+    for k, s in ((36, -1), (42, 1)):
+        m[k:k + 6] = [(s * 3 + 1.4 * math.cos(t), 2.4 + 0.5 * math.sin(t)) for t in (math.pi, 2.1, 1.0, 0, -1.0, -2.1)]
+    a = np.arange(12) * math.pi / 6
+    m[48:60] = np.stack([-2.4 * np.cos(a), -2.5 + 0.8 * np.sin(a)], -1)
+    m[62], m[66] = (0, -2.45), (0, -2.55)
+    i = np.arange(rows * cols).reshape(rows, cols)
+    q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
+    return p, n, q, np.array([np.argmin((p[:, 0] - u) ** 2 + (p[:, 2] - v) ** 2) for u, v in m])
 
 
 SCENE = {"format": "drawsmith.scene/1", "size": [64, 48], "rays": 4, "bounces": 3,
@@ -127,7 +148,7 @@ class Light(unittest.TestCase):
     def test_cover_splits_at_the_bone_line(self):
         s = S.Scene(self.scene())
         from drawsmith.light import body
-        out = body.build(s.mesh("ball.json"), s.d["things"][1], "")
+        out, _ = body.build(s.mesh("ball.json"), s.d["things"][1], "")
         self.assertEqual(set(out), {"skin", "shorts"})
         self.assertGreater(out["skin"][0][..., 2].min(), -0.06)
         self.assertLess(out["shorts"][0][..., 2].max(), 0.06)
@@ -139,22 +160,63 @@ class Light(unittest.TestCase):
         self.assertGreater(a[17:22, 28:36].mean(), a[17:22, 100:108].mean() + 20)
 
     def test_face_relief_needs_marks_on_the_face(self):
-        # 앞(-y)이 볼록한 판 위에 기준점을 놓고, 주름이 파이고 입술 자리가 잡히는지 본다
-        x, z = np.meshgrid(np.linspace(-7, 7, 180), np.linspace(-7, 9, 200))
-        p = np.stack([x, 0.03 * x ** 2 - 9, z], -1).reshape(-1, 3)
-        n = shape.unit(np.stack([0.06 * p[:, 0], -np.ones(len(p)), 0 * p[:, 0]], -1))
-        m = np.zeros((68, 2))
-        m[[31, 35]], m[[19, 24]], m[[21, 22]] = [(-1.5, 0), (1.5, 0)], [(-3, 4), (3, 4)], [(-1, 4), (1, 4)]
-        m[[36, 39, 42, 45]] = [(-4.5, 3), (-1.7, 3), (1.7, 3), (4.5, 3)]
-        a = np.arange(12) * math.pi / 6
-        m[48:60] = np.stack([-2.4 * np.cos(a), -2.5 + 0.8 * np.sin(a)], -1)
-        m[62], m[66] = (0, -2.45), (0, -2.55)
-        marks = np.stack([m[:, 0], 0.03 * m[:, 0] ** 2 - 9, m[:, 1]], -1)
+        p, n, _, m = plate(180, 200)
+        marks = p[m]
         young, old = (face.Relief(p, n, marks, skin.who(k)) for k in ("young", "old"))
         self.assertLess(old.push.min(), young.push.min())
         self.assertGreater(young.push.min(), -0.12)
         at = lambda u, v: np.argmin((p[:, 0] - u) ** 2 + (p[:, 2] - v) ** 2)
         self.assertEqual((young.lips[at(0, -2.5)], young.lips[at(0, 1)]), (1, 0))
+
+    # ---------- 눈과 털
+    def test_eye_is_round_and_covered_by_the_cornea(self):
+        c, r = np.array([3.0, -5, 2]), 1.2
+        parts = eyes.build(c, r, eyes.look(20, 0))
+        self.assertEqual([p[0] for p in parts], ["eye", "eye", "cornea"])
+        ball, clear = parts[1][1], parts[2][1]
+        self.assertTrue((np.linalg.norm(clear - c, axis=1) > np.linalg.norm(ball - c, axis=1)).all())
+        front = clear[np.linalg.norm(clear - c, axis=1).argmax()] - c              # 각막이 가장 나온 곳이 눈길이다
+        self.assertAlmostEqual(math.degrees(math.atan2(-front[0], -front[1])), 20, delta=0.5)
+        out = (parts[2][3] * (clear - c)).sum(1)
+        self.assertGreater(out.min(), 0)
+
+    def test_lids_stay_outside_the_eye(self):
+        r, d = np.random.default_rng(5), np.random.default_rng(6).normal(size=(500, 3))
+        p = shape.unit(d) * r.uniform(1.3, 1.9, (500, 1))
+        skip = np.arange(500) < 50
+        q = eyes.fit_lids(p, np.zeros(3), 1.556, np.eye(3), skip)
+        self.assertTrue((q[skip] == p[skip]).all())
+        self.assertGreater(np.linalg.norm(q[~skip], axis=1).min(), 1.556)
+
+    def test_hair_grows_where_it_should(self):
+        p, n, q, m = plate(90, 110)
+        lm, ball = p[m], [(np.array([s * 3, -7.6, 2.4]), 1.4) for s in (1, -1)]
+        want = {"brows": 0.2, "lashes": 1, "beard": 0, "down": 0, "grey": 0}
+        lines = hair.Hair(p, n, q, lm, np.zeros(len(p)), ball, want).shapes()
+        self.assertEqual(set(lines), {"hair"})
+        z = lines["hair"][:, 2]
+        self.assertTrue(((z > 1) & (z < 6)).all())
+        more = hair.Hair(p, n, q, lm, np.zeros(len(p)), ball, {**want, "beard": 0.05, "grey": 1}).shapes()
+        self.assertLess(np.median(more["hair_pale"][:, 2]), 4.3)
+        self.assertLess(more["hair_pale"][:, 2].min(), -4)
+
+    def test_face_from_scene_and_kept_copy(self):
+        p, _, q, m = plate(30, 36)
+        v = np.stack([p[:, 0], p[:, 2], -p[:, 1]], -1)
+        d = {**ball(), "vertices": v.tolist(), "faces": q.tolist(), "bones": ["a"], "vertex_bone": [0] * len(v)}
+        (self.dir / "face.json").write_text(json.dumps(d), encoding="utf-8")
+        thing = {"use": "mesh", "file": "face.json", "unit": 0.01, "skin": "tan", "cover": [], "smooth": 1, "marks": m.tolist(), "squint": [5, 2],
+                 "eyes": [{"center": [s * 3, 2.4, 7.6], "radius": 1.4} for s in (1, -1)], "hair": {"beard": 0.02, "down": 0}}
+        more = {"things": [thing], "camera": {"at": [0, -0.7, 0], "look": [0, 0, 0], "view": 16}}
+        with mock.patch.dict(os.environ, {"DRAW_WORK": str(self.dir / "work")}):
+            code, text = run("light", self.scene(**more), "-o", self.out("a.png"))
+            self.assertEqual(code, 0, text)
+            self.assertEqual(len(list((self.dir / "work/light").glob("body-*.npz"))), 1)
+            self.assertEqual(run("light", self.scene(**more), "-o", self.out("b.png"))[0], 0)
+        self.assertEqual(Path(self.out("a.png")).read_bytes(), Path(self.out("b.png")).read_bytes())
+        thing.pop("marks")
+        code, text = run("light", self.scene(**more), "-o", self.out(), "--json")[:2]
+        self.assertEqual((code, json.loads(text)["where"]), (1, "things[0]"))
 
     # ---------- 계산 도우미
     def test_curve_passes_through_points(self):
@@ -185,7 +247,7 @@ class Light(unittest.TestCase):
         thing = SCENE["things"][1]
         for more, where in (({"moon": 1}, "장면"), ({"format": "x"}, "format"), ({"sky": {"sum": 1}}, "sky"), ({"camera": {"mesh": "ball.json"}}, "camera"),
                             ({"things": [{"use": "tree"}]}, "things[0]"), ({"things": [{**thing, "cover": ["c"]}]}, "things[0].cover"),
-                            ({"things": [{**thing, "marks": [1, 2]}]}, "things[0]"), ({"things": [{**thing, "skin": "green"}]}, "skin"),
+                            ({"things": [{**thing, "marks": [1, 2]}]}, "things[0].marks"), ({"things": [{**thing, "skin": "green"}]}, "skin"),
                             ({"things": [{**thing, "file": "none.json"}]}, str(self.dir / "none.json")), ({"materials": {"skin": {"wax": 1}}}, "materials.skin")):
             code, text = run("light", self.scene(**more), "-o", self.out(), "--json")[:2]
             self.assertEqual((code, json.loads(text)["where"]), (1, where), more)
