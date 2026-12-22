@@ -19,14 +19,16 @@ import numpy as np
 
 from drawsmith.geometry.camera import Camera
 
-from . import body, image, shape, skin, sky
+from . import body, building, facade, image, shape, skin, sky, town, tree
 from .engine import KINDS, MAT, Light, LightError
 from .surface import MATERIALS
 
 FORMAT = "drawsmith.scene/1"
-KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "rays", "bounces", "calm", "times"}
+KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "rays", "bounces", "calm", "night", "times"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
-          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "flesh", "smooth", "material", "cloth"}}
+          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "flesh", "smooth", "material", "cloth"},
+          "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
+          "town": {"seed"}}
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
 SKY = {"sun", "haze", "gain", "even"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
@@ -34,8 +36,11 @@ PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balan
 """사진 마무리의 기본값. curve = 빨강·초록·파랑마다 (밝기, 굽음), far = 공기 때문에 흐려지는 거리(m), gain이 없으면 key에 맞춰 밝기를 정한다."""
 PLAIN = {"kind": "plain", "color": [0, 0, 0], "dark": [0.1, 0.085, 0.065], "rough": 0.6, "metal": 0, "stain": 0, "stain_scale": 3, "bump": None, "shadow": True,
          "from": 0.48, "to": 0.75, "squash": 0.35, "octaves": 8,      # 얼룩: 번지기 시작하는 값과 다 덮는 값, 세로로 늘어진 정도, 잔 정도
+         "lit": 0, "vary": 0,                                          # 방에 불이 켜지면 받는 빛, 채마다 색이 다른 정도
          "gloss": 0.075, "glow": [0, 0, 0],                            # 유리의 흐림, 스스로 내는 빛
          "under": [0.0008, 0.00038, 0.00022], "shine": 0.04}           # 살 안으로 번지는 거리(m), 똑바로 볼 때 겉에서 튀는 몫
+LAMP = np.array([1, 0.62, 0.28]) * 420
+"""가로등 하나의 빛."""
 SUN_SIZE = math.radians(0.266)
 FAR_EYE = 400.0              # 직교 투영을 흉내 낼 때 물러서는 거리(m). 이만큼 떨어지면 원근 차이가 1/400 아래다
 
@@ -187,13 +192,13 @@ class Scene:
         return image.read(img, x, np.arccos(np.clip(d[..., 2], -1, 1)) / np.pi * img.shape[0] - 0.5, wrap_x=True)
 
     # ---------- 엔진에 넣기
-    def table(self, names: list[str]) -> np.ndarray:
+    def table(self, names: list[str], paints: list[str]) -> np.ndarray:
         out = np.zeros(len(names), MAT)
         for i, n in enumerate(names):
             m = {**PLAIN, **self.mats[n]}
             bump = m["bump"] if m["bump"] is not None else 0.002 if m["kind"] == "glass" else 0
-            out[i] = (m["color"], m["dark"], m["rough"], m["metal"], m["stain"], m["stain_scale"], KINDS.index(m["kind"]), -1, bump, m["shadow"], m["from"], m["to"],
-                      m["squash"], 0, 0, m["gloss"], m["glow"], m["octaves"], m["under"], m["shine"])
+            out[i] = (m["color"], m["dark"], m["rough"], m["metal"], m["stain"], m["stain_scale"], KINDS.index(m["kind"]), paints.index(n) if n in paints else -1, bump, m["shadow"], m["from"], m["to"],
+                      m["squash"], m["lit"], m["vary"], m["gloss"], m["glow"], m["octaves"], m["under"], m["shine"])
         return out
 
     def warnings(self) -> list[str]:
@@ -206,37 +211,59 @@ class Scene:
                     out += [w for w in skin.warnings(name, {**PLAIN, **self.mats[name]}, self.calm) if w not in out]
         return out
 
+    def put(self, t: dict, where: str) -> tuple[list, list, list]:
+        """놓을 것 하나: (모양들, 심을 자리 [(모양 번호, x, y, z, 각, 크기, 무작위 수)], 가로등 자리)."""
+        use, more = t["use"], {k: v for k, v in t.items() if k not in ("use", "at", "turn")}
+        for k in {"boxes": ("material", "items"), "ground": ("material", "area"), "mesh": ("file",), "building": ("kind",), "lamps": ("items",)}.get(use, ()):
+            if k not in t:
+                raise LightError("필요한 항목이 없습니다.", f"{where}.{k}")
+        if use == "town":
+            return town.town(**more)
+        lamps = []
+        if use == "mesh":
+            faces, strands = body.kept(self.mesh(t["file"]), t, where)
+            shapes = [faces] + ([strands] if strands else [])
+        elif use in ("boxes", "ground"):
+            tri = shape.boxes(t["items"]) if use == "boxes" else shape.ground(*t["area"])
+            shapes = [{t["material"]: (tri, np.zeros((len(tri), 4)), None)}]
+        elif use == "lamps":
+            model = shape.Model()
+            lamps = town.lamps(model, t["items"])
+            shapes = [model.triangles()]
+        else:
+            shapes = [{"building": building.building, "tree": tree.tree, "car": town.car}[use](**more)]
+        return shapes, [(i, *t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for i in range(len(shapes))], lamps
+
     def load(self) -> Light:
-        shapes = []
+        shapes, places, lamps = [], [], []
         for i, t in enumerate(self.d["things"]):
-            where = f"things[{i}]"
-            if t["use"] == "mesh":
-                if "file" not in t:
-                    raise LightError("필요한 항목이 없습니다.", f"{where}.file")
-                faces, strands = body.kept(self.mesh(t["file"]), t, where)
-                shapes += [(faces, t)] + ([(strands, t)] if strands else [])
-                continue
-            for k in THINGS[t["use"]]:
-                if k not in t:
-                    raise LightError("필요한 항목이 없습니다.", f"{where}.{k}")
-            tri = shape.boxes(t["items"]) if t["use"] == "boxes" else shape.ground(*t["area"])
-            shapes.append(({t["material"]: (tri, np.zeros((len(tri), 4)), None)}, {}))
+            new, at, more = self.put(t, f"things[{i}]")
+            places += [(p[0] + len(shapes), *p[1:]) for p in at]
+            shapes += new
+            lamps += more
         if not shapes:
             raise LightError("놓을 것이 하나도 없습니다.", "things")
-        used = sorted({m for s, _ in shapes for m in s})
+        used = sorted({m for s in shapes for m in s})
         if lost := [m for m in used if m not in self.mats]:
             raise LightError(f"재질표에 없는 재질: {', '.join(lost)}", "materials")
+        paints = facade.kept([k for k in building.KINDS if f"{k}-wall" in used])
         light = Light()
-        light.materials(self.table(used))
-        for s, _ in shapes:
+        light.materials(self.table(used, list(paints)))
+        for color, high, bounds in paints.values():
+            light.paint(color, high, bounds)
+        for s in shapes:
             if all(isinstance(v, np.ndarray) for v in s.values()):              # 털
                 light.strands(np.concatenate(list(s.values())), np.concatenate([np.full(len(v), used.index(m)) for m, v in s.items()]))
                 continue
-            bend = np.concatenate([np.zeros((len(v), 18)) if r is None else r for _, v, r in s.values()])
+            bend = None
+            if any(r is not None for _, _, r in s.values()):
+                bend = np.concatenate([np.zeros((len(v), 18)) if r is None else r for _, v, r in s.values()])
             light.mesh(np.concatenate([t.reshape(-1, 9) for t, _, _ in s.values()]), np.concatenate([np.full(len(v), used.index(m)) for m, (_, v, _) in s.items()]),
-                       np.concatenate([v for _, v, _ in s.values()]), bend if any(r is not None for _, _, r in s.values()) else None)
-        light.copies(np.arange(len(shapes)), [(*t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for _, t in shapes])
+                       np.concatenate([v for _, v, _ in s.values()]), bend)
+        light.copies([p[0] for p in places], [p[1:] for p in places])
         light.sky(self.sky_image())
         if self.sun is not None and self.heat.max() > 0:
             light.sun(self.sun, self.heat, SUN_SIZE)
+        on = self.d.get("night", 0)
+        light.night(on, [(*p, *LAMP) for p in lamps] if on > 0.3 else [])
         return light

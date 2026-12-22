@@ -125,6 +125,16 @@ class Light:
         self.keep.append(image)
         self.lib.set_sky(image.shape[1], image.shape[0], ptr(image), C.c_float(0))
 
+    def paint(self, color: np.ndarray, high: np.ndarray, bounds) -> None:
+        """겉면 그림 한 장(8비트 색과 높낮이). 재질표의 paint가 넣은 차례를 가리킨다. bounds = 덮는 x0, x1, z0, z1과 옆면이 시작되는 자리."""
+        self.keep += [color, high]
+        self.lib.add_paint(color.shape[1], color.shape[0], ptr(color), ptr(high), ptr(np.float32(bounds)))
+
+    def night(self, on: float, lamps) -> None:
+        """on = 방에 불이 켜진 정도(0~1), lamps = 가로등마다 (x, y, z, 빨강, 초록, 파랑의 세기)."""
+        lamps = np.float32(lamps).reshape(-1, 6)
+        self.lib.set_night(C.c_float(on), len(lamps), ptr(lamps))
+
     def render(self, camera, width: int, height: int, rays: int, bounces: int = 5, lens: float = 0.0, focus: float = 1.0, haze: float = 0.0) -> np.ndarray:
         out = np.zeros((height, width, CELLS), "f4")
         self.lib.render(width, height, ptr(np.float32(camera)), C.c_float(lens), C.c_float(focus), C.c_float(haze), rays, 0, bounces, os.cpu_count(), ptr(out))

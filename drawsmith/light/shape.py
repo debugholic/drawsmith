@@ -102,3 +102,50 @@ def cut(corners, w):
                 parts += [np.stack([m[:, 0], c[:, 1], c[:, 2]], 1), np.stack([m[:, 0], c[:, 2], m[:, 1]], 1)]
         out.append(np.concatenate(parts))
     return out
+
+
+def grid(rows: int, cols: int) -> np.ndarray:
+    """가로세로로 늘어선 점들을 잇는 네모 번호표."""
+    i = np.arange(rows * cols).reshape(rows, cols)
+    return np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
+
+
+class Model:
+    """재질 이름마다 네모 면을 모은다. 마지막에 triangles()로 한꺼번에 꺼낸다."""
+
+    def __init__(self):
+        self.parts: dict[str, list] = {}
+
+    def add(self, material: str, points, faces, value=0.0, lamp=(0.0, 0.0), side: float = 0.0) -> None:
+        """value = 면마다 유리의 비침 또는 잎의 밝기, lamp = 방 불의 (켜지는 때, 전구색), side = 건물 옆면이면 1."""
+        q = np.asarray(points, float).reshape(-1, 3)[np.asarray(faces).reshape(-1, 4)]
+        v = np.zeros((len(q), 4))
+        v[:, 0], v[:, 1:3], v[:, 3] = value, lamp, side
+        self.parts.setdefault(material, []).append((q, v))
+
+    def boxes(self, material: str, items) -> None:
+        """items = [(가운데 x, y, z, 크기 x, y, z)]"""
+        b = np.asarray(items, float).reshape(-1, 6)
+        self.add(material, b[:, None, :3] + CORNERS[None] * b[:, None, 3:], SIDES[None] + 8 * np.arange(len(b))[:, None, None])
+
+    def tubes(self, material: str, items, sides: int = 8) -> None:
+        """둥근 막대. items = [(시작점, 끝점, 반지름)]. 끝은 뚫려 있다."""
+        a, b, r = (np.array([i[k] for i in items], float) for k in range(3))
+        d = (b - a) / np.linalg.norm(b - a, axis=1, keepdims=True)
+        u = unit(np.cross(d, np.where(np.abs(d[:, 2:]) > 0.9, [[1.0, 0, 0]], [[0, 0, 1.0]])))
+        angle = np.arange(sides) * 2 * np.pi / sides
+        ring = (u[:, None] * np.cos(angle)[None, :, None] + np.cross(d, u)[:, None] * np.sin(angle)[None, :, None]) * r[:, None, None]
+        k = np.arange(sides)
+        next_ = (k + 1) % sides
+        faces = np.stack([k, next_, next_ + sides, k + sides], -1)[None] + 2 * sides * np.arange(len(a))[:, None, None]
+        self.add(material, np.concatenate([a[:, None] + ring, b[:, None] + ring], 1), faces)
+
+    def triangles(self) -> dict:
+        """재질마다 (삼각형 n×3×3, 면 값 n×4, None). body.build()의 면과 같은 꼴."""
+        out = {}
+        for m, parts in self.parts.items():
+            q, v = (np.concatenate([p[k] for p in parts]) for k in (0, 1))
+            t = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+            full = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) > 1e-12
+            out[m] = t[full], np.concatenate([v, v])[full], None
+        return out
