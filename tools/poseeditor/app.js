@@ -186,7 +186,7 @@ const BASE = [0.74, 0.72, 0.70], SELC = [0.95, 0.62, 0.25], BADC = [0.86, 0.25, 
 function paint(bad) {
   if (!MESH) return; const c = geo.attributes.color.array, PJ = MESH.PJ, si = sel ? IDX[sel] : -1;
   for (let i = 0; i < MESH.total; i++) { const j = PJ[i], col = bad.has(j) ? BADC : j === si ? SELC : BASE; c[3*i] = col[0]; c[3*i+1] = col[1]; c[3*i+2] = col[2]; }
-  geo.attributes.color.needsUpdate = true;
+  geo.attributes.color.needsUpdate = true; headPaint(j => bad.has(j) ? BADC : j === si ? SELC : BASE);
 }
 (async () => {
   try {
@@ -213,6 +213,7 @@ function paint(bad) {
     geo.setIndex(new THREE.BufferAttribute(FN ? FN.T : MESH.I, 1));
     body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0}));
     musTexInit(geo, body.material, () => { need = true; }); scene.add(body); $('load').remove(); update();
+    if (D.head) headLoad(new URLSearchParams(location.search).get('head') || D.head).then(() => { need = true; }).catch(e => setMsg('머리 메시를 못 불러와 몸 메시의 머리로 봅니다 (' + e.message + ')'));
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
 })();
 // ---------- 갱신 ----------
@@ -223,7 +224,7 @@ function update() {
   // B: 뼈로만 옮긴 살 (근육·살을 얹기 전). 맞닿은 살이 물러날 자리
   if (MESH) { const X = geo.attributes.position.array; let V = skin(X.subarray(0, 3 * MESH.count)); const B = MESH.base || (MESH.base = new Float32Array(3 * MESH.count)), S0 = S; B.set(V); V = muscleLayer(V);
     const So = armsOut(V); if (So) { S = So; V = skin(X.subarray(0, 3 * MESH.count)); B.set(V); V = muscleLayer(V); }   // 살찐 몸에서 팔이 살에 묻히면, 팔을 그만큼 벌린 뼈대로 살만 다시 (자세 값은 그대로)
-    contact(V, B); musFine(X); scPost(X); musPolish(X); SHOWN = So; S = S0; geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
+    contact(V, B); musFine(X); scPost(X); musPolish(X); headUpdate(X); SHOWN = So; S = S0; geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); headNormals(); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;
@@ -655,8 +656,8 @@ const up = e => {
   if (drag) { tetherNm = null; for (const nm of Object.keys(CH)) if (pose.ik[nm] && !locks.has(N[CH[nm][2]])) snapTarget(nm); if (drag.h.kind === 'tip' && drag.h.nm.endsWith('.thumb')) snapThumb(drag.h.nm.split('.')[0]); if ((drag.h.kind === 'pelvis' || drag.h.kind === 'nape') && down0 && Math.hypot(ndc(e).x - down0.x, ndc(e).y - down0.y) < 5) select(drag.h.kind === 'pelvis' ? 'pelvis' : 'neck'); drag = null; orbit.enabled = true; S = solve(pose); update(); refreshSliders(); return; }   // 놓으면 못 닿은 공은 실제 손·발 자리로 (잠긴 손·발은 그대로)
   if (down && !gizmo.dragging) { const q = ndc(e);
     if (Math.hypot(q.x - down.x, q.y - down.y) < 7 && performance.now() - down.t < 600 && body && body.visible) {
-      ray.setFromCamera(q.v, cam); const hit = ray.intersectObject(body)[0];
-      if (hit) { const f = hit.face, cand = [f.a, f.b, f.c].map(v => MESH.PJ[v]); hidden = false; select(N[cand[0]]); } else { hidden = true; select(null); need = true; }
+      ray.setFromCamera(q.v, cam); const hit = ray.intersectObjects(headMesh ? [body, headMesh] : [body])[0];
+      if (hit) { const f = hit.face, cand = [f.a, f.b, f.c].map(v => MESH.PJ[hit.object === headMesh ? HEAD.I[3*v] : v]); hidden = false; select(N[cand[0]]); } else { hidden = true; select(null); need = true; }
     } }
   down = null;
 };
@@ -914,7 +915,7 @@ function markPart() { for (const el of $('parts').querySelectorAll('button.pt'))
 $('lock').onclick = () => { if (!sel) return; locks.has(sel) ? locks.delete(sel) : locks.add(sel); select(sel); drawLocks(); };
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => setYaw(+b.dataset.yaw));
 const tog = (id, f) => $(id).onclick = () => { const on = !$(id).classList.contains('on'); $(id).classList.toggle('on', on); f(on); need = true; };
-tog('t_mesh', on => { if (body) body.visible = on; });
+tog('t_mesh', on => { if (body) body.visible = on; if (headMesh) headMesh.visible = on; });
 tog('t_bone', on => { bones.visible = on; });
 tog('t_contact', on => { CONTACT = on; update(); });   // 맞닿음 처리 (contact.js)
 function markMusBtns() {   // 지금 값과 같은 체지방 단계 단추·체형 단추를 켬
