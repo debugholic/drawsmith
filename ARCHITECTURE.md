@@ -338,6 +338,28 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 근육 경계선(표면 굽은 곳의 선)과 얼굴 교체는 다음 작업이다. 메시 얼굴은 스킬이 쓰지 않을 수 있게 `mesh.groups`·면 범위로 고른다.
 - 모듈 `drawsmith/figure/bodymesh.py`(형식 읽기, 변형, 스키닝), `drawsmith/figure/meshline.py`(윤곽선). 단계 I1·I2.
 
+#### D-25 입체 몸은 그림 도구가 만든다: 셈 엔진 하나 (2026-12-22 확정)
+근육, 체지방, 맞닿음, 얼굴, 표정, 머리카락 셈이 자세 편집기의 화면 코드 안에만 있어, 그림 도구는 옛 몸(D-24)밖에 못 그렸다.
+
+| 선택지 | 장점 | 단점 |
+|---|---|---|
+| A. 편집기에서 메시를 내보내 그림 도구가 읽음 | 변경이 가장 작음 | 그릴 때마다 편집기를 열어야 함 |
+| B. 셈을 Python으로 옮겨 적음 | node가 필요 없음 | 같은 셈이 두 벌이라 고칠 때마다 어긋날 수 있음 |
+| **C. 셈만 떼어 엔진 하나로 두고 편집기와 그림 도구가 함께 씀 (채택)** | 고치면 양쪽이 함께 바뀜 | 그림 도구가 node를 부름 |
+
+- 엔진: `drawsmith/engine/` (`solver`·`checks`·`skin`·`muscle`·`contact`·`shape`·`head`.js). 화면 코드를 두지 않는다 (테스트로 지킴). 편집기는 `tools/poseeditor/build.py`가 같은 파일을 이어 붙이고, 그림 도구는 `engine/run.js`를 node로 돌린다.
+- 몸 꾸러미 `drawsmith.figurepack/1`: `build.py`가 만든 폴더 (`pack.json`: 골격·관절 범위·파일 이름, `mesh.json`, 고를 수 있는 `head`·`hair`·`expr`.json). 값은 모두 저장소 밖 자료에서 온다.
+- 명령 `figure`: 자세, 근육량, 체지방, 얼굴형, 카메라 → `drawsmith.figure/1` (json: 카메라, 덩어리 목록. 정점·색·관절·삼각형은 옆의 .npz).
+- 편집기에 보이는 몸과 네 경우(선 자세, 포효, 스트레치 근육 4, 체지방 5)를 정점마다 견주어 차이 0이었다.
+- 엔진은 관절 이름(어깨, 무릎 등)을 안다. 편집기에 있던 셈 그대로이고, 체형·자세 값은 여전히 꾸러미와 자세 파일에만 있다. Python 층은 부위 이름을 모른다 (AC-10 테스트 그대로).
+- 결정성(D-06): 같은 node에서는 같은 결과. node 판이 다르면 삼각함수 끝자리가 다를 수 있어 이미지 회귀의 기준으로는 쓰지 않는다.
+
+#### D-26 입체 몸에서 선 뽑기 (2026-12-22 확정)
+- 명령 `sketch`: `figure` 결과 → 그림 파일의 선. 윤곽(정점 법선이 시선과 직각이 되는 곳을 면 안에서 이어 따라감. 메시 모서리를 쓰는 D-24 `outline`과 달리 톱니가 없음), 골(화면 법선이 모이는 능선), 머리카락(가닥 가운데 선), 어두운 자리와 그늘(짧은 선·빗금).
+- 굵기, 진하기, 문턱, 빛 방향은 설정 파일 `drawsmith.sketch/1`이 정한다. 덩어리마다 다른 값은 `crease.parts`에 덩어리 이름으로 적는다. 도구에는 기본값만 둔다.
+- 다시 돌리면 지난번에 이 명령이 넣은 선만 바꾼다. 손으로 넣은 선은 그대로다.
+- 채움과 색(D-18)이 생기면 어두운 자리와 그늘을 면으로도 칠할 수 있게 한다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -364,7 +386,8 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
-| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py` |
+| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24), 입체 몸 (D-25), 몸에서 선 뽑기 (D-26) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py`, `figure.py`, `sketch.py` |
+| engine | `drawsmith/engine/` | 몸 셈 (편집기와 함께 씀, JavaScript) (D-25) | `run.js`, `solver.js`, `checks.js`, `skin.js`, `muscle.js`, `contact.js`, `shape.js`, `head.js` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
@@ -384,6 +407,8 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | `drawsmith mass <체형 파일> <자세 파일> <덩어리 파일> [--view] [--scale] [--origin \| --fit W H] [--side] -o <폴리곤 파일> [--corners DEG [--merge PX]] --json` | 덩어리 바깥선, 무게중심 (D-17) |
 | `drawsmith curve <선 계획 파일> [-o 선 파일] [--add 그림 파일] [--polygons 파일] [--only 접두어] [--corners DEG [--merge PX]] [--tries] --json` | 선 계획 → 선과 굽음 측정 (D-17) |
 | `drawsmith body <체형 파일> <자세 파일> <몸 파일> [--view] [--scale] [--origin \| --fit W H] [--style] -o <메시 파일> --json` | 몸 메시 자세 (D-24) |
+| `drawsmith figure <꾸러미 폴더> <자세 파일> [--muscle] [--fat] [--face] [--no-hair] [--view \| --yaw] [--pitch] [--look 관절] [--shift X Y] [--scale] [--size W H] -o <몸 파일> --json` | 근육·얼굴·표정·머리카락까지 얹은 입체 몸 (D-25) |
+| `drawsmith sketch <몸 파일> [설정 파일] --add <그림 파일> [--paper] --json` | 입체 몸 → 윤곽·골·머리카락·그늘 선 (D-26) |
 | `drawsmith outline <메시 파일> [--tol H] [--min-px PX] -o <폴리곤 파일> --json` | 메시 보이는 윤곽 폴리선과 실루엣 (D-24) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
@@ -596,3 +621,4 @@ graph TD
 | 2026-12-22 | 개발 | tools/poseeditor 머리카락(`build.py --hair`, head.js): 가닥 묶음 자료를 받아 머리를 따라 통째로 움직이게 그림. 「머리카락」 단추로 켜고 끔. | 총사령관 | 새 머리에 머리카락과 눈썹이 없어서 |
 | 2026-12-22 | 개발 | tools/poseeditor 얼굴(head.js, `build.py --expr`): 얼굴 고르기(머리 자료의 `faces`), 부위별 움직임 막대와 표정 단추, 눈동자 방향. 값은 자세 파일 `values`의 `face.<이름>`(0~100)과 `face.gazeX`·`face.gazeY`(도)에 저장. 머리카락과 눈썹은 뿌리의 살을 따라감. | 총사령관 | 표정과 연출이 되게 하고, 얼굴형을 골라 쓰려고 |
 | 2026-12-22 | 개발 | tools/poseeditor `build.py --start 근육량,체지방`: 처음 뜨는 몸을 근육 자료를 고치지 않고 정함. | 총사령관 | 처음 뜨는 몸이 너무 평범해서 |
+| 2026-12-22 | 설계·개발 | D-25, D-26: 몸 셈을 편집기 화면 코드에서 떼어 `drawsmith/engine/` 하나로 두고, 그림 도구에 `figure`(입체 몸)와 `sketch`(선 뽑기) 명령을 더함. 편집기는 같은 엔진을 이어 붙여 씀. | 총사령관 | 그림 도구가 스스로 몸을 만들고 그것으로 그리게 하려고 |
