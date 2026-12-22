@@ -66,17 +66,17 @@ function rotBetweenPy(a, b) {
   if (s < 1e-12) { if (c > 0) return I3(); return axisAngle(cross(a, Math.abs(a[0]) < 0.9 ? [1,0,0] : [0,1,0]), 180); }
   return axisAngle(v, Math.atan2(s, c) * R2D);
 }
-// 발가락 저절로: 값을 정하지 않은 쪽은, 발볼이 바닥에 닿아 있고 발끝이 쉬는 자세보다 아래로 기울면 그만큼 젖혀 바닥에 붙임
-const AUTO = {};
-const TOE_PITCH0 = {};
-for (const sd of SIDES) { const o = n => OFF[IDX[n + '.' + sd]], b = mul(add(o('ball_big'), o('ball_small')), 0.5), v = sub(o('toe'), b); TOE_PITCH0[sd] = Math.atan2(v[1], Math.hypot(v[0], v[2])) * R2D; }
+// 발가락 저절로: 값을 정하지 않은 쪽은, 발끝이 바닥에 닿는 만큼 발가락을 젖혀 바닥에 붙임. 발볼이 조금 떠 있어도 발끝이 닿으면 꺾이고, 발끝이 바닥에서 떨어지면 폄
+const AUTO = {}, TOE_BACK = 70, TOE_PAD = 0.09;   // TOE_BACK: 발가락 뿌리 관절이 젖혀지는 한도 (도). TOE_PAD: 뒤꿈치를 들면 발볼 관절은 살 두께만큼 떠도 살은 바닥에 닿아 있음
+const TOE0 = {};   // 쉬는 발: 발끝(t)과 발볼(b)이 바닥에서 뜬 높이, 발가락 기울기(p)
+for (const sd of SIDES) { const o = n => OFF[IDX[n + '.' + sd]], b = mul(add(o('ball_big'), o('ball_small')), 0.5), g = Math.min(...['heel', 'ball_big', 'ball_small'].map(q => o(q)[1])), v = sub(o('toe'), b); TOE0[sd] = {t: o('toe')[1] - g, b: b[1] - g, p: Math.atan2(v[1], Math.hypot(v[0], v[2])) * R2D}; }
 function autoToes() {
   const P = n => S.P[IDX[n]];
   let g = Infinity; for (const sd of SIDES) for (const q of ['heel', 'ball_big', 'ball_small']) g = Math.min(g, P(q + '.' + sd)[1]);
-  for (const sd of SIDES) { const k = 'foot.' + sd + '.toes';
+  for (const sd of SIDES) { const k = 'foot.' + sd + '.toes', T = TOE0[sd];
     const b = mul(add(P('ball_big.' + sd), P('ball_small.' + sd)), 0.5), v = sub(P('toe.' + sd), b), pitch = Math.atan2(v[1], Math.hypot(v[0], v[2])) * R2D;
-    const h = b[1] - g, w = h <= 0.04 ? 1 : h >= 0.2 ? 0 : 1 - (h - 0.04) / 0.16;   // 발볼이 바닥에서 뜨면 서서히 끔
-    AUTO[k] = Math.max(-60, Math.min(0, pitch - TOE_PITCH0[sd])) * w; }
+    const want = Math.min(T.p, Math.asin(Math.max(-1, Math.min(1, (T.t - Math.max(T.b, b[1] - g - TOE_PAD)) / (norm(v) || 1)))) * R2D);   // 발끝이 바닥에 얹히는 기울기 (발볼이 높을수록 가파름)
+    AUTO[k] = Math.max(-TOE_BACK, Math.min(0, pitch - want)); }
 }
 function boneT() {
   autoToes();
@@ -728,8 +728,8 @@ function refreshSliders() {
   }
   if (n.startsWith('ankle.')) {   // 발가락: 자세 values의 foot.<쪽>.toes (+ 굽힘, − 젖힘). 몸 메시 bend가 이 값을 읽음
     const tk = 'foot.' + n.split('.')[1] + '.toes', own = (pose.values || {})[tk] !== undefined, v = Math.round(own ? pose.values[tk] : AUTO[tk] || 0);
-    h += `<div class="toes"><b>발가락${own ? '' : ' (저절로)'}</b> <button id="b_toe_auto"${own ? '' : ' disabled'}>저절로</button><label class="sl">굽힘 (− 젖힘)<input type="range" id="s_toe" min="-60" max="45" step="1" value="${v}"><input type="number" class="num" id="o_toe" min="-60" max="45" step="1" value="${v}" aria-label="발가락 굽힘 값"></label>` +
-      '<p class="hint">값을 정하지 않으면 발볼이 바닥에 닿은 채 발끝이 기울 때 발가락이 저절로 젖혀져 바닥에 붙습니다. 직접 정하면 그 값을 따르고, 「저절로」로 되돌립니다.</p></div>';
+    h += `<div class="toes"><b>발가락${own ? '' : ' (저절로)'}</b> <button id="b_toe_auto"${own ? '' : ' disabled'}>저절로</button><label class="sl">굽힘 (− 젖힘)<input type="range" id="s_toe" min="-${TOE_BACK}" max="45" step="1" value="${v}"><input type="number" class="num" id="o_toe" min="-${TOE_BACK}" max="45" step="1" value="${v}" aria-label="발가락 굽힘 값"></label>` +
+      '<p class="hint">값을 정하지 않으면 발끝이 바닥에 닿을 때 발가락이 저절로 젖혀져 바닥에 붙습니다. 직접 정하면 그 값을 따르고, 「저절로」로 되돌립니다.</p></div>';
   }
   box.innerHTML = h;
   if (n.startsWith('wrist.')) {
@@ -753,7 +753,7 @@ function refreshSliders() {
 
   if (n.startsWith('ankle.')) {
     const k = 'foot.' + n.split('.')[1] + '.toes', el = $('s_toe'), nb = $('o_toe');
-    const set = v => { v = Math.max(-60, Math.min(45, v || 0)); pose.values = pose.values || {}; pose.values[k] = v; el.value = v; nb.value = v; update(); };
+    const set = v => { v = Math.max(-TOE_BACK, Math.min(45, v || 0)); pose.values = pose.values || {}; pose.values[k] = v; el.value = v; nb.value = v; update(); };
     $('b_toe_auto').onclick = () => { push(); if (pose.values) delete pose.values[k]; update(); refreshSliders(); };
     el.addEventListener('pointerdown', push); el.addEventListener('input', () => set(+el.value)); nb.addEventListener('focus', push); nb.addEventListener('change', () => set(+nb.value));
   }
