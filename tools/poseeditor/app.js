@@ -185,7 +185,7 @@ function skin(out) {
 const BASE = [0.74, 0.72, 0.70], SELC = [0.95, 0.62, 0.25], BADC = [0.86, 0.25, 0.16];
 function paint(bad) {
   if (!MESH) return; const c = geo.attributes.color.array, PJ = MESH.PJ, si = sel ? IDX[sel] : -1;
-  for (let i = 0; i < MESH.total; i++) { const j = PJ[i], col = bad.has(j) ? BADC : j === si ? SELC : BASE; c[3*i] = col[0]; c[3*i+1] = col[1]; c[3*i+2] = col[2]; }
+  for (let i = 0; i < (MESH.all || MESH.total); i++) { const j = PJ[i], col = bad.has(j) ? BADC : j === si ? SELC : BASE; c[3*i] = col[0]; c[3*i+1] = col[1]; c[3*i+2] = col[2]; }
   geo.attributes.color.needsUpdate = true;
 }
 (async () => {
@@ -207,10 +207,11 @@ function paint(bad) {
       markMusBtns(); }
     const FN = MUS && MUS.fine ? MUS.fine : null; MESH.total = m.count + (FN ? FN.n : 0);   // 잘게 나눈 자리의 새 정점은 원래 정점 뒤에
     if (FN) { const PJ = new Uint8Array(MESH.total); PJ.set(MESH.PJ); for (let j = 0; j < FN.n; j++) PJ[m.count + j] = PJ[FN.P[2*j]]; MESH.PJ = PJ; }
+    const TR = musRound(FN ? FN.T : MESH.I);   // 머리처럼 성긴 부위는 화면에서만 더 나눔
     geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * MESH.total), 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * MESH.total), 3));
-    geo.setIndex(new THREE.BufferAttribute(FN ? FN.T : MESH.I, 1));
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * MESH.all), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * MESH.all), 3));
+    geo.setIndex(new THREE.BufferAttribute(TR, 1));
     body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0}));
     musTexInit(geo, body.material, () => { need = true; }); scene.add(body); $('load').remove(); update();
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
@@ -223,7 +224,7 @@ function update() {
   // B: 뼈로만 옮긴 살 (근육·살을 얹기 전). 맞닿은 살이 물러날 자리
   if (MESH) { const X = geo.attributes.position.array; let V = skin(X.subarray(0, 3 * MESH.count)); const B = MESH.base || (MESH.base = new Float32Array(3 * MESH.count)), S0 = S; B.set(V); V = muscleLayer(V);
     const So = armsOut(V); if (So) { S = So; V = skin(X.subarray(0, 3 * MESH.count)); B.set(V); V = muscleLayer(V); }   // 살찐 몸에서 팔이 살에 묻히면, 팔을 그만큼 벌린 뼈대로 살만 다시 (자세 값은 그대로)
-    contact(V, B); musFine(X); scPost(X); musPolish(X); SHOWN = So; S = S0; geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
+    contact(V, B); musFine(X); scPost(X); musPolish(X); musRoundUp(X); SHOWN = So; S = S0; geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); musRoundNr(geo.attributes.normal.array); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;

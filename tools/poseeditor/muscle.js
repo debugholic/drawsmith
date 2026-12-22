@@ -13,11 +13,12 @@ function musLoad(m) {
     E: f(m.E, Uint16Array), mush: {its: m.mush.its, nb: f(m.mush.nb, Uint16Array), D: f(m.mush.D, Float32Array)},
     domes: m.domes ? {d: m.domes.d, M: f(m.domes.M, Float32Array)} : null,
     lift: m.lift ? {d: m.lift.d, M: f(m.lift.M, Float32Array)} : null,
+    round: m.round || null,
     bulk: m.bulk ? {its: m.bulk.its, vits: m.bulk.vits || 0, push: m.bulk.push || 0, side: m.bulk.side || null, vM: m.bulk.vM ? f(m.bulk.vM, Float32Array) : null, tune: m.bulk.tune ? {S: Float32Array.from(f(m.bulk.tune.S, Uint8Array), v => v / 100), P: Float32Array.from(f(m.bulk.tune.P, Uint8Array), v => v / 100), A: m.bulk.tune.A ? Float32Array.from(f(m.bulk.tune.A, Uint8Array), v => v / 100) : null} : null, taper: m.bulk.taper ? f(m.bulk.taper, Float32Array) : null, gain: m.bulk.gain ? f(m.bulk.gain, Float32Array) : null, polish: (m.bulk.polish || []).map(r => ({its: r.its, pro: !!r.pro, h: typeof r.h === 'number' ? r.h : 0.5, k: typeof r.k === 'number' ? r.k : 0.52, f: Array.isArray(r.f) ? r.f.map(Number) : null, M: Float32Array.from(f(r.M, Uint8Array), v => v / 255)})), relax: (m.bulk.relax || []).map(r => ({its: r.its, keep: r.keep, fill: r.fill || 0, M: f(r.M, Float32Array)})), seam: m.bulk.seam ? {I: f(m.bulk.seam.I, Uint16Array), H: f(m.bulk.seam.H, Float32Array), its: m.bulk.seam.its || 0, M: m.bulk.seam.M ? f(m.bulk.seam.M, Float32Array) : null} : null, R: m.bulk.R.map(r => ({name: r.name, I: f(r.I, Uint16Array), H: f(r.H, Float32Array), k: r.k, w: r.w, pf: r.pf || 0}))} : null,
     skin: m.skin ? {its: m.skin.its, D: f(m.skin.D, Float32Array), W: m.skin.W ? f(m.skin.W, Float32Array) : null} : null,
     groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)},
     fat: {d: m.fat.d, M: f(m.fat.M, Float32Array), K: m.fat.K ? f(m.fat.K, Float32Array) : null, kd: m.fat.kd || 0, J: m.fat.J ? f(m.fat.J, Float32Array) : null, S: m.fat.S ? f(m.fat.S, Float32Array) : null, V: m.fat.V ? f(m.fat.V, Float32Array) : null, vd: m.fat.vd || 0, sag: m.fat.sag || 0, nav: m.fat.nav ? f(m.fat.nav, Float32Array) : null, W: m.fat.W ? f(m.fat.W, Float32Array) : null, U: m.fat.U ? f(m.fat.U, Float32Array) : null, B: m.fat.B ? f(m.fat.B, Float32Array) : null, bd: m.fat.bd || 0, wd: m.fat.wd || 0, Wl: m.fat.Wl ? f(m.fat.Wl, Float32Array) : null, steps: Array.isArray(m.fat.steps) ? m.fat.steps.filter(x => Array.isArray(x) && isFinite(+x[1])).map(x => [String(x[0]), +x[1]]) : []},
-    EX: m.EX ? f(m.EX, Float32Array) : null, shapes: (m.shapes || []).map(sh => ({M: f(sh.M, Float32Array), F: sh.F ? f(sh.F, Float32Array) : sh.Fq ? Float32Array.from(f(sh.Fq, Int16Array), v => v * sh.q) : null, c: sh.c || 0, m: sh.m || 0, f: sh.f || 0, g: typeof sh.g === 'number' && isFinite(sh.g) ? sh.g : (sh.f || 0)})), base: m.base ? {D: f(m.base.D, Float32Array), c: m.base.c || 0, m: m.base.m || 0, f: m.base.f || 0} : null, bases: (m.bases || []).map(b => ({D: f(b.D, Float32Array), F: b.F ? f(b.F, Float32Array) : b.Fq ? Float32Array.from(f(b.Fq, Int16Array), v => v * b.q) : null, c: b.c || 0, m: b.m || 0, f: b.f || 0})), swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0, flat: m.swell.flat || 0, cov: m.swell.cov || 0} : null,
+    EX: m.EX ? f(m.EX, Float32Array) : null, shapes: (m.shapes || []).map(sh => ({M: f(sh.M, Float32Array), F: sh.F ? f(sh.F, Float32Array) : sh.Fq ? Float32Array.from(f(sh.Fq, Int16Array), v => v * sh.q) : null, c: sh.c || 0, m: sh.m || 0, f: sh.f || 0, g: typeof sh.g === 'number' && isFinite(sh.g) ? sh.g : (sh.f || 0)})), base: m.base ? {D: f(m.base.D, Float32Array), c: m.base.c || 0, m: m.base.m || 0, f: m.base.f || 0} : null, bases: (m.bases || []).map(b => ({D: b.I ? musSpread(f(b.I, Uint16Array), f(b.D, Float32Array), f(m.m, Float32Array).length) : f(b.D, Float32Array), F: b.F ? f(b.F, Float32Array) : b.Fq ? Float32Array.from(f(b.Fq, Int16Array), v => v * b.q) : null, c: b.c || 0, m: b.m || 0, f: b.f || 0})), swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0, flat: m.swell.flat || 0, cov: m.swell.cov || 0} : null,
     tex: m.tex ? {F: m.tex.F, B: m.tex.B, A: f(m.tex.A, Float32Array), W: f(m.tex.W, Float32Array), S: m.tex.S || null, A2: m.tex.A2 ? f(m.tex.A2, Float32Array) : null, W2: m.tex.W2 ? f(m.tex.W2, Float32Array) : null, g: m.tex.g || 1, a: m.tex.a || 1, c: m.tex.c || 0, m: m.tex.m || 0, f: m.tex.f || 0, u: null} : null,
     fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: fq(m.fine, 'G'), D: fq(m.fine, 'D'), L: fq(m.fine, 'L')} : null,
     start: Array.isArray(m.start) && isFinite(+m.start[0]) && isFinite(+m.start[1]) ? [+m.start[0], +m.start[1]] : null,   // 처음 값: [근육량, 체지방] (없으면 화면의 기본값)
@@ -34,6 +35,7 @@ function musJoint(j) {   // 이 관절의 쉬는 자세 대비 돌림과 자리
   const i = IDX[j], r = MUS.rest[j], R = mm(S.W[i], tr(r.R)); return {P: S.P[i], R, p0: r.p};
 }
 // 가장자리 무게 평균으로 고르게 (self 0.5 + 이웃 평균 0.5) 또는 마스크 몫만큼 이웃 평균 쪽으로
+function musSpread(I, D, n) { const o = new Float32Array(3 * n); for (let k = 0; k < I.length; k++) for (let c = 0; c < 3; c++) o[3*I[k]+c] = D[3*k+c]; return o; }   // 몇 점만 실어 온 값 (I: 정점 번호, D: 옮김) → 정점 전체
 function musSmooth(X, its, mask) {
   const E = MUS.E, deg = MUS.deg, S_ = MUS.S, n = MESH.count;
   for (let it = 0; it < its; it++) {
@@ -400,10 +402,11 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
 // 셋째 그림(S)이 있으면 앞·뒤 그림이 닿지 않는 면에 입힘: 정점마다 그 그림에서의 자리(A2: 0~1)와 몫(W2: 0~1)을 따로 받아, 앞·뒤 그림으로 낸 값 위에 몫만큼 섞음.
 // 무게는 모양 지도와 같은 식으로 근육량·체지방을 따름 (살이 두꺼우면 사라짐).
 function musTexInit(geo, mat, redraw) {
-  const T = MUS && MUS.tex; if (!T) return; const n = MESH.count, nt = MESH.total, P = MUS.fine ? MUS.fine.P : null;
+  const T = MUS && MUS.tex; if (!T) return; const n = MESH.count, nt = MESH.total, na = MESH.all || nt, P = MUS.fine ? MUS.fine.P : null, RP = MUS.round ? MUS.round.P : null;
   // 원래 정점의 값을 잘게 나눈 새 정점까지 모서리 가운데 값으로 늘림 (c: 정점마다 값의 개수)
-  const grow = (src, c) => { const o = new Float32Array(c * nt); o.set(src.subarray(0, c * n));
+  const grow = (src, c) => { const o = new Float32Array(c * na); o.set(src.subarray(0, c * n));
     for (let j = 0; P && j < nt - n; j++) { const a = P[2*j], b = P[2*j+1], k = n + j; for (let i = 0; i < c; i++) o[c*k+i] = 0.5 * (o[c*a+i] + o[c*b+i]); }
+    for (let j = 0; RP && j < na - nt; j++) for (let i = 0; i < c; i++) o[c*(nt+j)+i] = 0.5 * (o[c*RP[2*j]+i] + o[c*RP[2*j+1]+i]);
     return o; };
   geo.setAttribute('musTexA', new THREE.BufferAttribute(grow(T.A, 2), 2)); geo.setAttribute('musTexW', new THREE.BufferAttribute(grow(T.W, 1), 1));
   const side = !!(T.S && T.A2 && T.W2);
@@ -437,6 +440,34 @@ function musRing() {   // 잘게 나누지 않은 자리의 정점은 잔결이 
   const seen = new Uint8Array(nt); for (const i of at) seen[i] = 1;
   for (let d = 1; d < POLISH_RING.length; d++) { const nx = []; for (const i of at) for (let k = S[i]; k < S[i+1]; k++) { const o = J[k]; if (seen[o]) continue; seen[o] = 1; R[o] = POLISH_RING[d]; nx.push(o); } at = nx; }
   return R;
+}
+// 둥글게: 근육 자료의 round {joints: [관절…]}에 든 부위의 삼각형을 화면에서만 넷으로 나누고, 새 점을 모서리 양 끝 법선으로 휜 곡선 가운데에 둠
+// (자료를 늘리지 않고 머리처럼 성긴 부위의 각진 윤곽을 없앰). 새 점은 MESH.total 뒤 (MESH.all까지)에 붙고, 몸 셈에는 들지 않음.
+function musRound(T) {   // T: 그릴 삼각형. 돌려줌: 새로 그릴 삼각형 (없으면 T 그대로)
+  const O = MUS && MUS.round, nt = MESH.total; MESH.all = nt; if (!O) return T;
+  const J = new Set((O.joints || []).map(j => IDX[j]).filter(j => j !== undefined)), PJ = MESH.PJ, inn = t => J.has(PJ[T[t]]) && J.has(PJ[T[t+1]]) && J.has(PJ[T[t+2]]);
+  const mid = new Map(), P = [], S0 = [], cnt = [], out = [], H = [], key = (a, b) => a < b ? a * 2097152 + b : b * 2097152 + a;
+  const m = (a, b) => { const k = key(a, b); let j = mid.get(k); if (j === undefined) { j = P.length / 2; mid.set(k, j); P.push(a, b); cnt.push(0); } cnt[j]++; return nt + j; };
+  for (let t = 0; t < T.length; t += 3) { const a = T[t], b = T[t+1], c = T[t+2]; if (!inn(t)) { out.push(a, b, c); continue; }
+    const ab = m(a, b), bc = m(b, c), ca = m(c, a); out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca); H.push(a, b, c); }
+  if (!P.length) return T; const n = P.length / 2;
+  O.P = Uint32Array.from(P); O.H = Uint32Array.from(H); O.E = Uint8Array.from(cnt, c => c < 2 ? 1 : 0);   // E: 나누지 않은 쪽과 맞닿은 모서리 (틈이 안 생기게 곧은 가운데)
+  O.nr = new Float32Array(3 * nt); O.V = Uint32Array.from(new Set(H)); MESH.all = nt + n;
+  const Q = new Uint8Array(MESH.all); Q.set(PJ.subarray(0, nt)); for (let j = 0; j < n; j++) Q[nt+j] = PJ[P[2*j]]; MESH.PJ = Q;
+  return Uint32Array.from(out);
+}
+function musRoundUp(X) {
+  const O = MUS && MUS.round; if (!O || !O.P) return; const N = O.nr, H = O.H, P = O.P, nt = MESH.total; for (const i of O.V) N[3*i] = N[3*i+1] = N[3*i+2] = 0;
+  for (let t = 0; t < H.length; t += 3) { const a = 3 * H[t], b = 3 * H[t+1], c = 3 * H[t+2], ux = X[b] - X[a], uy = X[b+1] - X[a+1], uz = X[b+2] - X[a+2], vx = X[c] - X[a], vy = X[c+1] - X[a+1], vz = X[c+2] - X[a+2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; for (const k of [a, b, c]) { N[k] += x; N[k+1] += y; N[k+2] += z; } }
+  for (const i of O.V) { const l = Math.hypot(N[3*i], N[3*i+1], N[3*i+2]) || 1; N[3*i] /= l; N[3*i+1] /= l; N[3*i+2] /= l; }
+  for (let j = 0; j < P.length / 2; j++) { const a = 3 * P[2*j], b = 3 * P[2*j+1], k = 3 * (nt + j), ex = X[b] - X[a], ey = X[b+1] - X[a+1], ez = X[b+2] - X[a+2];
+    const cw = O.E[j] ? 0 : Math.max(0, N[a] * N[b] + N[a+1] * N[b+1] + N[a+2] * N[b+2]) / 8, ea = (ex * N[a] + ey * N[a+1] + ez * N[a+2]) * cw, eb = (ex * N[b] + ey * N[b+1] + ez * N[b+2]) * cw;
+    for (let c = 0; c < 3; c++) X[k+c] = 0.5 * (X[a+c] + X[b+c]) + eb * N[b+c] - ea * N[a+c]; }
+}
+function musRoundNr(N) {   // 나눈 쪽과 나누지 않은 쪽이 맞닿은 모서리: 새 점의 법선은 한쪽 면만 보고 나오므로 양 끝 법선의 가운데로 (이음매에 점선이 안 보이게)
+  const O = MUS && MUS.round; if (!O || !O.P) return; const P = O.P, nt = MESH.total;
+  for (let j = 0; j < O.E.length; j++) { if (!O.E[j]) continue; const a = 3 * P[2*j], b = 3 * P[2*j+1], k = 3 * (nt + j), x = N[a] + N[b], y = N[a+1] + N[b+1], z = N[a+2] + N[b+2], l = Math.hypot(x, y, z) || 1; N[k] = x / l; N[k+1] = y / l; N[k+2] = z / l; }
 }
 function musPolish(X) {
   const L = MUS && MUS.fine && MUS.bulk ? MUS.bulk.polish : null; if (!L || !L.length) return; const nt = MESH.total;
