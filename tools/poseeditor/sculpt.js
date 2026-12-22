@@ -35,7 +35,8 @@ function scBases() {   // 근육 자료에 든 기본 겉모양들 (쉬는 자�
   SC_BASE = [MUS.base, ...(MUS.bases || [])].filter(B => B).map(B => { const X = new Float32Array(3 * nt); X.set(B.D.subarray(0, 3 * nb));
     // 젖꼭지는 맨 마지막에 몸 메시 그대로 얹음: 겉모양이 젖꼭지 둘레에서 따로 움직인 몫(둘레만 꺼지거나 솟아 생긴 분화구·원뿔)은 둘레 값으로 메워 통째로 실어 감
     if (MUS.ride) musSmooth(X, SC_NIP_FILL, MUS.ride.M);
-    for (let j = 0; FP && j < nt - nb; j++) for (let c = 0; c < 3; c++) X[3*(nb+j)+c] = 0.5 * (X[3*FP[2*j]+c] + X[3*FP[2*j+1]+c]);
+    if (B.F && B.F.length === 3 * (nt - nb)) X.set(B.F, 3 * nb);   // F: 잘게 나눈 정점의 값까지 실어 온 겉모양 (뱃살이 접혀 겹치는 자리처럼 원래 메시 간격보다 좁게 꺾이는 모양)
+    else for (let j = 0; FP && j < nt - nb; j++) for (let c = 0; c < 3; c++) X[3*(nb+j)+c] = 0.5 * (X[3*FP[2*j]+c] + X[3*FP[2*j+1]+c]);
     return {B, X}; });
   return SC_BASE;
 }

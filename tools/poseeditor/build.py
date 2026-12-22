@@ -52,6 +52,7 @@ def convert(path, label):
     pose = {"format": "drawsmith.pose/1", "camera": src.get("camera", {"view": "three_quarter_left"}),
             "curves": src["curves"], "ik": ik, "rotations": rots,
             "reference": {"subject": label, "source": "자세 편집기 미리 넣은 자세", "license": "own"}}
+    if src.get("values"): pose["values"] = dict(src["values"])   # 손가락·발가락 값
     # 경첩 사슬: 뿌리 비틀림은 굽힘 평면이 정하므로, 가운데 비틀림만 원래 손·발 방향에 맞춤
     for c, (r, m, e) in sk.chains.items():
         for j in (m,):

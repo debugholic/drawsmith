@@ -23,6 +23,9 @@ const CON_SPREAD = 6;        // 밀린 자리 둘레로 번지는 고리 수
 const CON_GAP = 0.004;       // 맞닿은 두 살 사이에 남기는 틈 (두 면이 한 자리에 겹쳐 얼룩지지 않게)
 const CON_FOLD_MIN = 3;      // 마디가 이만큼(도)도 안 굽었으면 접힘 면을 보지 않음
 const CON_DENT = 0.35;       // 몸통과 팔다리가 겹친 깊이 가운데 팔다리가 눌리는 몫 (나머지는 몸통이 밀려 들어감)
+const CON_WAVE_J = 0.3;      // 굽는 마디에서 이만큼 안은 온전히, 두 배까지 차츰 덜 폄
+const CON_WAVE = 0.02;       // 이만큼 넘게 밀린 자리는 살결까지 폄
+const CON_EVEN = 30, CON_EVEN2 = 6, CON_EVEN0 = 1.5, CON_EVEN1 = 3.5;   // 살찐 몸은 팔이 옆구리·엉덩이 살에 깊이 묻혀, 점마다 크게 밀면 살이 구겨짐: 민 몫을 둘레와 고르는 횟수 (체지방 CON_EVEN0부터 늘어 CON_EVEN1에서 다)
 const CON_SIDES = ['left', 'right'];
 function conInit() {
   const n = MESH.count, PJ = MESH.PJ, C = {n, D: new Float32Array(3 * n), H: new Uint8Array(n), S: new Float32Array(3 * n), N: new Float32Array(3 * n), M: new Float32Array(n)};
@@ -122,8 +125,46 @@ function conSpread(C, V) {   // 밀린 값(D)을 둘레 살로 번지게 한 뒤
     for (let i = 0; i < n; i++) { if (H[i]) continue; const d = deg[i] || 1; D[3*i] = A[3*i] / d; D[3*i+1] = A[3*i+1] / d; D[3*i+2] = A[3*i+2] / d; } }
   for (let k = 0; k < 3 * n; k++) V[k] += D[k];
 }
-function contact(V, B) {   // V: 근육·살까지 얹은 몸 (제자리에서 고침), B: 뼈로만 옮긴 몸 (없으면 V와 같다고 봄)
+function conEven(C, V, VI, its) {   // 맞닿음이 옮긴 몫(V - VI)을 이웃과 고르게 한 뒤 다시 얹음: 넓게 눌린 자국만 남고 구김은 사라짐. 손·발·머리는 옮기지 않으므로 0으로 붙듦
+  const n = C.n, E = C.E, deg = C.deg, D = C.D, A = C.S; if (!C.hold) { C.hold = new Uint8Array(n); for (let i = 0; i < n; i++) if (/^(head|neck|wrist|ankle|toe|ball|heel|hand)/.test(N[MESH.PJ[i]])) C.hold[i] = 1; }
+  for (let k = 0; k < 3 * n; k++) D[k] = V[k] - VI[k];
+  for (let it = 0; it < its; it++) { A.fill(0);
+    for (let e = 0; e < E.length; e += 2) { const a = 3 * E[e], b = 3 * E[e + 1]; A[a] += D[b]; A[a+1] += D[b+1]; A[a+2] += D[b+2]; A[b] += D[a]; A[b+1] += D[a+1]; A[b+2] += D[a+2]; }
+    for (let i = 0; i < n; i++) { if (C.hold[i]) continue; const d = deg[i] || 1; for (let c = 0; c < 3; c++) { const k = 3 * i + c; D[k] += 0.5 * (A[k] / d - D[k]); } } }
+  for (let k = 0; k < 3 * n; k++) V[k] = VI[k] + D[k];
+  // 크게 옮긴 자리의 살결도 폄: 폈다가 되밀어 (굵기는 그대로) 팔꿈치 안쪽처럼 좁게 눌린 물결만 없앰
+  const W = C.M; for (let i = 0; i < n; i++) W[i] = C.hold[i] ? 0 : Math.min(1, Math.hypot(D[3*i], D[3*i+1], D[3*i+2]) / CON_WAVE);
+  for (const f of C.folds) { const J = S.P[f.j], m = unit(add(unit(sub(J, S.P[f.a])), unit(sub(S.P[f.b], J)))), I = f.I;   // 굽는 마디 둘레는 맞닿지 않아도: 두꺼운 살이 촘촘히 눌린 줄 위에 얹혀 물결이 섬
+    for (let k = 0; k < I.length; k++) { const i = I[k]; if (C.hold[i]) continue; const h = Math.abs((V[3*i] - J[0]) * m[0] + (V[3*i+1] - J[1]) * m[1] + (V[3*i+2] - J[2]) * m[2]), w = Math.max(0, Math.min(1, 2 - h / CON_WAVE_J)); if (w > W[i]) W[i] = w; } }
+  for (let it = 0; it < 2 * its; it++) { const g = it % 2 ? -0.52 : 0.5; A.fill(0);
+    for (let e = 0; e < E.length; e += 2) { const a = 3 * E[e], b = 3 * E[e + 1]; A[a] += V[b]; A[a+1] += V[b+1]; A[a+2] += V[b+2]; A[b] += V[a]; A[b+1] += V[a+1]; A[b+2] += V[a+2]; }
+    for (let i = 0; i < n; i++) { const w = g * W[i]; if (!w) continue; const d = deg[i] || 1; for (let c = 0; c < 3; c++) { const k = 3 * i + c; V[k] += w * (A[k] / d - V[k]); } } }
+}
+// 살찐 몸은 옆구리·엉덩이가 넓어져, 마른 몸에 맞춘 팔 자세 그대로면 손이 살 속에 묻힘 → 묻힌 만큼 어깨에서 팔을 바깥으로 벌린 뼈대를 돌려줌 (없으면 null).
+// 화면의 살에만 씀: 저장하는 자세 값과 손잡이는 그대로. V: 근육·살까지 얹은 몸 (맞닿음 전)
+const OUT_F0 = 1.8, OUT_F1 = 3, OUT_MAX = 24, OUT_SKIP = 0.75, OUT_BAND = 0.1, OUT_IN = 0.85;   // 체지방 OUT_F0부터 OUT_F1까지 차츰. 가장 많이 벌리는 각(도). 이보다 깊이 든 손은 배 위에 얹은 것 등으로 보고 둠. 견주는 띠의 반 높이. 팔 굵기 가운데 살 밖에 두는 몫
+function armsOut(V) {
+  if (!CONTACT || !MESH || !MUS) return null; let f = Math.max(0, Math.min(1, (FAT - OUT_F0) / (OUT_F1 - OUT_F0))); if (!f) return null; f = f * f * (3 - 2 * f);
+  const C = CON || (CON = conInit()), P = S.P.slice(), W = S.W.slice(); let any = false;
+  for (const sd of CON_SIDES) { const js = IDX['shoulder.' + sd], jo = IDX['shoulder.' + (sd === 'left' ? 'right' : 'left')]; if (js === undefined || jo === undefined) continue;
+    const sh = S.P[js], lat = unit(sub(sh, S.P[jo])), segs = C.segs.filter(g => g.limb === 'A' + sd); let th = 0, at = null;
+    for (const g of segs) { const A = S.P[g.a], F = conFrame(A, S.P[g.b]), T = C.segs.filter(q => q.kind === 'leg'); let r = 0; for (const i of g.own) r += conAxisDist(F, V, i); r = g.own.length ? r / g.own.length : 0;
+      for (const t of g.kind === 'hand' ? [0.15, 0.5] : g.root ? [0.8, 1] : [0.35, 0.7, 1]) { const q = add(A, mul(F.u, t * F.L)), d = sub(q, sh), out = dot(d, lat), down = Math.sqrt(Math.max(1e-6, dot(d, d) - out * out)); if (down < 0.4) continue;
+        const u = unit(reject(d, lat)), w = cross(lat, u); let E = -1e9;   // u: 팔이 내려가는 쪽, w: 앞뒤
+        const see = i => { const x = V[3*i] - q[0], y = V[3*i+1] - q[1], z = V[3*i+2] - q[2]; if (Math.abs(x * u[0] + y * u[1] + z * u[2]) > OUT_BAND || Math.abs(x * w[0] + y * w[1] + z * w[2]) > r) return; const e = x * lat[0] + y * lat[1] + z * lat[2]; if (e > E) E = e; };
+        for (const i of g.ti) see(i); for (const q2 of T) for (const i of q2.own) see(i);
+        const need = E + OUT_IN * r; if (need <= 0 || need > OUT_SKIP) continue; const a = Math.atan2(need, down) * R2D; if (a > th) { th = a; at = d; } } }
+    if (!(th > 0.2)) continue; any = true; const R = axisAngle(unit(cross(at, lat)), f * Math.min(OUT_MAX, th)), has = new Set([js]);
+    for (let i = js; i < P.length; i++) { if (i !== js && !has.has(PAR[i])) continue; has.add(i); W[i] = mm(R, S.W[i]); if (i !== js) P[i] = add(sh, mv(R, sub(S.P[i], sh))); } }
+  return any ? {...S, P, W} : null;
+}
+function contact(V, B) {   // 살찐 몸은 넓게 한 번 민 뒤, 남은 겹침(살에 묻힌 손 등)을 한 번 더 좁게 밂
+  const f = CONTACT && MESH && MUS ? Math.max(0, Math.min(1, (FAT - CON_EVEN0) / (CON_EVEN1 - CON_EVEN0))) : 0; if (!B) B = V;
+  conPass(V, B, Math.round(CON_EVEN * f)); if (f > 0) conPass(V, B, Math.round(CON_EVEN2 * f)); return V;
+}
+function conPass(V, B, even) {   // V: 근육·살까지 얹은 몸 (제자리에서 고침), B: 뼈로만 옮긴 몸 (없으면 V와 같다고 봄)
   if (!CONTACT || !MESH) return V; const C = CON || (CON = conInit()), D = C.D, H = C.H, M = C.M; let hit = 0;
+  const VI = even ? (C.VI || (C.VI = new Float32Array(3 * C.n))) : null; if (even) VI.set(V);
   // 1. 접힘 면
   D.fill(0); H.fill(0);
   for (const f of C.folds) { const J = S.P[f.j], ap = unit(sub(J, S.P[f.a])), ac = unit(sub(S.P[f.b], J)), c = dot(ap, ac);
@@ -182,5 +223,6 @@ function contact(V, B) {   // V: 근육·살까지 얹은 몸 (제자리에서 �
   for (const g of C.segs) { if (!g.hit) continue; const G = g.G, T = g.T, NT = CON_NT, NP = CON_NP; T.set(G);
     for (let t = 0; t < NT; t++) for (let p = 0; p < NP; p++) { let s = 0, c = 0; for (const [dt, dp] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const tt = t + dt; if (tt < 0 || tt >= NT) continue; s += T[tt * NP + (p + dp + NP) % NP]; c++; } G[t * NP + p] = Math.max(T[t * NP + p], 0.5 * T[t * NP + p] + 0.5 * s / c); }
     for (const i of g.own) { const h = conAt(g, V, i); if (!h) continue; const dn = Math.min(conLook(G, h.t, h.p), 0.6 * h.d); if (dn <= 0) continue; const s = dn / (h.d || 1e-6); V[3*i] -= s * h.rx; V[3*i+1] -= s * h.ry; V[3*i+2] -= s * h.rz; } }
+  if (even) conEven(C, V, VI, even);
   return V;
 }

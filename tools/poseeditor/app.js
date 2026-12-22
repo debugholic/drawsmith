@@ -216,12 +216,14 @@ function paint(bad) {
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
 })();
 // ---------- 갱신 ----------
-let C = null, need = true;
+let C = null, need = true, SHOWN = null;   // SHOWN: 살찐 몸에서 팔을 벌려 그린 뼈대 (없으면 null). 끄는 공을 보이는 손에 맞춤
 function update() {
   C = checks();
   $('checks').innerHTML = C.out.map(([t, k]) => `<li class="${k}">${t}</li>`).join(''); showCom();
   // B: 뼈로만 옮긴 살 (근육·살을 얹기 전). 맞닿은 살이 물러날 자리
-  if (MESH) { const X = geo.attributes.position.array; const V = skin(X.subarray(0, 3 * MESH.count)), B = MESH.base || (MESH.base = new Float32Array(3 * MESH.count)); B.set(V); contact(muscleLayer(V), B); musFine(X); scPost(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
+  if (MESH) { const X = geo.attributes.position.array; let V = skin(X.subarray(0, 3 * MESH.count)); const B = MESH.base || (MESH.base = new Float32Array(3 * MESH.count)), S0 = S; B.set(V); V = muscleLayer(V);
+    const So = armsOut(V); if (So) { S = So; V = skin(X.subarray(0, 3 * MESH.count)); B.set(V); V = muscleLayer(V); }   // 살찐 몸에서 팔이 살에 묻히면, 팔을 그만큼 벌린 뼈대로 살만 다시 (자세 값은 그대로)
+    contact(V, B); musFine(X); scPost(X); musPolish(X); SHOWN = So; S = S0; geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;
@@ -237,7 +239,7 @@ function update() {
   tether.visible = !!tn; if (tn) { tetherGeo.setFromPoints([new THREE.Vector3(...pose.ik[tn].target), new THREE.Vector3(...S.P[CH[tn][2]])]); tether.computeLineDistances(); }
   need = true;
 }
-function handlePos(h) { if (h.kind === 'target') return pose.ik[h.nm].target; if (h.kind === 'pole') return S.P[CH[h.nm][1]]; if (h.kind === 'acro') return acroPos(h.nm); if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'); return tipPos(sd, f) || S.P[0]; } if (h.kind === 'spine' || h.kind === 'nape') return S.P[IDX[h.nm]]; return S.P[0]; }
+function handlePos(h) { const mv_ = i => SHOWN ? sub(SHOWN.P[i], S.P[i]) : [0, 0, 0]; if (h.kind === 'target') return add(pose.ik[h.nm].target, mv_(CH[h.nm][2])); if (h.kind === 'pole') return add(S.P[CH[h.nm][1]], mv_(CH[h.nm][1])); if (h.kind === 'acro') return acroPos(h.nm); if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'), p = tipPos(sd, f), w = IDX['wrist.' + sd]; if (!p) return S.P[0]; return SHOWN ? add(SHOWN.P[w], mv(SHOWN.W[w], mv(tr(S.W[w]), sub(p, S.P[w])))) : p; } if (h.kind === 'spine' || h.kind === 'nape') return S.P[IDX[h.nm]]; return S.P[0]; }
 let fitted = false;
 function resize() {
   const w = cvs.clientWidth, h = cvs.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();

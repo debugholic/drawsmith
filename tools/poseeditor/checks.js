@@ -9,7 +9,9 @@ function com() {
 }
 function support() {
   const pts = []; for (const s of SIDES) for (const q of ['heel','ball_big','ball_small','toe']) pts.push(S.P[IDX[q+'.'+s]]);
-  const g = Math.min(...pts.map(p => p[1])); const c = pts.filter(p => p[1] < g + 0.12).map(p => [p[0], p[2]]);
+  const g = Math.min(...pts.filter((_, i) => i % 4 !== 3).map(p => p[1]));   // 바닥 높이는 뒤꿈치·발볼로 (발끝 관절은 발가락이 젖혀져도 곧게 뻗은 자리라 바닥 밑으로 감)
+  for (const s of SIDES) { const w = S.P[IDX['wrist.'+s]], t = S.P[IDX['hand_tip.'+s]]; if (w && t && w[1] < g + 0.3 && t[1] < g + 0.3) pts.push([w[0], g, w[2]], [t[0], g, t[2]]); }   // 바닥을 짚은 손도 받침
+  const c = pts.filter(p => p[1] < g + 0.12).map(p => [p[0], p[2]]);
   c.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const cr = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]), lo = [], up = [];
   for (const p of c) { while (lo.length > 1 && cr(lo[lo.length-2], lo[lo.length-1], p) <= 0) lo.pop(); lo.push(p); }

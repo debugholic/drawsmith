@@ -6,18 +6,20 @@ let MUS = null, MUSC = 1, FAT = 1;
 function musLoad(m) {
   if (!m) return null;
   const f = (s, T) => b64(s, T);
+  const fq = (o, k) => o[k] ? f(o[k], Float32Array) : o[k + 'q'] ? Float32Array.from(f(o[k + 'q'].v, Int16Array), v => v * o[k + 'q'].q) : null;   // 16비트로 줄여 온 값
   const M = {names: m.names, rest: m.rest, thick: m.thick, its: m.its, n: m.n,
     EV: f(m.EV, Uint16Array), EK: f(m.EK, Uint16Array), EW: f(m.EW, Float32Array), ET: f(m.ET, Float32Array), EG: f(m.EG, Float32Array), ED: m.ED ? f(m.ED, Float32Array) : null,
     m: f(m.m, Float32Array), sheets: m.sheets.map(s => ({its: s.its, M: f(s.M, Float32Array)})), edge: {its: m.edge.its, M: f(m.edge.M, Float32Array)},
     E: f(m.E, Uint16Array), mush: {its: m.mush.its, nb: f(m.mush.nb, Uint16Array), D: f(m.mush.D, Float32Array)},
     domes: m.domes ? {d: m.domes.d, M: f(m.domes.M, Float32Array)} : null,
     lift: m.lift ? {d: m.lift.d, M: f(m.lift.M, Float32Array)} : null,
+    bulk: m.bulk ? {its: m.bulk.its, vits: m.bulk.vits || 0, push: m.bulk.push || 0, side: m.bulk.side || null, vM: m.bulk.vM ? f(m.bulk.vM, Float32Array) : null, tune: m.bulk.tune ? {S: Float32Array.from(f(m.bulk.tune.S, Uint8Array), v => v / 100), P: Float32Array.from(f(m.bulk.tune.P, Uint8Array), v => v / 100), A: m.bulk.tune.A ? Float32Array.from(f(m.bulk.tune.A, Uint8Array), v => v / 100) : null} : null, taper: m.bulk.taper ? f(m.bulk.taper, Float32Array) : null, gain: m.bulk.gain ? f(m.bulk.gain, Float32Array) : null, polish: (m.bulk.polish || []).map(r => ({its: r.its, pro: !!r.pro, h: typeof r.h === 'number' ? r.h : 0.5, k: typeof r.k === 'number' ? r.k : 0.52, f: Array.isArray(r.f) ? r.f.map(Number) : null, M: Float32Array.from(f(r.M, Uint8Array), v => v / 255)})), relax: (m.bulk.relax || []).map(r => ({its: r.its, keep: r.keep, fill: r.fill || 0, M: f(r.M, Float32Array)})), seam: m.bulk.seam ? {I: f(m.bulk.seam.I, Uint16Array), H: f(m.bulk.seam.H, Float32Array), its: m.bulk.seam.its || 0, M: m.bulk.seam.M ? f(m.bulk.seam.M, Float32Array) : null} : null, R: m.bulk.R.map(r => ({name: r.name, I: f(r.I, Uint16Array), H: f(r.H, Float32Array), k: r.k, w: r.w, pf: r.pf || 0}))} : null,
     skin: m.skin ? {its: m.skin.its, D: f(m.skin.D, Float32Array), W: m.skin.W ? f(m.skin.W, Float32Array) : null} : null,
     groove: {d: m.groove.d, M: f(m.groove.M, Float32Array)},
     fat: {d: m.fat.d, M: f(m.fat.M, Float32Array), K: m.fat.K ? f(m.fat.K, Float32Array) : null, kd: m.fat.kd || 0, J: m.fat.J ? f(m.fat.J, Float32Array) : null, S: m.fat.S ? f(m.fat.S, Float32Array) : null, V: m.fat.V ? f(m.fat.V, Float32Array) : null, vd: m.fat.vd || 0, sag: m.fat.sag || 0, nav: m.fat.nav ? f(m.fat.nav, Float32Array) : null, W: m.fat.W ? f(m.fat.W, Float32Array) : null, U: m.fat.U ? f(m.fat.U, Float32Array) : null, B: m.fat.B ? f(m.fat.B, Float32Array) : null, bd: m.fat.bd || 0, wd: m.fat.wd || 0, Wl: m.fat.Wl ? f(m.fat.Wl, Float32Array) : null, steps: Array.isArray(m.fat.steps) ? m.fat.steps.filter(x => Array.isArray(x) && isFinite(+x[1])).map(x => [String(x[0]), +x[1]]) : []},
-    EX: m.EX ? f(m.EX, Float32Array) : null, shapes: (m.shapes || []).map(sh => ({M: f(sh.M, Float32Array), F: sh.F ? f(sh.F, Float32Array) : null, c: sh.c || 0, m: sh.m || 0, f: sh.f || 0, g: typeof sh.g === 'number' && isFinite(sh.g) ? sh.g : (sh.f || 0)})), base: m.base ? {D: f(m.base.D, Float32Array), c: m.base.c || 0, m: m.base.m || 0, f: m.base.f || 0} : null, bases: (m.bases || []).map(b => ({D: f(b.D, Float32Array), c: b.c || 0, m: b.m || 0, f: b.f || 0})), swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0, flat: m.swell.flat || 0, cov: m.swell.cov || 0} : null,
+    EX: m.EX ? f(m.EX, Float32Array) : null, shapes: (m.shapes || []).map(sh => ({M: f(sh.M, Float32Array), F: sh.F ? f(sh.F, Float32Array) : sh.Fq ? Float32Array.from(f(sh.Fq, Int16Array), v => v * sh.q) : null, c: sh.c || 0, m: sh.m || 0, f: sh.f || 0, g: typeof sh.g === 'number' && isFinite(sh.g) ? sh.g : (sh.f || 0)})), base: m.base ? {D: f(m.base.D, Float32Array), c: m.base.c || 0, m: m.base.m || 0, f: m.base.f || 0} : null, bases: (m.bases || []).map(b => ({D: f(b.D, Float32Array), F: b.F ? f(b.F, Float32Array) : b.Fq ? Float32Array.from(f(b.Fq, Int16Array), v => v * b.q) : null, c: b.c || 0, m: b.m || 0, f: b.f || 0})), swell: m.swell ? {its: m.swell.its, M: f(m.swell.M, Float32Array), T: m.swell.T ? f(m.swell.T, Float32Array) : null, tg: m.swell.tg || 0, flat: m.swell.flat || 0, cov: m.swell.cov || 0} : null,
     tex: m.tex ? {F: m.tex.F, B: m.tex.B, A: f(m.tex.A, Float32Array), W: f(m.tex.W, Float32Array), S: m.tex.S || null, A2: m.tex.A2 ? f(m.tex.A2, Float32Array) : null, W2: m.tex.W2 ? f(m.tex.W2, Float32Array) : null, g: m.tex.g || 1, a: m.tex.a || 1, c: m.tex.c || 0, m: m.tex.m || 0, f: m.tex.f || 0, u: null} : null,
-    fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: f(m.fine.G, Float32Array), D: f(m.fine.D, Float32Array), L: m.fine.L ? f(m.fine.L, Float32Array) : null} : null,
+    fine: m.fine ? {n: m.fine.n, P: f(m.fine.P, Uint32Array), T: f(m.fine.T, Uint32Array), G: fq(m.fine, 'G'), D: fq(m.fine, 'D'), L: fq(m.fine, 'L')} : null,
     start: Array.isArray(m.start) && isFinite(+m.start[0]) && isFinite(+m.start[1]) ? [+m.start[0], +m.start[1]] : null,   // 처음 값: [근육량, 체지방] (없으면 화면의 기본값)
     vis: Array.isArray(m.vis) ? m.vis.filter(x => Array.isArray(x) && isFinite(+x[0]) && isFinite(+x[1])).map(x => [+x[0], +x[1]]) : null,   // 살이 근육을 가리는 정도 표 (musVis)
     pose: (m.pose || []).filter(ps => ps && (ps.D || ps.M) && Array.isArray(ps.deg)).map(ps => ({a: ps.a, b: ps.b, ref: ps.ref, M: ps.M ? f(ps.M, Float32Array) : null, its: ps.its || 10, keep: ps.keep === undefined ? 0.5 : +ps.keep, bone: typeof ps.bone === 'string' ? ps.bone : null, deg: [+ps.deg[0], +ps.deg[1]], c: ps.c || 0, m: ps.m || 0, axis: Array.isArray(ps.axis) && ps.axis.length === 3 ? ps.axis.map(Number) : null, D: ps.D ? f(ps.D, Float32Array) : null})),   // 자세를 따라 솟는 모양, 또는 자세를 따라 접힌 턱을 펴는 자리 M (musPose)
@@ -80,6 +82,7 @@ function musNormals(X, N) {
 }
 // 체지방: 1이 기본 몸. 1보다 적으면 살이 얇아져 근육 사이 골이 드러남 (0.3에서 골 깊이 +3, 예전 체지방 1·선명도 2와 같음),
 // 부피는 조금만 빠짐 (무릎처럼 원래 얇은 곳이 뼈만 남지 않게). 1보다 많으면 두꺼워지며 골을 메움.
+const FAT_WRIST = 0.1;   // 손목·발목에 붙는 살의 몫 (팔다리 가운데를 1로)
 const FAT_HIGH0 = 3.6, FAT_HIGH = 0.35;   // 체지방이 이 값을 넘으면 살이 더 빨리 붙음 (고도비만이 비만과 뚜렷이 다르게)
 const VISC_EASE = 0.6;   // 내장 지방이 배를 미는 양: 체지방 1을 막 넘은 데서는 천천히 시작 (15%쯤에서 아랫배가 먼저 나오지 않게)
 // 살이 근육을 가리는 정도를 읽을 때 쓰는 체지방 값: 근육 자료의 vis 표([[체지방, 가리는 값], ...], 마지막 점 뒤는 기울기 1)를 따름. 표가 없으면 그대로
@@ -101,10 +104,33 @@ function musRoll(V, sgn, Ns) {
       const r = rodr(ax, a, [V[i] - pv[0], V[i+1] - pv[1], V[i+2] - pv[2]]); V[i] = pv[0] + r[0]; V[i+1] = pv[1] + r[1]; V[i+2] = pv[2] + r[2];
       for (const N of Ns || []) { const q = rodr(ax, a, [N[i], N[i+1], N[i+2]]); N[i] = q[0]; N[i+1] = q[1]; N[i+2] = q[2]; } } }
 }
+// 견갑골을 앞으로 내민 정도 [왼, 오른] (0~1): 몸통 앞 방향으로 쇄골→어깨가 얼마나 기울었나. 선 자세 0, 랫 스프레드 1 가까이
+const PRO_0 = 0.1, PRO_1 = 0.4;
+function musProtract() {
+  const P = S.P, c = P[IDX['chest']], pv = P[IDX['pelvis']], cl = P[IDX['clavicle.left']], cr = P[IDX['clavicle.right']];
+  if (!c || !pv || !cl || !cr) return [0, 0];
+  const up = unit(sub(c, pv)), fwd = unit(cross(unit(sub(cl, cr)), up));
+  return ['left', 'right'].map(sd => { const v = sub(P[IDX['shoulder.' + sd]], P[IDX['clavicle.' + sd]]), l = norm(v);
+    return l ? Math.max(0, Math.min(1, (dot(v, fwd) / l - PRO_0) / (PRO_1 - PRO_0))) : 0; });
+}
 // 팔꿈치·무릎을 접으면 살을 넓게 펴는 단계들이 접힌 관을 둥글게 깎아 관절 둘레가 안쪽으로 빨려 듦 (아래팔이 반 토막 나고 팔이 바나나처럼 휨).
 // 접힌 각만큼 그 관절 둘레는 펴는 몫을 줄여 뼈가 옮긴 살을 그대로 둠. [위 관절, 접히는 관절, 아래 관절]: 둘레는 위·아래 뼈 몫(PJ)의 살 가운데
 // 지금 관절에서 짧은 쪽 뼈 길이의 FOLD_R배 안쪽. 각이 FOLD_DEG[0]에서 [1]로 갈 때 0에서 FOLD_CUT까지 줄임
 const FOLD_JOINTS = [['shoulder', 'elbow', 'wrist'], ['hip', 'knee', 'ankle']], FOLD_DEG = [20, 90], FOLD_CUT = 1, FOLD_R = 0.8;
+// 근육끼리 밀어내기: 크게 부푼 근육은 바깥으로만이 아니라 옆으로도 퍼져, 덜 부푼 이웃 쪽으로 살이 미끄러짐 (근육 사이 골도 정점에 실려 함께 옮겨 감).
+// 부푼 높이가 살 위에서 낮아지는 쪽으로, 비탈이 가파른 만큼 옮김. V: 부풀기 전 살, W: 부푸는 몫 (여기에 더함), N: 법선, amt: 비탈 1마다 옮기는 거리
+const PUSH_ITS = 8, PUSH_MAX = 0.06;
+function musPush(V, W, N, amt, TP) {
+  const M = MUS, n = MESH.count, E = M.E, H = M.pH || (M.pH = new Float32Array(3 * n)), G = M.pG || (M.pG = new Float32Array(3 * n)), L = M.pL || (M.pL = new Float32Array(n)), C = musCoverM();   // C: 얼굴·손·발·젖꼭지·배꼽 둘레는 안 밂
+  for (let i = 0; i < n; i++) H[3*i] = H[3*i+1] = H[3*i+2] = W[3*i] * N[3*i] + W[3*i+1] * N[3*i+1] + W[3*i+2] * N[3*i+2];
+  G.fill(0); L.fill(0);
+  for (let e = 0; e < E.length; e += 2) { const a = E[e], b = E[e+1], dx = V[3*b] - V[3*a], dy = V[3*b+1] - V[3*a+1], dz = V[3*b+2] - V[3*a+2], l2 = dx*dx + dy*dy + dz*dz; if (!(l2 > 0)) continue;
+    const g = (H[3*b] - H[3*a]) / l2; for (const p of [a, b]) { G[3*p] -= g * dx; G[3*p+1] -= g * dy; G[3*p+2] -= g * dz; L[p]++; } }
+  for (let i = 0; i < n; i++) { const p = 3 * i, q = L[i] ? 2 / L[i] * amt * 2 * C[i] * (TP ? TP[i] : 1) : 0; let x = q * G[p], y = q * G[p+1], z = q * G[p+2]; const d = x * N[p] + y * N[p+1] + z * N[p+2]; x -= d * N[p]; y -= d * N[p+1]; z -= d * N[p+2];
+    const l = Math.hypot(x, y, z), c = l > 0 ? PUSH_MAX * Math.tanh(l / PUSH_MAX) / l : 0; G[p] = c * x; G[p+1] = c * y; G[p+2] = c * z; }
+  musSmooth(G, PUSH_ITS, null);   // 이웃 점끼리 엇갈려 접히지 않게 고르게
+  for (let i = 0; i < n; i++) { const c = 2 * C[i] * (TP ? TP[i] : 1); W[3*i] += c * G[3*i]; W[3*i+1] += c * G[3*i+1]; W[3*i+2] += c * G[3*i+2]; }
+}
 function musFoldW(W0, V) {   // W0: 원래 몫 (없으면 1), V: 지금 자세의 살. 접힌 관절이 없으면 W0 그대로
   const M = MUS, n = MESH.count;
   if (!M.fold) { M.fold = [];
@@ -211,17 +237,57 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     if (B1) for (let i = 0; i < n; i++) { const w = Wm[i]; if (w < 1) for (let k = 3 * i; k < 3 * i + 3; k++) V[k] = B1[k] + w * (V[k] - B1[k]); } }
   // 5. 근육이 불어난 몫: 근육 하나가 통째로 고르게 커지게 넓게 펴서 법선 쪽으로 (솟은 곳만 더 솟지 않게).
   //    근육 위 살·지방층도 함께 두꺼워짐: 뼈에서 살까지의 두께(T)에 비례해 몸 전체가 고르게 (근육 자리만 부풀어 늘린 듯 보이지 않게)
-  if (grow) { const W = M.Ws || (M.Ws = new Float32Array(3 * n)); for (let i = 0; i < n; i++) W[3*i] = W[3*i+1] = W[3*i+2] = Sw[i];
-    musSmooth(W, M.swell ? M.swell.its : 20, null);
+  const BK = M.bulk || null;
+  if (grow) { const W = M.Ws || (M.Ws = new Float32Array(3 * n));
+    if (BK) {   // 근육 칸마다 둥근 부피 (가장자리 0, 가운데 가장 두꺼움) × 그 칸 가닥들이 줄고 는 만큼(kf)
+      const Bk = M.bk || (M.bk = new Float32Array(n)); Bk.fill(0);
+      const pro = musProtract(), own = BK.side && BK.vM ? (M.bkOwn || (M.bkOwn = new Float32Array(n))) : null; if (own) own.fill(0);
+      for (const r of BK.R) { let kf = 1; if (r.k.length) { kf = 0; for (let j = 0; j < r.k.length; j++) kf += r.w[j] * SS[r.k[j]].kf; }
+        kf = Math.max(1, kf);
+        if (r.pf) kf *= 1 + r.pf * pro[r.name.endsWith('.R') ? 1 : 0];   // 견갑골을 앞으로 내밀면 (랫 스프레드) 그 근육이 옆으로 퍼짐
+        const To = own && r.name.slice(0, -2) === BK.side.name ? own : Bk; for (let j = 0; j < r.I.length; j++) To[r.I[j]] += r.H[j] * kf; }
+      for (let i = 0; i < n; i++) W[3*i] = W[3*i+1] = W[3*i+2] = Bk[i]; musSmooth(W, BK.its, null);
+      if (own) { const Q = M.tmp; for (let i = 0; i < n; i++) Q[3*i] = Q[3*i+1] = Q[3*i+2] = own[i]; musSmooth(Q, BK.its, BK.vM); for (let k3 = 0; k3 < 3 * n; k3++) W[k3] += Q[k3]; }   // 넓은 등 근육은 제 자리(vM) 안에서만 고르게 폄: 앞쪽 옆구리 근육으로 번지면 앞뒤 경계가 사라짐
+    } else { for (let i = 0; i < n; i++) W[3*i] = W[3*i+1] = W[3*i+2] = Sw[i]; musSmooth(W, M.swell ? M.swell.its : 20, null); }
     // 메시가 촘촘한 곳(젖꼭지 둘레 고리)은 이웃 횟수로 펴면 둘레보다 덜 퍼져 봉우리로 남음 (근육량을 올리면 원뿔처럼 솟음): 작은 생김새 자리는 둘레 값으로 메움
     if (M.ride && M.swell && M.swell.flat) musSmooth(W, M.swell.flat, M.ride.M);
     // 살이 근육을 덮음: 살이 두꺼우면 근육 모양을 넓게 뭉개고, 얇을수록 근육 하나하나의 윤곽이 드러남
     if (M.swell && M.swell.cov) { const Wa = M.Wa || (M.Wa = new Float32Array(3 * n)); Wa.set(W); musSmooth(W, M.swell.cov, null);
       const c = Math.max(0, Math.min(1, (FE - SWELL_COVER0) / (SWELL_COVER1 - SWELL_COVER0)));
       for (let k3 = 0; k3 < 3 * n; k3++) W[k3] = Wa[k3] + c * (W[k3] - Wa[k3]); }
-    const K = M.swell ? M.swell.M : null, T = M.swell ? M.swell.T : null, tg = M.swell ? M.swell.tg : 0, N = musNavN(M.Ns), k = MUSC - 1;
-    for (let i = 0; i < n; i++) { const s = k * (W[3*i] * (K ? K[i] : 1) + (T ? tg * T[i] : 0)); W[3*i] = s * N[3*i]; W[3*i+1] = s * N[3*i+1]; W[3*i+2] = s * N[3*i+2]; }
-    for (let k3 = 0; k3 < 3 * n; k3++) V[k3] += W[k3]; }
+    const K = M.swell && !BK ? M.swell.M : null, T = M.swell ? M.swell.T : null, tg = M.swell ? M.swell.tg : 0, N = musNavN(M.Ns), k = MUSC - 1;
+    const TP = BK ? BK.taper : null;   // 손목·발목으로 갈수록 힘살이 힘줄로 가늘어짐: 부푸는 몫을 줄임 (안 줄이면 아래팔이 소매처럼 손목에서 뚝 끊김)
+    for (let i = 0; i < n; i++) { const s = k * (W[3*i] * (K ? K[i] : 1) + (T ? tg * T[i] : 0)) * (TP ? TP[i] : 1) * (BK && BK.gain ? BK.gain[i] : 1); W[3*i] = s * N[3*i]; W[3*i+1] = s * N[3*i+1]; W[3*i+2] = s * N[3*i+2]; }
+    // 견갑골을 내밀수록 (랫 스프레드) 옆으로 퍼지는 근육(pf)은 뒤로 솟는 몫을 옆으로 돌림 (base: 내밀지 않아도 늘 돌리는 몫): 등이 굽은 듯 혹처럼 나오지 않고 양옆으로 벌어지게
+    if (BK && BK.side) { const pr = musProtract().map(v => Math.max(v, BK.side.base || 0)), c0 = S.P[IDX['chest']], p0 = S.P[IDX['pelvis']], cl = S.P[IDX['clavicle.left']], cr = S.P[IDX['clavicle.right']];
+      if (pr[0] + pr[1] > 0) { const lat = unit(sub(cl, cr)), bw = mul(unit(cross(lat, unit(sub(c0, p0)))), -1);
+        for (const r of BK.R) { if (!r.pf || r.name.slice(0, -2) !== BK.side.name) continue; const q = r.name.endsWith('.R') ? 1 : 0, sg = q ? -1 : 1; if (!pr[q]) continue;
+          for (let j = 0; j < r.I.length; j++) { const p = 3 * r.I[j], c = Math.max(0, W[p] * bw[0] + W[p+1] * bw[1] + W[p+2] * bw[2]) * BK.side.cut * pr[q]; for (let k3 = 0; k3 < 3; k3++) W[p+k3] += c * (BK.side.out * sg * lat[k3] - bw[k3]); } } } }
+    if (BK && BK.vits) {   // 옆으로 퍼지는 근육(pf) 둘레만 부피 방향도 고르게 (겨드랑이처럼 살이 꺾인 자리에서 부피가 턱지거나 지느러미처럼 갈라지지 않게). 다른 근육은 모양 그대로
+      if (!M.bkMask) { const t = new Float32Array(3 * n); let mx = 0;
+        for (const r of BK.R) if (r.pf) for (let j = 0; j < r.I.length; j++) t[3 * r.I[j]] += r.H[j];
+        for (let i = 0; i < n; i++) mx = Math.max(mx, t[3 * i]);
+        for (let i = 0; i < n; i++) t[3*i] = t[3*i+1] = t[3*i+2] = mx ? Math.min(1, t[3 * i] / (0.25 * mx)) : 0;
+        musSmooth(t, 10, null); M.bkMask = new Float32Array(n); for (let i = 0; i < n; i++) M.bkMask[i] = 0.5 * Math.min(1, 2 * t[3 * i]); }
+      musSmooth(W, BK.vits, BK.vM || M.bkMask); }
+    // 정점마다 부피를 줄이고 늘리는 배수 (고르게 펴는 단계를 다 지난 뒤라 근육 사이 골이 뭉개지지 않음). S: 견갑골을 안 내민 자세, P: 다 내민 자세 (랫 스프레드), 사이는 섞음
+    if (BK && BK.tune) { const pr = musProtract(), c0 = S.P[IDX['chest']], lx = unit(sub(S.P[IDX['clavicle.left']], S.P[IDX['clavicle.right']])), TS = BK.tune.S, TQ = BK.tune.P;
+      // A: 부피가 미는 방향에서 몸통 길이 방향 몫을 뺄 자리. 등을 젖히면 위아래 살이 서로 마주 보고 부풀어 한 줄로 모이며 가로 금이 서므로, 그 자리는 뒤와 옆으로만 밂 (민 길이는 그대로)
+      const TA = BK.tune.A, ax = unit(sub(c0, S.P[IDX['pelvis']])); if (TA) for (let i = 0; i < n; i++) { if (!TA[i]) continue; const p = 3 * i, l0 = Math.hypot(W[p], W[p+1], W[p+2]); if (l0 < 1e-7) continue; const v = (W[p] * ax[0] + W[p+1] * ax[1] + W[p+2] * ax[2]) * TA[i]; W[p] -= v * ax[0]; W[p+1] -= v * ax[1]; W[p+2] -= v * ax[2]; const l1 = Math.hypot(W[p], W[p+1], W[p+2]), s = Math.min(1.5, l0 / (l1 || 1)); W[p] *= s; W[p+1] *= s; W[p+2] *= s; }
+      for (let i = 0; i < n; i++) { if (TS[i] === 1 && TQ[i] === 1) continue; const p = 3 * i, h = Math.max(0, Math.min(1, 0.5 + 2 * ((V[p] - c0[0]) * lx[0] + (V[p+1] - c0[1]) * lx[1] + (V[p+2] - c0[2]) * lx[2]))), q = h * pr[0] + (1 - h) * pr[1], t = TS[i] + (TQ[i] - TS[i]) * q; W[p] *= t; W[p+1] *= t; W[p+2] *= t; } }
+    // 이웃한 근육 칸 사이를 잇는 두께: 칸마다 가장자리 두께가 0이라 근육량이 늘면 칸 사이에 턱이 남음. 고르게 펴는 단계를 다 지난 뒤에 더해야 그대로 남음
+    if (BK && BK.seam) { const {I, H} = BK.seam; for (let j = 0; j < I.length; j++) { const p = 3 * I[j], s = k * H[j]; W[p] += s * N[p]; W[p+1] += s * N[p+1]; W[p+2] += s * N[p+2]; } }
+    if (BK && BK.push) musPush(V, W, N, BK.push, TP);
+    for (let k3 = 0; k3 < 3 * n; k3++) V[k3] += W[k3];
+    // 이웃한 두 근육이 저마다 부풀어 사이가 깊은 금으로 갈라지는 자리 (대흉근과 앞 삼각근 등): 부푼 뒤에 그 둘레만 펴서 한 덩어리로 잇음. keep: 부피를 되돌리는 몫 (1이면 잔결만, 0이면 넓게 메움)
+    if (BK) for (const rx of BK.relax) { const A = rx.A || (rx.A = new Float32Array(n)), B = rx.B || (rx.B = new Float32Array(n)), g = Math.min(1, k / 1.5); for (let i = 0; i < n; i++) { A[i] = 0.5 * g * rx.M[i]; B[i] = -0.51 * rx.keep * g * rx.M[i]; }
+      const V0 = rx.fill ? (M.rxV || (M.rxV = new Float32Array(3 * n))) : null; if (V0) V0.set(V);
+      for (let it = 0; it < rx.its; it++) { musSmooth(V, 1, A); if (rx.keep) musSmooth(V, 1, B); }
+      if (V0) { musNormals(V, M.VN); const Nr = M.VN; for (let i = 0; i < n; i++) { if (!rx.M[i]) continue; const p = 3 * i, x = V[p] - V0[p], y = V[p+1] - V0[p+1], z = V[p+2] - V0[p+2], d = rx.fill * Math.max(0, x * Nr[p] + y * Nr[p+1] + z * Nr[p+2]);   // fill: 패인 자리만 밖으로 채움. 솟은 자리는 깎지 않아 부푼 크기가 그대로 남음
+        V[p] = V0[p] + d * Nr[p]; V[p+1] = V0[p+1] + d * Nr[p+1]; V[p+2] = V0[p+2] + d * Nr[p+2]; } } }
+    // 자세 때문에 눌린 살 위에 부피가 얹히면 결이 겹쳐 잔주름이 섬: 이은 자리(M)만 살짝 폄. 근육 사이 골은 이 뒤에 얹혀 그대로
+    if (BK && BK.seam && BK.seam.its && BK.seam.M) { const sm = BK.seam, A = sm.A || (sm.A = new Float32Array(n)), B = sm.B || (sm.B = new Float32Array(n)), g = Math.min(1, k / 2); for (let i = 0; i < n; i++) { A[i] = 0.5 * g * sm.M[i]; B[i] = -0.51 * g * sm.M[i]; }
+      for (let it = 0; it < sm.its; it++) { musSmooth(V, 1, A); musSmooth(V, 1, B); } } }   // 폈다가 되밀어 잔결만 없애고 넓은 부피는 남김
   // 5b. 힘줄로 나뉜 칸마다 따로 솟음 (복직근 등): 근육량이 늘수록, 살이 얇을수록 또렷 (두꺼운 살은 덮음)
   if (M.tex && M.tex.u) M.tex.u.musTexK.value = Math.max(0, Math.min(1, M.tex.c + M.tex.m * (MUSC - 1) + M.tex.f * (1 - FV)));
   M.fs0 = 0; M.fgd = 0; M.fsh = null; M.fcov = 0;   // 잘게 나눈 자리(musFine)가 같은 칸 높이·골 깊이·모양 지도 무게를 쓰게
@@ -260,7 +326,8 @@ function muscleLayer(V) {   // V: 뼈로 옮긴 살 (제자리에서 고침)
     let cdir = null, CA = null;
     if (SQ && F.V) { let x = 0, y = 0, z = 0; for (let i = 0; i < n; i++) { const w = F.V[i] * Math.max(0, SQ[3*i] - 1); if (w > 0) { x += w * N[3*i]; y += w * N[3*i+1]; z += w * N[3*i+2]; } }
       const l = Math.hypot(x, y, z); if (l > 1e-6) { cdir = [x / l, y / l, z / l]; CA = M.sqA || (M.sqA = new Float32Array(n)); for (let i = 0; i < n; i++) CA[i] = Math.min(1, SQUEEZE_BELLY * F.V[i]) * Math.max(0, Math.min(1, (SQ[3*i] - 1) / SQUEEZE_DIR)); } }
-    for (let i = 0; i < n; i++) { const s = X[3*i]; if (F.V) M.fV[i] = X[3*i+1]; let dx = NN[3*i], dy = NN[3*i+1], dz = NN[3*i+2];
+    const TF = M.bulk ? M.bulk.taper : null;   // 살도 손목·발목으로 갈수록 얇게 (손·발은 살이 거의 안 붙어, 안 줄이면 손목에 고무줄로 묶은 듯한 턱이 섬)
+    for (let i = 0; i < n; i++) { const s = X[3*i] * (TF ? FAT_WRIST + (1 - FAT_WRIST) * TF[i] : 1); if (F.V) M.fV[i] = X[3*i+1]; let dx = NN[3*i], dy = NN[3*i+1], dz = NN[3*i+2];
       if (WN && s > 0) { const a = Math.min(1, s / FAT_DIR_T), l = Math.hypot(WN[3*i], WN[3*i+1], WN[3*i+2]) || 1; dx += a * (WN[3*i] / l - dx); dy += a * (WN[3*i+1] / l - dy); dz += a * (WN[3*i+2] / l - dz); const q = Math.hypot(dx, dy, dz) || 1; dx /= q; dy /= q; dz /= q; }
       if (CA && CA[i] > 0) { const a = CA[i]; dx += a * (cdir[0] - dx); dy += a * (cdir[1] - dy); dz += a * (cdir[2] - dz); const q = Math.hypot(dx, dy, dz) || 1; dx /= q; dy /= q; dz /= q; }
       X[3*i] = s * dx; X[3*i+1] = s * dy; X[3*i+2] = s * dz; }
@@ -355,6 +422,41 @@ function musTexInit(geo, mat, redraw) {
 // 잘게 나눈 자리: 새 정점은 모서리 양 끝 법선으로 휜 곡선의 가운데에 두고 (평평한 가운데면 원래 삼각형 면이 각져 보임),
 // 그 자리에서 따로 센 칸 높이·골 깊이와 양 끝 값의 평균 차이만큼 법선으로 옮김 (원래 메시 간격보다 좁은 골·칸 경계가 번지지 않음).
 // X: 원래 정점 뒤에 새 정점 자리를 이어 붙인 배열 (원래 정점은 이미 다 셈함).
+// 맨 마지막 고르기: 잘게 나눈 정점까지 다 얹은 뒤에 남는 잔결(메시 줄을 따라 선 구슬 자국·물결)만 폄. 폈다가 되밀어 큰 모양은 줄지 않음.
+// 자료의 bulk.polish: its 횟수, h 펴는 몫, k 되미는 몫 (작을수록 골도 메움), M 정점마다의 몫 (잘게 나눈 정점까지, 0~255), f [체지방 시작, 끝]이 있으면 그 사이에서 차츰 켜짐, pro면 견갑골을 앞으로 내민 만큼만
+function polishStep(Y, D, s, q, g, w, m, h) {   // 한 번 고르기 (따로 떼어 두면 브라우저가 빠르게 돌림)
+  for (let j = 0, k = 0; j < m; j++) { const e = s[j+1], t = 3 * j, a = h * w[j]; let x = 0, y = 0, z = 0;
+    for (; k < e; k++) { const o = q[k], c = g[k]; x += c * Y[o]; y += c * Y[o+1]; z += c * Y[o+2]; }
+    D[t] = a * (x - Y[t]); D[t+1] = a * (y - Y[t+1]); D[t+2] = a * (z - Y[t+2]); }
+  for (let j = 0, e = 3 * m; j < e; j++) Y[j] += D[j];
+}
+const POLISH_RING = [0, 0, 0.15, 0.4, 0.7];   // 잘게 나누지 않은 자리에서 몇 칸 떨어졌나에 따른 몫 (그 뒤는 1)
+function musRing() {   // 잘게 나누지 않은 자리의 정점은 잔결이 없고, 옆의 촘촘한 줄과 함께 고르면 혼자 꺼져 턱이 섬 → 그대로 두고, 둘레는 차츰 켬
+  if (MUS.ring) return MUS.ring; const {S, J} = MUS.nbr, nt = MESH.total, nb = MESH.count, R = MUS.ring = new Float32Array(nt).fill(1); let at = [];
+  for (let i = 0; i < nb; i++) for (let k = S[i]; k < S[i+1]; k++) if (J[k] < nb) { at.push(i); R[i] = POLISH_RING[0]; break; }
+  const seen = new Uint8Array(nt); for (const i of at) seen[i] = 1;
+  for (let d = 1; d < POLISH_RING.length; d++) { const nx = []; for (const i of at) for (let k = S[i]; k < S[i+1]; k++) { const o = J[k]; if (seen[o]) continue; seen[o] = 1; R[o] = POLISH_RING[d]; nx.push(o); } at = nx; }
+  return R;
+}
+function musPolish(X) {
+  const L = MUS && MUS.fine && MUS.bulk ? MUS.bulk.polish : null; if (!L || !L.length) return; const nt = MESH.total;
+  if (!MUS.nbr) { const T = MUS.fine.T, S = new Uint32Array(nt + 1), key = new Set(), e = [];   // 이웃 목록 (한 번만)
+    for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) { const a = T[t+k], b = T[t+(k+1)%3], q = a < b ? a * nt + b : b * nt + a; if (key.has(q)) continue; key.add(q); e.push(a, b); S[a+1]++; S[b+1]++; }
+    for (let i = 0; i < nt; i++) S[i+1] += S[i]; const J = new Uint32Array(S[nt]), at = S.slice(); for (let i = 0; i < e.length; i += 2) { J[at[e[i]]++] = e[i+1]; J[at[e[i+1]]++] = e[i]; } 
+    // 이웃 몫은 쉬는 자세의 변 길이에 거꾸로: 촘촘한 데와 성긴 데가 맞닿은 줄에서 그냥 평균 내면 정점이 한쪽으로 쏠려 턱이 섬
+    const V = new Float32Array(3 * nt), P = MUS.fine.P, nb = MESH.count, G = new Float32Array(J.length); V.set(MESH.V.subarray(0, 3 * nb)); for (let j = 0; j < nt - nb; j++) for (let c = 0; c < 3; c++) V[3*(nb+j)+c] = 0.5 * (V[3*P[2*j]+c] + V[3*P[2*j+1]+c]);
+    for (let i = 0; i < nt; i++) { let t = 0; for (let k = S[i]; k < S[i+1]; k++) { const o = 3 * J[k]; G[k] = 1 / Math.max(1e-4, Math.hypot(V[3*i] - V[o], V[3*i+1] - V[o+1], V[3*i+2] - V[o+2])); t += G[k]; } for (let k = S[i]; k < S[i+1]; k++) G[k] /= t; }
+    MUS.nbr = {S, J, G}; }
+  const {S, J, G} = MUS.nbr;
+  for (const p of L) { if (p.M.length !== nt) continue; const g = p.f ? Math.max(0, Math.min(1, (FAT - p.f[0]) / (p.f[1] - p.f[0]))) : 1, its = Math.round(p.its * g * (p.pro ? Math.max(...musProtract()) : 1)); if (!its) continue;
+    if (!p.I) {   // 고를 정점을 앞에, 그 이웃을 뒤에 모아 번호를 다시 매김 (흩어진 자리를 오가지 않아 빠름)
+      const I = []; const R = musRing(); for (let i = 0; i < nt; i++) if (p.M[i] * R[i] > 0.005) I.push(i); const m = I.length, id = new Int32Array(nt).fill(-1); I.forEach((i, j) => { id[i] = j; });
+      const s = new Uint32Array(m + 1), q = [], gw = []; for (let j = 0; j < m; j++) { for (let k = S[I[j]]; k < S[I[j]+1]; k++) { const o = J[k]; if (id[o] < 0) { id[o] = I.length; I.push(o); } q.push(3 * id[o]); gw.push(G[k]); } s[j+1] = q.length; }
+      p.n = m; p.I = Uint32Array.from(I); p.s = s; p.q = Uint32Array.from(q); p.g = Float32Array.from(gw); p.w = Float32Array.from({length: m}, (_, j) => R[I[j]] * Math.min(1, p.M[I[j]])); p.X = new Float32Array(3 * I.length); p.D = new Float32Array(3 * m); }
+    const {I, s, q, g: gw, w, X: Y, D, n: m} = p; for (let j = 0; j < I.length; j++) { const i = 3 * I[j]; Y[3*j] = X[i]; Y[3*j+1] = X[i+1]; Y[3*j+2] = X[i+2]; }
+    for (let it = 0; it < 2 * its; it++) { const h = it % 2 ? -p.k : p.h; if (h) polishStep(Y, D, s, q, gw, w, m, h); }
+    for (let j = 0; j < m; j++) { const i = 3 * I[j]; X[i] = Y[3*j]; X[i+1] = Y[3*j+1]; X[i+2] = Y[3*j+2]; } }
+}
 function musFine(X) {
   const F = MUS && MUS.fine; if (!F) return;
   const n = MESH.count, P = F.P, Dm = MUS.domes ? MUS.domes.M : null, Lm = MUS.lift ? MUS.lift.M : null, G = MUS.groove.M, s0 = MUS.fs0 || 0, gd = MUS.fgd || 0, l0 = MUS.fl0 || 0;
