@@ -222,6 +222,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--frame", type=int, required=True)
     s.add_argument("--map", required=True, metavar="대응파일")
 
+    from drawsmith.light import command as light
+    light.add_parsers(sub)
+
     s = sub.add_parser("sheet", help="그림 여러 장, 또는 한 그림 위 시도 선마다 한 칸씩 늘어놓기")
     s.add_argument("files", nargs="+", metavar="그림파일")
     s.add_argument("-o", "--out", required=True, metavar="PNG")
@@ -1097,6 +1100,9 @@ def main(argv: list[str] | None = None) -> int:
         return _run_outline(args)
     if args.command == "sheet":
         return _run_sheet(args)
+    if args.command in ("light", "skins"):
+        from drawsmith.light import command
+        return command.run(args)
     if args.command in ("measure", "check"):
         return _run_check(args)
     if args.command == "trace":

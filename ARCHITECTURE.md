@@ -338,6 +338,25 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 근육 경계선(표면 굽은 곳의 선)과 얼굴 교체는 다음 작업이다. 메시 얼굴은 스킬이 쓰지 않을 수 있게 `mesh.groups`·면 범위로 고른다.
 - 모듈 `drawsmith/figure/bodymesh.py`(형식 읽기, 변형, 스키닝), `drawsmith/figure/meshline.py`(윤곽선). 단계 I1·I2.
 
+#### D-27 빛 엔진과 살갗: 사진 같은 그림 (2026-12-23 확정, 스펙 v3.2.0)
+그림에서 중요한 요소가 빛이므로, 입체 몸을 만든 도구가 빛까지 계산한다 (사용자 결정 2026-12-22: 외부 렌더러 대신 직접 구현, 앱 없이 헤드리스). D-24의 메시에 빛과 살갗을 입혀 사진, 명암, 모양 그림을 낸다.
+
+| 선택지 | 장점 | 단점 |
+|---|---|---|
+| A. 외부 렌더러(Blender, LuxCore)를 부름 | 바로 쓸 수 있고 기능이 많음 | 큰 프로그램에 기대고, 살결·붓질과 이어진 고침을 할 수 없음. 엔진으로는 쓰지 않기로 이미 정함 |
+| **B. C++ 한 파일로 직접 구현하고 Python이 부름 (채택)** | 새 라이브러리 없음, 처음 쓸 때 그 기계에서 번역, 빛의 모든 단계를 고칠 수 있음 | C++ 번역기가 있어야 함, 그래픽 칩을 아직 안 씀 |
+| C. numpy만으로 구현 | 번역기가 필요 없음 | 수백 배 느려 쓸 수 없음 |
+
+- 엔진 `drawsmith/light/engine.cpp`: 빛줄기 추적(두 겹 상자 나무), 해·하늘 표본, 거리에 따른 공기, 렌즈 흐림, 유리·천·은박·살갗 재질, 털과 실, 점 지우기(생성형이 아닌 계산), 구름, 가까운 점 찾기. x86은 SSE, arm64는 NEON을 쓴다. `$DRAW_WORK/light/`에 번역본을 두고 원본이 바뀌면 다시 번역한다. 번역기가 없으면 설치 방법을 알리고 종료 코드 1.
+- 장면 파일 `drawsmith.scene/1`: `size`, `camera`(`at`·`look`·`view` 또는 `{"mesh": 파일}`), `sky`(`sun` 높이·방위로 계산한 하늘 또는 `even` 고른 빛), `things`(`mesh`, `boxes`, `ground`), `materials`(재질 덮어쓰기), `photo`(마무리 값), `times`(때마다 덮어쓸 값), `rays`, `bounces`, `calm`. 모르는 항목은 자리와 함께 오류로 알린다. 좌표는 x 오른쪽, y 뒤, z 위, 단위 m.
+- `camera: {"mesh": 파일}`은 메시 파일에 적힌 직교 카메라를 그대로 쓴다. 같은 메시의 `outline` 선과 같은 픽셀에 놓이므로 명암 그림을 선 밑에 깔 수 있다(400m 물러선 눈으로 흉내 냄, 차이 1픽셀 안).
+- 살갗: 갈색 색소와 피가 빛을 먹는 양으로 색을 셈하고, 살 안에서 번지는 거리는 잰 값(Weyrich 외 2006, MERL TR2006-071)을 쓴다. 모공·잔금·기름기는 엔진이 새긴다. `marks`(얼굴 기준점 68개의 정점 번호)를 주면 핏기·주름·입술이 얼굴 자리에 맞고, 없으면 몸으로 본다. 밀랍처럼 보이게 하는 값이면 경고한다.
+- 살갗을 입히려면 `cover`(옷으로 덮을 뼈 이름, `*` 가능)를 꼭 적는다. 도구는 어느 뼈가 무엇인지 모른다. 경계는 뼈 가중치 자리를 고르게 한 뒤 면을 잘라 매끈하게 낸다.
+- 재질과 살갗의 빛 성질(`surface.py`)과, 얼굴 기준점에 매인 주름 자리(`face.py`)는 도구가 갖는다. 체형·자세·그리는 규칙이 아니라 붓처럼 표면을 그리는 기능이고, 값은 장면 파일에서 덮어쓸 수 있다.
+- 결정성: 같은 기계에서 같은 장면이면 같은 픽셀이다. 칩이나 번역기가 다르면 소수점 끝자리가 달라 픽셀이 조금 다를 수 있다. 그림 파일(선) 렌더의 결정성(D-06)과는 별개이며, 회귀 기준 이미지에는 쓰지 않는다.
+- 마무리(`--as`)는 엔진이 낸 화소 값(색, 덮임, 바탕색, 면 방향, 거리, 공기)만 쓴다. `--save-cells`로 남기면 빛을 다시 계산하지 않고 `--cells`로 되풀이한다.
+- 다음: 머리·눈·털이 있는 인물, 건물·나무, 그림풍 마무리, 그래픽 칩(Metal) 사용.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -349,6 +368,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing, figure |
 | figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17) | core, geometry |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
+| light | 장면 파일, 하늘·빛 계산, 살갗, 사진·명암 마무리 (D-27) | geometry |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
 
@@ -366,6 +386,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
 | figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
+| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `surface.py`, `sky.py`, `finish.py`, `shape.py`, `image.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
 | data | `data/` | 번들 폰트 | `fonts/` |
@@ -386,6 +407,8 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | `drawsmith body <체형 파일> <자세 파일> <몸 파일> [--view] [--scale] [--origin \| --fit W H] [--style] -o <메시 파일> --json` | 몸 메시 자세 (D-24) |
 | `drawsmith outline <메시 파일> [--tol H] [--min-px PX] -o <폴리곤 파일> --json` | 메시 보이는 윤곽 폴리선과 실루엣 (D-24) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
+| `drawsmith light <장면 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--as photo\|tone\|shape] [--save-cells NPZ \| --cells NPZ] --json` | 빛을 계산한 그림 (D-27) |
+| `drawsmith skins <장면 파일> -o <그림> [--try 이름,…] [light와 같은 옵션] --json` | 살갗만 바꾼 그림을 한 줄로 (D-27) |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
 | `drawsmith slice <폴리곤 파일> [--id ID...] (--y \| --x \| --every PX \| --line X1 Y1 X2 Y2) --json` | 폴리곤 단면, 폭 (D-17) |
@@ -490,6 +513,7 @@ graph TD
 | curves.py | `drawsmith/figure/` | 선 계획 `drawsmith.curves/1` 평가와 리포트, 탐색 후보 펼치기 `expand_tries` (D-17) | figure.curve, geometry.clip |
 | test_figure.py | `tests/` | 인물 계산 명령 검사. 합집합 바깥선, 굽음 측정, 모서리 다리, `skeleton --fit`, `mass`·`balance`, `curve` 모양·리포트·`--add` 바꿈·`--polygons`, `sheet --try`, 꺾인 자리(`corners`, `--corners`, `--marks`), 탐색 후보(`--tries`), `curves.add`, 측정식 `bend`·`reversals`·`join`, 오류 | unittest, cli, figure, check.expr, io.batch |
 | test_bodymesh.py | `tests/` | 몸 메시 검사. 시험 원기둥(뼈 둘)으로 놓기·aim·{side} 펼치기·배율·변형 목표, 윤곽선 폭과 결정성, 겹침 선, 폴리곤 파일 열린 선과 `curve` 선 출처, 오류 위치 | unittest, cli, geometry.clip |
+| test_light.py | `tests/` | 빛 엔진 검사 (D-27). 가까운 점 찾기와 전수 비교, 같은 장면 같은 그림, 명암, 마무리 되풀이, `outline`과 같은 픽셀 자리, 살갗 이름·색 차례·밀랍 경고, `cover` 필수와 경계, 얼굴 주름, 장면 파일 오류 위치 | unittest, numpy, Pillow, cli, light |
 | test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
 | test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
 | test_render.py | `tests/` | 렌더 검사 (t23, AC "결정성"). 2회 렌더와 별도 프로세스 같은 픽셀, 숨긴 레이어, `--layers`, 브러시 키 오류 경로, 브러시 없으면 래스터라이저와 같음, 라벨·종이가 잉크를 안 바꿈, 잉크 국소성, CLI 리포트 | unittest, numpy, Pillow, cli, drawing, render.compose, render.paper, render.raster |
@@ -580,6 +604,7 @@ graph TD
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 가닥마다 늘어날 때 얇아지는 한도(`kthin`)를 줄 수 있음 (없으면 전과 같이 0.3). 관절을 굽혀 반대쪽 근육이 늘어날 때 팔다리가 가늘어지는 정도를 근육 자료에서 정함. | 총사령관 | 더블 바이셉스에서 팔이 가늘어짐 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 자세를 따라 솟는 모양(`pose`)이 몸 메시 뼈로도 켜짐. `bone`(뼈 이름)을 주면 그 뼈가 부모 뼈에 대해 쉬는 메시에서 돈 각으로 켜지고, 옮김은 그 뼈를 따라 돎. 손가락 마디처럼 자세 관절이 아닌 뼈의 굽힘에 씀 (굽힌 마디가 납작해지는 것을 메움). `skin`이 뼈 변환을 `MESH.boneT`에 남김. | 총사령관 | 주먹을 쥐면 마디가 오그라듦 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 살이 근육 사이를 메우는 빠르기가 근육량을 따라 늦어짐 (`COVER_MASS` 0.5: 근육량 1마다 다 메우는 체지방이 그 몫만큼 뒤로). 근육량 1에서는 전과 같음. 근육이 큰 몸은 살이 붙어도 가슴·어깨 덩어리의 경계가 남음. | 총사령관 | 벌크형(체지방 1.7)에서 가슴이 둥근 봉우리로 뭉개져 여성형으로 보임 |
+| 2026-12-23 | 설계·개발 | 스펙 v3.2.0 반영. D-27 빛 엔진과 살갗 확정, 명령 `light`·`skins`, `drawsmith/light/` 추가 | 사용자 | 빛을 외부 렌더러 없이 한 도구에서 다룬다 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 자세를 따라 켜지는 항목(`pose`)에 접힌 턱을 펴는 종류 추가. 항목에 `D` 대신 자리 지도 `M`을 주면, 마디 각을 따라 그 자리만 폄 (`its` 횟수, `keep` 1이면 부피 그대로·0이면 그냥 고름). | 총사령관 | 팔을 위로 들면 뒤 어깨 살이 등 위로 말려 층이 짐 |
 | 2026-12-21 | 개발 | tools/poseeditor 손 모양 틀: 주먹의 엄지(밖)를 끝과 끝 관절 두 점으로 맞춰 두 손가락을 가로질러 굽게 하고(`fitThumb`의 `goal2`, `THUMB_SIT` 0.9), 접은 손가락끼리 붙도록 벌림 값을 맞춤(`fitSpread`, `FIST_GAP` −0.08). | 총사령관 | 주먹 모양이 어색함: 엄지가 막대처럼 뻗고 손가락 사이가 벌어져 너클이 따로 놀음 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 뼈가 끌고 온 살을 펴는 단계(`skin`)에 점마다의 몫 `W`(0~1, 없으면 전부 1)를 받음. 몫이 0인 자리는 펴지 않고 뼈가 옮긴 그대로 둠. | 총사령관 | 굽힌 손가락이 납작해짐: 손가락처럼 가는 부위까지 넓게 펴서 굽힌 마디 두께가 25~40% 줄었음 |
