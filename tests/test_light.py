@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from drawsmith.light import building, eyes, face, facade, hair, image, scene as S, shape, skin, town, tree
-from drawsmith.light.engine import LightError, Points
+from drawsmith.light.engine import LightError, Points, gather
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
 
@@ -105,6 +105,24 @@ class Light(unittest.TestCase):
         self.assertEqual(run("light", s, "-o", self.out("b.png"), "--cells", cells)[0], 0)
         self.assertEqual(Path(self.out("a.png")).read_bytes(), Path(self.out("b.png")).read_bytes())
         self.assertEqual(run("light", s, "-o", self.out("b.png"), "--cells", self.out("a.png"))[0], 1)
+
+    def test_gather_keeps_edges(self):
+        img = np.where(np.arange(24)[None, :] < 12, 0.2, 0.8) * np.ones((16, 1)) + np.random.default_rng(1).normal(0, 0.02, (16, 24))
+        out = gather(img[..., None], 4, 0.08, 3)[..., 0]
+        self.assertLess(out[:, :12].std(), 0.4 * img[:, :12].std())
+        self.assertAlmostEqual(out[:, 12].mean() - out[:, 11].mean(), 0.6, delta=0.03)
+
+    def test_drawing_has_steps_and_lines(self):
+        cells = self.out("c.npz")
+        s = self.scene(size=[160, 120], things=[SCENE["things"][0], {k: v for k, v in SCENE["things"][1].items() if k not in ("skin", "cover")}])
+        self.assertEqual(run("light", s, "-o", self.out(), "--rays", "12", "--save-cells", cells)[0], 0)
+        self.assertEqual(run("light", s, "-o", self.out("d.png"), "--cells", cells, "--as", "drawing")[0], 0)
+        photo, drawn = (np.asarray(Image.open(self.out(n)), float).mean(-1) for n in ("a.png", "d.png"))
+        z = np.load(cells)["cells"]
+        ball_ = (z[..., 3] > 0.99) & (np.abs(z[..., 4:7] - [0.42, 0.41, 0.4]).max(-1) < 0.02)       # 회색 점토
+        common = lambda a: np.sort(np.histogram(a[ball_], 256, (0, 256))[0])[-12:].sum() / ball_.sum()
+        self.assertGreater(common(drawn), common(photo) + 0.15)                                      # 밝기가 몇 단으로 모인다
+        self.assertLess(np.percentile(drawn, 0.5), 80)                                               # 윤곽선
 
     def test_mesh_camera_matches_outline_pixels(self):
         things = [{**SCENE["things"][1], "at": [3, 1, 2], "turn": 30}]
@@ -299,7 +317,7 @@ class Light(unittest.TestCase):
     # ---------- 장면 파일의 잘못
     def test_errors_say_where(self):
         thing = SCENE["things"][1]
-        for more, where in (({"moon": 1}, "장면"), ({"format": "x"}, "format"), ({"sky": {"sum": 1}}, "sky"), ({"camera": {"mesh": "ball.json"}}, "camera"),
+        for more, where in (({"moon": 1}, "장면"), ({"format": "x"}, "format"), ({"sky": {"sum": 1}}, "sky"), ({"drawing": {"inkk": 1}}, "drawing"), ({"camera": {"mesh": "ball.json"}}, "camera"),
                             ({"things": [{"use": "moon"}]}, "things[0]"), ({"things": [{"use": "building"}]}, "things[0].kind"), ({"things": [{"use": "building", "kind": "x"}]}, "building"), ({"things": [{**thing, "cover": ["c"]}]}, "things[0].cover"),
                             ({"things": [{**thing, "marks": [1, 2]}]}, "things[0].marks"), ({"things": [{**thing, "skin": "green"}]}, "skin"),
                             ({"things": [{**thing, "file": "none.json"}]}, str(self.dir / "none.json")), ({"materials": {"skin": {"wax": 1}}}, "materials.skin")):

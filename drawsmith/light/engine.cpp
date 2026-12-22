@@ -1116,6 +1116,37 @@ long render(int W, int H, const float *cam, float lens, float focus, float haze,
 }
 }
 extern "C" {
+/** 넓은 면으로 모으기: 가까우면서 값이 비슷한 화소끼리만 섞는다. in, out = 화소마다 C칸, reach = 반지름, tone = 비슷하다고 볼 차이, space = 거리의 폭 */
+void gather(int W, int H, int C, const float *in, float *out, int reach, float tone, float space, int threads) {
+    std::atomic<int> next{0};
+    std::vector<std::thread> T;
+    for (int q = 0; q < threads; q++)
+        T.emplace_back([&] {
+            std::vector<float> s(C);
+            for (int y; (y = next++) < H;)
+                for (int x = 0; x < W; x++) {
+                    const float *p = in + ((size_t)y * W + x) * C;
+                    float all = 0;
+                    std::fill(s.begin(), s.end(), 0.f);
+                    for (int b = -reach; b <= reach; b++)
+                        for (int a = -reach; a <= reach; a++) {
+                            int X = x + a, Y = y + b;
+                            if (X < 0 || Y < 0 || X >= W || Y >= H || a * a + b * b > reach * reach) continue;
+                            const float *r = in + ((size_t)Y * W + X) * C;
+                            float d = 0;
+                            for (int c = 0; c < C; c++) d += (r[c] - p[c]) * (r[c] - p[c]);
+                            float e = d / (2 * tone * tone) + (a * a + b * b) / (2 * space * space);
+                            if (e > 8) continue;
+                            float w = std::exp(-e);
+                            for (int c = 0; c < C; c++) s[c] += w * r[c];
+                            all += w;
+                        }
+                    float *o = out + ((size_t)y * W + x) * C;
+                    for (int c = 0; c < C; c++) o[c] = s[c] / all;
+                }
+        });
+    for (auto &x : T) x.join();
+}
 /** 점 줄이기(학습한 필터 아님): 바탕색을 나눠 빛만 남긴 뒤, 같은 면·비슷한 밝기끼리만 섞고 다시 칠한다. in = render의 13칸, out = 색3 */
 void calm(int W, int H, const float *in, float *out, float k, int levels, int threads) {
     size_t N = (size_t)W * H;

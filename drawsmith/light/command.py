@@ -22,7 +22,7 @@ def add_parsers(sub) -> None:
         s.add_argument("--rays", type=int, metavar="N", help="화소마다 쏘는 빛의 수. 적으면 빠르고 거칠다")
         s.add_argument("--scale", type=float, default=1.0, metavar="배", help="그림 크기의 배수. 살필 때는 0.5")
         s.add_argument("--part", type=part_of, default=[0, 0, 1, 1], metavar="x0,y0,x1,y1", help="그림에서 뽑을 자리 (0~1)")
-        s.add_argument("--as", dest="style", choices=("photo", "tone", "shape"), default="photo", help="사진, 명암만, 모양만")
+        s.add_argument("--as", dest="style", choices=("photo", "drawing", "tone", "shape"), default="photo", help="사진, 그림, 명암만, 모양만")
         if name == "light":
             s.add_argument("--save-cells", metavar="NPZ", help="뽑은 값을 남긴다")
             s.add_argument("--cells", metavar="NPZ", help="남겨 둔 값으로 마무리만 다시 한다")

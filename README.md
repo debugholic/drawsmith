@@ -46,6 +46,7 @@ python3 -m unittest
 ```
 python3 -m drawsmith light scene.json -o photo.png --rays 8 --scale 0.5     # 거칠게 살피기
 python3 -m drawsmith light scene.json -o tone.png --as tone                  # 명암만
+python3 -m drawsmith light scene.json -o art.png --as drawing                # 그림: 색을 모으고 빛을 끊고 선을 긋기
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
 

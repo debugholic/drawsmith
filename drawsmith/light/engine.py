@@ -92,6 +92,14 @@ class Points:
         return (dist[:, 0], which[:, 0]) if k == 1 else (dist, which)
 
 
+def gather(img: np.ndarray, reach: int, tone: float, space: float) -> np.ndarray:
+    """넓은 면으로 모으기. 둘레 reach 화소 안에서 값의 차이가 tone쯤인 것끼리만 섞어, 경계는 두고 잔무늬를 없앤다."""
+    img = np.ascontiguousarray(img, "f4")
+    out = np.empty_like(img)
+    library().gather(img.shape[1], img.shape[0], img.size // (img.shape[0] * img.shape[1]), ptr(img), ptr(out), reach, C.c_float(tone), C.c_float(space), os.cpu_count())
+    return out
+
+
 class Light:
     """장면 하나. 엔진은 장면을 하나만 기억하므로 새로 만들면 앞의 것은 지워진다."""
 
