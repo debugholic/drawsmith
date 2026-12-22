@@ -10,7 +10,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import eyes, face, hair, image, scene as S, shape, skin
+from drawsmith.light import building, eyes, face, facade, hair, image, scene as S, shape, skin, town, tree
 from drawsmith.light.engine import LightError, Points
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
@@ -242,11 +242,65 @@ class Light(unittest.TestCase):
         self.assertGreaterEqual(into[..., 0].min(), 0.5 - 1e-9)
         self.assertLessEqual(out[..., 0].max(), 0.5 + 1e-9)
 
+    # ---------- 배경
+    def test_tree_stands_on_the_ground(self):
+        parts = tree.tree(3, height=8)
+        leaf, bark = (parts[m][0].reshape(-1, 3) for m in ("leaf", "bark"))
+        self.assertLess(bark[:, 2].min(), 0)
+        self.assertTrue(6 < leaf[:, 2].max() < 10, leaf[:, 2].max())
+        self.assertGreater(leaf[:, 2].min(), 1)
+        values = parts["leaf"][1][:, 0]
+        self.assertTrue(((values >= 0.05) & (values <= 1)).all())
+
+    def test_building_follows_its_plan(self):
+        for name, kind in building.KINDS.items():
+            plan, parts = building.Plan(name), building.building(name)
+            self.assertEqual(len(plan.levels), kind["floors"])
+            wall = parts[f"{name}-wall"][0].reshape(-1, 3)
+            self.assertAlmostEqual(wall[:, 0].max(), plan.width, delta=0.1)
+            self.assertAlmostEqual(wall[:, 2].max(), plan.roof, places=6)
+            x0, x1, z0, z1, _ = facade.bounds(plan)                        # 겉면 그림이 벽을 모두 덮는다
+            self.assertTrue(x0 <= wall[:, 0].min() and wall[:, 0].max() <= x1 and z0 <= wall[:, 2].min() and wall[:, 2].max() <= z1)
+            when = parts["room"][1][:, 1]
+            self.assertGreater(len(np.unique(when)), kind["floors"])       # 방마다 불이 켜지는 때가 다르다
+
+    def test_facade_rows_match_the_whole(self):
+        with mock.patch.object(facade, "SCALE", 8):
+            c = facade.Canvas(building.Plan("brick"))
+            np.testing.assert_allclose(c.noise(0.7, 3, seed=5, rows=slice(20, 45)), c.noise(0.7, 3, seed=5)[20:45], atol=1e-4)
+            for part in facade.PARTS:
+                color, high = facade.draw("brick", part)
+                self.assertEqual((color.shape, high.shape), ((c.h, c.w, 3), (c.h, c.w)))
+                self.assertGreater(color.std(), 2)
+
+    def test_town_keeps_things_apart(self):
+        shapes, places, glow = town.town(5)
+        kinds = len(building.KINDS)
+        homes = np.array([p for p in places if p[0] < kinds], float)
+        self.assertGreater(len(homes), 100)
+        self.assertEqual({p[0] for p in places}, set(range(len(shapes))))
+        trees = np.array([p for p in places if kinds + town.CARS <= p[0] < len(shapes) - 1], float)
+        for k, x, y, _, a, *_ in homes:                                     # 건물 안에 선 나무가 없다
+            d = trees[:, 1:3] - [x, y]
+            u, v = d[:, 0] * math.cos(a) + d[:, 1] * math.sin(a), d[:, 1] * math.cos(a) - d[:, 0] * math.sin(a)
+            self.assertFalse(((u > 0) & (u < building.Plan(list(building.KINDS)[int(k)]).width) & (v > 0) & (v < building.DEPTH)).any())
+        self.assertGreater(len(glow), 5)
+
+    def test_windows_light_up_at_night(self):
+        scene = {"things": [{"use": "building", "kind": "brick"}, {"use": "ground", "material": "grass", "area": [-60, 90, -60, 60]}, {"use": "lamps", "items": [[20, -6]]}],
+                 "camera": {"at": [20, -40, 6], "look": [20, 0, 8], "view": 30}, "sky": {"even": 0.02}}
+        with mock.patch.dict(os.environ, {"DRAW_WORK": str(self.dir / "work")}), mock.patch.object(facade, "SCALE", 8):
+            dark, night = (S.Scene(self.scene(**scene, night=on)) for on in (0, 0.9))
+            w, h, cam = dark.view(1, (0, 0, 1, 1))
+            a, b = (s.load().render(cam, w, h, 16, 3)[..., :3].mean(-1) for s in (dark, night))
+        self.assertGreater(np.percentile(b - a, 98), 0.1)                   # 불 켜진 창
+        self.assertGreater(b[-6:].mean(), 3 * a[-6:].mean())                # 가로등 아래의 땅
+
     # ---------- 장면 파일의 잘못
     def test_errors_say_where(self):
         thing = SCENE["things"][1]
         for more, where in (({"moon": 1}, "장면"), ({"format": "x"}, "format"), ({"sky": {"sum": 1}}, "sky"), ({"camera": {"mesh": "ball.json"}}, "camera"),
-                            ({"things": [{"use": "tree"}]}, "things[0]"), ({"things": [{**thing, "cover": ["c"]}]}, "things[0].cover"),
+                            ({"things": [{"use": "moon"}]}, "things[0]"), ({"things": [{"use": "building"}]}, "things[0].kind"), ({"things": [{"use": "building", "kind": "x"}]}, "building"), ({"things": [{**thing, "cover": ["c"]}]}, "things[0].cover"),
                             ({"things": [{**thing, "marks": [1, 2]}]}, "things[0].marks"), ({"things": [{**thing, "skin": "green"}]}, "skin"),
                             ({"things": [{**thing, "file": "none.json"}]}, str(self.dir / "none.json")), ({"materials": {"skin": {"wax": 1}}}, "materials.skin")):
             code, text = run("light", self.scene(**more), "-o", self.out(), "--json")[:2]

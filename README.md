@@ -53,6 +53,8 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 - 살갗은 `tan`, `fair`, `dark`, `young`, `old`가 있고 `{"like": "fair", "freckle": 3}`처럼 몇 값만 바꿀 수 있습니다.
 - 얼굴 기준점 68개의 정점 번호(`marks`)를 주면 얼굴로 칠하고, 눈과 털을 붙일 수 있습니다: `"eyes": [{"center": [3.1, 3.6, 7.9], "radius": 1.56}, …]`, `"gaze": [9, 0]`, `"hair": {"beard": 1}`.
 - 카메라를 `{"mesh": "mesh.json"}`으로 적으면 `outline`이 낸 선과 같은 자리에 놓입니다.
+- 배경은 `{"use": "building", "kind": "brick"}`(종류: `pink`, `brick`, `tower`, `ochre`), `{"use": "tree", "seed": 3, "at": [4, 6, 0]}`, `{"use": "car", "color": 2}`, `{"use": "lamps", "items": [[0, 5]]}`로 하나씩 놓거나, `{"use": "town"}`으로 동네 전체를 짓습니다. 동네는 카메라를 `[0, 0, 36]` 언저리에 두고 북쪽(+y)을 봅니다.
+- `"night": 0.85`를 적으면 창과 가로등에 불이 켜집니다. 해는 `"sun": [-4, 276]`처럼 지평선 아래에 둡니다.
 - 빛 그림은 같은 기계에서 같은 장면이면 픽셀이 같고, 칩이 다르면 조금 다를 수 있습니다.
 
 ## 문서
