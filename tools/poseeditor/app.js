@@ -667,7 +667,8 @@ function measured(n) { const i = IDX[n]; return localAngles(PAR[i] < 0 ? S.W[i] 
 function overs() { const o = {}; for (const b of Object.keys(LIM)) for (const nm of namesOf(b)) { if (IDX[nm] === undefined) continue;
   if (b === 'shoulder') { const r = shoulderROM(nm); o[nm + ' flex'] = r.over; o[nm + ' abduct'] = 0; o[nm + ' twist'] = r.twOver; continue; }   // 어깨는 방향·비틀림으로 (checks.js shoulderROM)
   const m = measured(nm);
-  for (const a of ['flex', 'abduct', 'twist']) { const L = limOf(nm, a); if (!L) continue; const x = (a === 'flex' ? 1 : sgn(nm)) * m[a]; o[nm + ' ' + a] = Math.max(0, L[0] - x, x - L[1]); } } return o; }
+  for (const a of ['flex', 'abduct', 'twist']) { const L = limOf(nm, a); if (!L) continue; const x = (a === 'flex' ? 1 : sgn(nm)) * m[a]; o[nm + ' ' + a] = Math.max(0, L[0] - x, x - L[1]); } }
+  o['neckhead twist'] = Math.max(0, Math.abs(neckTwist()) - NECK_TW); return o; }   // 목과 머리를 합친 비틀림
 const worse = (o0, o1, skip) => Object.keys(o1).some(k => !(skip && skip.test(k)) && o1[k] > (o0[k] || 0) + 0.05);
 const snap = () => ({p: clone(pose), u: JSON.stringify(used), a: JSON.stringify(autoC)});   // 조작 전 상태 (견갑 자동 몫 autoC 포함: 빼면 되돌린 뒤 견갑이 어긋남)
 const restore = k => { pose = clone(k.p); used = JSON.parse(k.u); autoC = JSON.parse(k.a); S = solve(pose); };
@@ -698,6 +699,7 @@ function limOf(n, ax) {   // 이 관절·축의 범위 [lo, hi] (몸 기준), �
 }
 const sgn = n => n.endsWith('.right') ? -1 : 1;
 function blockLabel(key) {   // 막은 축을 사람 말로: 어깨는 들림 범위, 나머지는 관절·축 범위
+  if (key === 'neckhead twist') return `목·머리를 합친 비틀림 한도(${NECK_TW}°)`;
   const [n, a] = key.split(' '); if (n.startsWith('shoulder.')) { const r = shoulderROM(n); return a === 'twist' ? `${jname(n)} 비틀림 범위(${limOf(n, 'twist').join('~')}°)` : `${jname(n)} 들림 범위(${Math.min(r.L, 180).toFixed(0)}°)`; }
   const L = limOf(n, a); return `${jname(n)} ${AXK[a]} 범위` + (L ? `(${L[0]}~${L[1]}°)` : ''); }
 function refreshSliders() {
@@ -830,6 +832,9 @@ function clampAxes() {   // 범위 밖 축을 범위 끝으로 (가까운 자세
       } else left.push(`${jname(n)} ${AXK[a]} ${v.toFixed(0)}° (손·발 공을 옮겨 고쳐 주세요)`);
     }
   }
+  const nt = neckTwist(); if (Math.abs(nt) > NECK_TW + 4) {   // 목과 머리를 같은 비율로 줄임
+    const k = NECK_TW / Math.abs(nt), a = measured('neck').twist * k, b = measured('head').twist * k; setSpine('neck', 'twist', a); setSpine('head', 'twist', b); S = solve(pose);
+    const v = neckTwist(); (Math.abs(v) < NECK_TW + 5 ? done : left).push(`목·머리 합친 비틀림 ${nt.toFixed(0)}°→${v.toFixed(0)}°`); }
   S = solve(pose); return {done, left};
 }
 // 몸 모양 기준점: 모든 관절 자리 + 머리·가슴·손·발의 앞·옆 방향 점 (비틀림도 잡히게). 끝(손끝·발끝·정수리)은 무게 3
@@ -866,7 +871,7 @@ function fitRanges() {
   S = solve(pose); snapFree(); update(); syncProxy(); refreshSliders();
   const H = S.P[IDX['head_top']][1] - Math.min(...S.P.map(p => p[1])) || 7.5;
   let mx = 0, at = ''; for (let i = 0; i < N.length; i++) { const d = norm(sub(S.P[i], P0[i])); if (d > mx) { mx = d; at = N[i]; } }
-  const rest = Object.entries(overs()).filter(([, v]) => v > 1).map(([k, v]) => `${jname(k.split(' ')[0])} ${AXK[k.split(' ')[1]]} ${v.toFixed(0)}°`);
+  const rest = Object.entries(overs()).filter(([, v]) => v > 1).map(([k, v]) => k === 'neckhead twist' ? `목·머리 합친 비틀림 ${v.toFixed(0)}°` : `${jname(k.split(' ')[0])} ${AXK[k.split(' ')[1]]} ${v.toFixed(0)}°`);
   lastFit = {maxMove: mx / H, at, rest};
   setMsg(`범위 안으로 옮김: 가장 많이 옮긴 곳 ${jname(at)} 키의 ${(mx / H * 100).toFixed(1)}%` + (rest.length ? ' / 남음: ' + rest.join(', ') + (left.length ? ' (손·발 공을 옮겨 고쳐 주세요)' : '') : ''));
 }

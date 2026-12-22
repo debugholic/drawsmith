@@ -39,6 +39,9 @@ const R = D.ranges, LIM = {
   'neck': (G => ({flex: [-G.extension, G.flexion], abL: [-G.lateral_flexion, G.lateral_flexion], twL: [-G.rotation, G.rotation]}))(R.neck && R.neck.flexion != null ? R.neck : {flexion: 45, extension: 45, lateral_flexion: 45, rotation: 60}),
   'head': {flex: [-30, 35], abL: [-20, 20], twL: [-40, 40]},   // 머리 = 목 위 (환추·축추) 몫 (판단값)
 };
+// 목과 머리를 합친 비틀림 한도 (도). 목 60과 머리 40을 따로만 보면 합쳐 100까지 돌아 목이 꼬임. 건강한 어른의 목은 한쪽으로 80쯤 돌고, 그 끝에서는 꼬여 보이므로 조금 안쪽 (판단값). 체형 파일 neck.rotation_total이 있으면 그 값
+const NECK_TW = R.neck && R.neck.rotation_total != null ? R.neck.rotation_total : 70;
+function neckTwist() { const tw = n => localAngles(mm(tr(S.W[PAR[IDX[n]]]), S.W[IDX[n]]), FR[IDX[n]]).twist; return IDX.neck === undefined || IDX.head === undefined ? 0 : tw('neck') + tw('head'); }   // 가슴에서 얼굴까지 (왼쪽 +)
 // 어깨 (공 관절): 오일러 굽힘·벌림은 팔을 90° 넘게 들면 뒤엉킨다 (머리 위로 든 팔이 「굽힘 -60°」로 읽혀 멈춤).
 // 그래서 어깨는 가슴 기준 위팔 방향으로 잰다: 들림 e (아래로 내린 팔 0°, 머리 위 180°)와 방향 φ (앞 0°, 바깥 90°, 뒤 ±180°, 안쪽 -90°).
 // 방향마다 들 수 있는 끝 L(φ): 앞(굽힘) 180, 옆(벌림) 180, 뒤(젖힘) 60, 안쪽(모음) 40은 체형 파일 범위.
@@ -116,6 +119,7 @@ function checks() {
     const val = sp ? `숙임 ${a.flex.toFixed(0)}°, 옆 ${a.abduct.toFixed(0)}°, 비틀림 ${a.twist.toFixed(0)}°` : b === 'clavicle' ? `올림 ${a.flex.toFixed(0)}°, ${a.abduct * sg < 0 ? '내밈 ' + (-a.abduct * sg).toFixed(0) : '모음 ' + (a.abduct * sg).toFixed(0)}°` : `굽힘 ${a.flex.toFixed(0)}°`;
     if (msgs.length) { out.push([(s ? KO[s] : '') + KO[b] + ': ' + msgs.join(', ') + ` (${val})`, 'bad']); bad.add(i); }
   }
+  { const t = neckTwist(); if (Math.abs(t) > NECK_TW + 4) { out.push([`목·머리: 합쳐서 너무 비틂 (${Math.abs(t).toFixed(0)}°, 한도 ${NECK_TW}°)`, 'bad']); bad.add(IDX.neck); } }
   // 손가락 (자세 values): HR 표 (손가락 굽힘 묶음, 마디 몫, 벌림, 엄지 세 축)
   for (const [k, v] of Object.entries(pose.values || {})) { const m = /^hand\.(left|right)\.(.+)$/.exec(k); if (!m) continue; const r = handRange(m[2]); if (!r) continue;
     if (v < r[0] - 4 || v > r[1] + 4) out.push([KO[m[1]] + '손 ' + r[2] + ': 범위 밖 (' + v + ', ' + r[0] + '~' + r[1] + ')', 'bad']); }
