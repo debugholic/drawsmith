@@ -1,0 +1,117 @@
+"""`light`와 `skins` 명령 (ARCHITECTURE.md D-27). cli.py는 여기로 넘기기만 한다."""
+from __future__ import annotations
+
+import json
+import sys
+import time
+
+
+def part_of(text: str) -> list[float]:
+    v = [float(x) for x in text.split(",")]
+    if len(v) != 4 or not (0 <= v[0] < v[2] <= 1 and 0 <= v[1] < v[3] <= 1):
+        raise ValueError(text)
+    return v
+
+
+def add_parsers(sub) -> None:
+    for name, text in (("light", "장면 파일 → 빛을 계산한 그림 (D-27)"), ("skins", "살갗만 바꾼 그림을 한 줄로 늘어놓기 (D-27)")):
+        s = sub.add_parser(name, help=text)
+        s.add_argument("scene", metavar="장면파일")
+        s.add_argument("-o", "--out", required=True, metavar="그림파일", help=".png 또는 .jpg")
+        s.add_argument("--when", metavar="때", help="장면 파일의 times에 적은 때")
+        s.add_argument("--rays", type=int, metavar="N", help="화소마다 쏘는 빛의 수. 적으면 빠르고 거칠다")
+        s.add_argument("--scale", type=float, default=1.0, metavar="배", help="그림 크기의 배수. 살필 때는 0.5")
+        s.add_argument("--part", type=part_of, default=[0, 0, 1, 1], metavar="x0,y0,x1,y1", help="그림에서 뽑을 자리 (0~1)")
+        s.add_argument("--as", dest="style", choices=("photo", "tone", "shape"), default="photo", help="사진, 명암만, 모양만")
+        if name == "light":
+            s.add_argument("--save-cells", metavar="NPZ", help="뽑은 값을 남긴다")
+            s.add_argument("--cells", metavar="NPZ", help="남겨 둔 값으로 마무리만 다시 한다")
+        else:
+            s.add_argument("--try", dest="tries", type=lambda v: v.split(","), metavar="이름,…", help="견줄 살갗. 기본은 모두")
+        s.add_argument("--json", action="store_true")
+
+
+def shoot(scene, rays, scale, part):
+    """(점을 지운 색, 화소마다의 값)."""
+    w, h, cam = scene.view(scale, part)
+    c, d = scene.d["camera"], scene.d
+    light = scene.load()
+    cells = light.render(cam, w, h, rays or d.get("rays", 32), d.get("bounces", 5), c.get("lens", 0), c.get("focus", 1), 0 if "mesh" in c else scene.photo["far"])
+    return light.calm(cells, scene.calm), cells
+
+
+def _light(args) -> dict:
+    import numpy as np
+
+    from . import finish, image
+    from .engine import LightError
+    from .scene import Scene
+
+    scene = Scene(args.scene, args.when)
+    if args.cells:
+        try:
+            z = np.load(args.cells)
+            color, cells, part = z["color"], z["cells"], z["part"].tolist()
+        except (OSError, KeyError, ValueError):
+            raise LightError("--save-cells로 남긴 파일이 아닙니다.", args.cells) from None
+    else:
+        part = args.part
+        color, cells = shoot(scene, args.rays, args.scale, part)
+    if args.save_cells:
+        np.savez(args.save_cells, color=color, cells=cells, part=part)
+    img, more = finish.finish(scene, args.style, color, cells, part)
+    image.save(args.out, img)
+    return {"size": [img.shape[1], img.shape[0]], **more, "warnings": scene.warnings()}
+
+
+def _skins(args) -> dict:
+    import numpy as np
+
+    from . import finish, image, skin, surface
+    from .engine import LightError
+    from .scene import Scene
+
+    names, warnings = args.tries or list(surface.SKINS), []
+    for name in names:
+        skin.who(name)
+    row, gain = [], None
+    for name in names:
+        scene = Scene(args.scene, args.when)
+        worn = [t for t in scene.d["things"] if "skin" in t]
+        if not worn:
+            raise LightError("살갗을 입힌 것이 장면에 없습니다.", "things")
+        for t in worn:
+            t["skin"] = name
+        if scene.photo["gain"] is None:              # 밝기가 같아야 살색을 견줄 수 있다. 첫 그림의 밝기를 끝까지 쓴다
+            scene.photo["gain"] = gain
+        img, more = finish.finish(scene, args.style, *shoot(scene, args.rays, args.scale, args.part), args.part)
+        gain, warnings = more.get("gain"), scene.warnings()
+        row += [np.full((len(img), 8, 3), 255, "u1"), img]
+    img = np.hstack(row[1:])
+    image.save(args.out, img)
+    return {"size": [img.shape[1], img.shape[0]], "skins": names, "warnings": warnings}
+
+
+def run(args) -> int:
+    """성공하면 0, 장면 파일이나 실행 환경의 잘못이면 1."""
+    from .engine import LightError
+
+    t0 = time.perf_counter()
+    try:
+        info = _light(args) if args.command == "light" else _skins(args)
+    except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        message, where = getattr(exc, "message", f"값이 형식에 맞지 않습니다 ({type(exc).__name__}: {exc})"), getattr(exc, "where", "")
+        if args.json:
+            print(json.dumps({"ok": False, "command": args.command, "error": message, "where": where}, ensure_ascii=False))
+        else:
+            print(f"drawsmith {args.command}: {where + ': ' if where else ''}{message}", file=sys.stderr)
+        return 1
+    dt = round(time.perf_counter() - t0, 2)
+    if args.json:
+        print(json.dumps({"ok": True, "command": args.command, "out": args.out, **info, "seconds": dt}, ensure_ascii=False))
+    else:
+        for w in info["warnings"]:
+            print("주의:", w, file=sys.stderr)
+        more = f", 왼쪽부터 {', '.join(info['skins'])}" if "skins" in info else f", 밝기 {info['gain']}" if "gain" in info else ""
+        print(f"{args.command}: {info['size'][0]}x{info['size'][1]}{more} → {args.out} ({dt}초)")
+    return 0

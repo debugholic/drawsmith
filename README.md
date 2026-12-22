@@ -12,6 +12,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 2D 윤곽 도형, 폴리곤 클리핑, 브러시 선, 지우개, 레이어, 종이를 제공합니다.
 - 그림은 선, 지우개 획, 기준점, 레이어로 된 그림 파일(JSON) 하나로 남습니다.
 - 모든 선에는 ID가 있고, 넣을 때 붙인 출처를 조회할 수 있게 합니다.
+- 자체 빛 엔진으로 입체 몸과 배경의 사진·명암 그림을 내고, 메시에 사람 살갗을 입힙니다.
 - 측정과 규칙 파일 평가, 이미지 회귀 검사를 제공합니다. 체형, 자세, 규칙 값은 도구에 넣지 않습니다.
 
 ## 실행
@@ -28,6 +29,30 @@ python3 -m unittest
 ```
 
 결정성은 `requirements.lock`에 적힌 환경(Python 3.14.6, numpy 2.4.6, Pillow 12.2.0, macOS arm64 또는 x86_64)에서만 보장합니다. 다른 환경에서는 픽셀이 조금 다를 수 있습니다.
+
+## 빛과 살갗
+
+`light`는 장면 파일을 읽어 빛을 계산합니다. 처음 한 번은 C++ 번역기로 엔진을 만듭니다(맥: `xcode-select --install`).
+
+```json
+{"format": "drawsmith.scene/1", "size": [900, 1200],
+ "camera": {"at": [1.9, -3.4, 1.2], "look": [0.1, 0.1, 1.0], "view": 36},
+ "sky": {"sun": [14, 215]},
+ "things": [{"use": "ground", "material": "concrete", "area": [-30, 30, -30, 30]},
+            {"use": "mesh", "file": "mesh.json", "skin": "tan",
+             "cover": ["spine04", "spine05", "pelvis.*", "upperleg0*"]}]}
+```
+
+```
+python3 -m drawsmith light scene.json -o photo.png --rays 8 --scale 0.5     # 거칠게 살피기
+python3 -m drawsmith light scene.json -o tone.png --as tone                  # 명암만
+python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
+```
+
+- `mesh.json`은 `body` 명령의 결과입니다. `cover`는 옷으로 덮을 뼈 이름이고, 살갗을 입힐 때 꼭 적습니다.
+- 살갗은 `tan`, `fair`, `dark`, `young`, `old`가 있고 `{"like": "fair", "freckle": 3}`처럼 몇 값만 바꿀 수 있습니다.
+- 카메라를 `{"mesh": "mesh.json"}`으로 적으면 `outline`이 낸 선과 같은 자리에 놓입니다.
+- 빛 그림은 같은 기계에서 같은 장면이면 픽셀이 같고, 칩이 다르면 조금 다를 수 있습니다.
 
 ## 문서
 

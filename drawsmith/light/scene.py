@@ -1,0 +1,238 @@
+"""장면 파일(`drawsmith.scene/1`)을 읽어 빛 엔진에 넘긴다 (ARCHITECTURE.md D-27).
+
+    {"format": "drawsmith.scene/1", "size": [900, 1200],
+     "camera": {"at": [0.4, -3.2, 1.4], "look": [0, 0, 1.1], "view": 34},
+     "sky": {"sun": [12, 250], "haze": 0.8, "gain": 17},
+     "things": [{"use": "ground", "material": "concrete", "area": [-20, 20, -20, 20]},
+                {"use": "mesh", "file": "mesh.json", "skin": "tan", "cover": ["pelvis.*", "upperleg*"]}],
+     "photo": {"gain": 0.5}, "times": {"sunset": {"sky": {"sun": [4, 250]}}}}
+
+장면 좌표는 x 오른쪽(동), y 뒤(북), z 위이고 단위는 m이다. 몸의 앞은 -y를 본다.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+from drawsmith.geometry.camera import Camera
+
+from . import body, image, shape, skin, sky
+from .engine import KINDS, MAT, Light, LightError
+from .surface import MATERIALS
+
+FORMAT = "drawsmith.scene/1"
+KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "rays", "bounces", "calm", "times"}
+THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
+          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "smooth", "material", "cloth"}}
+CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
+SKY = {"sun", "haze", "gain", "even"}
+PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
+         "far": 9000, "key": 0.5, "gain": None, "clouds": 0, "cloud_sun": [2.5, 2.42, 2.3], "cloud_shade": [0.7, 0.76, 0.88]}
+"""사진 마무리의 기본값. curve = 빨강·초록·파랑마다 (밝기, 굽음), far = 공기 때문에 흐려지는 거리(m), gain이 없으면 key에 맞춰 밝기를 정한다."""
+PLAIN = {"kind": "plain", "color": [0, 0, 0], "dark": [0.1, 0.085, 0.065], "rough": 0.6, "metal": 0, "stain": 0, "stain_scale": 3, "bump": None, "shadow": True,
+         "from": 0.48, "to": 0.75, "squash": 0.35, "octaves": 8,      # 얼룩: 번지기 시작하는 값과 다 덮는 값, 세로로 늘어진 정도, 잔 정도
+         "gloss": 0.075, "glow": [0, 0, 0],                            # 유리의 흐림, 스스로 내는 빛
+         "under": [0.0008, 0.00038, 0.00022], "shine": 0.04}           # 살 안으로 번지는 거리(m), 똑바로 볼 때 겉에서 튀는 몫
+SUN_SIZE = math.radians(0.266)
+FAR_EYE = 400.0              # 직교 투영을 흉내 낼 때 물러서는 거리(m). 이만큼 떨어지면 원근 차이가 1/400 아래다
+
+
+def layer(under: dict, over: dict) -> dict:
+    """under 위에 over를 덮는다. 묶음 안의 항목은 하나씩 덮는다."""
+    out = dict(under)
+    for k, v in over.items():
+        out[k] = layer(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def known(d, keys: set, where: str) -> None:
+    if not isinstance(d, dict):
+        raise LightError("객체여야 합니다.", where)
+    if lost := sorted(set(d) - keys):
+        raise LightError(f"모르는 항목: {', '.join(lost)}", where)
+
+
+class Scene:
+    def __init__(self, path, when: str | None = None):
+        """when = 장면 파일의 times에 적은 때(낮, 해 질 녘 같은 것). 그때의 값이 위에 덮인다."""
+        self.path = Path(path)
+        d = self.read(self.path)
+        if not isinstance(d, dict) or d.get("format") != FORMAT:
+            raise LightError(f"format은 {FORMAT!r}이어야 합니다.", "format")
+        known(d, KEYS, "장면")
+        times = d.pop("times", {})
+        if when is None and times:
+            when = next(iter(times))
+        if when is not None:
+            if when not in times:
+                raise LightError(f"없는 때입니다: {when!r} (장면에 적힌 때: {', '.join(times) or '없음'})", "times")
+            d = layer(d, times[when])
+        for k in ("camera", "sky", "things"):
+            if k not in d:
+                raise LightError("필요한 항목이 없습니다.", k)
+        known(d["camera"], CAMERA, "camera")
+        known(d["sky"], SKY, "sky")
+        known(d.get("photo", {}), set(PHOTO), "photo")
+        for i, t in enumerate(d["things"]):
+            if not isinstance(t, dict) or t.get("use") not in THINGS:
+                raise LightError(f"use는 {', '.join(THINGS)} 가운데 하나여야 합니다.", f"things[{i}]")
+            known(t, THINGS[t["use"]] | {"use"}, f"things[{i}]")
+        self.d, self.photo, self.meshes = d, {**PHOTO, **d.get("photo", {})}, {}
+        self.mats = layer(MATERIALS, d.get("materials", {}))
+        for name, m in self.mats.items():
+            known(m, set(PLAIN), f"materials.{name}")
+            if m.get("kind", "plain") not in KINDS:
+                raise LightError(f"kind는 {', '.join(KINDS)} 가운데 하나여야 합니다.", f"materials.{name}")
+        self.sun, self.heat, self._sky = None, None, None
+        self.at, self.corner, self.across, self.down, self.size = self._camera()
+
+    @staticmethod
+    def read(path: Path):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise LightError("파일이 없습니다.", str(path)) from None
+        except json.JSONDecodeError as exc:
+            raise LightError(f"JSON이 아닙니다: {exc}", str(path)) from None
+
+    def mesh(self, name: str) -> dict:
+        """장면 파일이 있는 폴더 기준의 메시 파일."""
+        if name not in self.meshes:
+            m = self.read(self.path.parent / Path(name).expanduser())
+            body.check(m, name)
+            self.meshes[name] = m
+        return self.meshes[name]
+
+    @property
+    def calm(self) -> float:
+        """점을 지우는 세기. 살결처럼 잔 무늬가 중요하면 낮춘다."""
+        return self.d.get("calm", 1.7 if any("skin" in t for t in self.d["things"]) else 2.5)
+
+    # ---------- 카메라
+    @staticmethod
+    def place(t: dict) -> tuple[np.ndarray, np.ndarray]:
+        a = math.radians(t.get("turn", 0))
+        c, s = math.cos(a), math.sin(a)
+        return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]), np.array(t.get("at", [0, 0, 0]), float)
+
+    def _camera(self):
+        """(눈 자리, 왼쪽 위 모서리로 가는 시선, 가로 전체, 세로 전체, 그림 크기)."""
+        c = self.d["camera"]
+        if "mesh" in c:
+            if lost := set(c) - {"mesh"}:
+                raise LightError(f"mesh와 함께 쓸 수 없는 항목: {', '.join(sorted(lost))}", "camera")
+            t = next((t for t in self.d["things"] if t.get("file") == c["mesh"]), None)
+            if t is None:
+                raise LightError(f"things에 없는 메시 파일입니다: {c['mesh']!r}", "camera.mesh")
+            k, unit = self.mesh(c["mesh"])["camera"], t.get("unit", 0.24)
+            size = self.d.get("size") or k.get("size")
+            if not size:
+                raise LightError("메시 파일에 종이 크기가 없으니 size를 적어야 합니다.", "size")
+            eye, (r, move) = Camera(k["yaw"], k["pitch"], tuple(k["target"])), self.place(t)
+            fwd, right, up = (body.turned(v) @ r.T for v in (eye.forward, eye.right, eye.up))
+            step = unit / k["scale"] / FAR_EYE                      # 화소 하나의 폭
+            middle = body.turned(np.array(eye.target)) * unit @ r.T + move
+            corner = fwd - right * k["origin"][0] * step + up * k["origin"][1] * step
+            return middle - fwd * FAR_EYE, corner, right * size[0] * step, -up * size[1] * step, size
+        for k in ("at", "look"):
+            if k not in c:
+                raise LightError("필요한 항목이 없습니다.", f"camera.{k}")
+        size = self.d.get("size", [900, 1200])
+        at, look = np.array(c["at"], float), np.array(c["look"], float)
+        fwd = look - at
+        if np.linalg.norm(fwd) < 1e-6 or np.hypot(fwd[0], fwd[1]) < 1e-6:
+            raise LightError("look은 at과 다르고, 바로 위나 바로 아래가 아니어야 합니다.", "camera.look")
+        fwd /= np.linalg.norm(fwd)
+        right = shape.unit(np.cross(fwd, [0, 0, 1]))
+        up, a = np.cross(right, fwd), math.radians(c.get("roll", 0))
+        right, up = right * math.cos(a) + up * math.sin(a), up * math.cos(a) - right * math.sin(a)
+        high = math.tan(math.radians(c.get("view", 35)) / 2)
+        wide = high * size[0] / size[1]
+        return at, fwd - right * wide + up * high, right * 2 * wide, -up * 2 * high, size
+
+    def rays(self, width: int, height: int, part) -> np.ndarray:
+        """화소마다의 시선(길이 1)."""
+        x0, y0, x1, y1 = part
+        u = x0 + (np.arange(width) + 0.5) / width * (x1 - x0)
+        v = y0 + (np.arange(height) + 0.5) / height * (y1 - y0)
+        return shape.unit(self.corner + u[None, :, None] * self.across + v[:, None, None] * self.down)
+
+    def view(self, scale: float, part) -> tuple[int, int, list]:
+        """(가로, 세로, 엔진에 넘길 카메라 12칸). part = 결과 그림에서 볼 자리(x0, y0, x1, y1, 0~1)."""
+        x0, y0, x1, y1 = part
+        w, h = max(round(self.size[0] * scale * (x1 - x0)), 1), max(round(self.size[1] * scale * (y1 - y0)), 1)
+        o = self.corner + self.across * x0 + self.down * y0
+        return w, h, [*self.at, *o, *(self.across * (x1 - x0) / w), *(self.down * (y1 - y0) / h)]
+
+    # ---------- 하늘
+    def sky_image(self) -> np.ndarray:
+        """하늘 한 장. 해의 높이와 방위(sun)로 계산하거나, 사방이 고른 빛(even)."""
+        if self._sky is None:
+            k = self.d["sky"]
+            if "even" in k:
+                self._sky = np.full((64, 128, 3), k["even"], "f4")
+            elif "sun" in k:
+                self._sky, self.sun, self.heat = sky.sky(*k["sun"], k.get("haze", 1.5), k.get("gain", 17))
+            else:
+                raise LightError("sun(해의 높이, 방위) 또는 even(고른 빛의 세기)이 있어야 합니다.", "sky")
+        return self._sky
+
+    def sky_at(self, d: np.ndarray) -> np.ndarray:
+        """방향마다 하늘의 밝기."""
+        img = self.sky_image()
+        x = (0.5 - np.arctan2(d[..., 1], d[..., 0]) / (2 * np.pi)) % 1 * img.shape[1] - 0.5
+        return image.read(img, x, np.arccos(np.clip(d[..., 2], -1, 1)) / np.pi * img.shape[0] - 0.5, wrap_x=True)
+
+    # ---------- 엔진에 넣기
+    def table(self, names: list[str]) -> np.ndarray:
+        out = np.zeros(len(names), MAT)
+        for i, n in enumerate(names):
+            m = {**PLAIN, **self.mats[n]}
+            bump = m["bump"] if m["bump"] is not None else 0.002 if m["kind"] == "glass" else 0
+            out[i] = (m["color"], m["dark"], m["rough"], m["metal"], m["stain"], m["stain_scale"], KINDS.index(m["kind"]), -1, bump, m["shadow"], m["from"], m["to"],
+                      m["squash"], 0, 0, m["gloss"], m["glow"], m["octaves"], m["under"], m["shine"])
+        return out
+
+    def warnings(self) -> list[str]:
+        """살갗이 밀랍처럼 보이게 하는 값."""
+        out = []
+        for t in self.d["things"]:
+            if "skin" in t:
+                name = t.get("material", "skin")
+                if name in self.mats:
+                    out += [w for w in skin.warnings(name, {**PLAIN, **self.mats[name]}, self.calm) if w not in out]
+        return out
+
+    def load(self) -> Light:
+        shapes = []
+        for i, t in enumerate(self.d["things"]):
+            where = f"things[{i}]"
+            if t["use"] == "mesh":
+                if "file" not in t:
+                    raise LightError("필요한 항목이 없습니다.", f"{where}.file")
+                shapes.append((body.build(self.mesh(t["file"]), t, where), t))
+                continue
+            for k in THINGS[t["use"]]:
+                if k not in t:
+                    raise LightError("필요한 항목이 없습니다.", f"{where}.{k}")
+            tri = shape.boxes(t["items"]) if t["use"] == "boxes" else shape.ground(*t["area"])
+            shapes.append(({t["material"]: (tri, np.zeros((len(tri), 4)), None)}, {}))
+        if not shapes:
+            raise LightError("놓을 것이 하나도 없습니다.", "things")
+        used = sorted({m for s, _ in shapes for m in s})
+        if lost := [m for m in used if m not in self.mats]:
+            raise LightError(f"재질표에 없는 재질: {', '.join(lost)}", "materials")
+        light = Light()
+        light.materials(self.table(used))
+        for s, _ in shapes:
+            bend = np.concatenate([np.zeros((len(v), 18)) if r is None else r for _, v, r in s.values()])
+            light.mesh(np.concatenate([t.reshape(-1, 9) for t, _, _ in s.values()]), np.concatenate([np.full(len(v), used.index(m)) for m, (_, v, _) in s.items()]),
+                       np.concatenate([v for _, v, _ in s.values()]), bend if any(r is not None for _, _, r in s.values()) else None)
+        light.copies(np.arange(len(shapes)), [(*t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for _, t in shapes])
+        light.sky(self.sky_image())
+        if self.sun is not None and self.heat.max() > 0:
+            light.sun(self.sun, self.heat, SUN_SIZE)
+        return light
