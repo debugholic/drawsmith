@@ -72,6 +72,20 @@ class SketchTest(unittest.TestCase):
         self.assertGreater(P[:, 0].min(), 145)
         self.assertEqual(sketch.layers(opt), ["hatch"])
 
+    def test_hatch_wraps_around_a_pole(self):
+        th = np.linspace(0, 2 * np.pi, 96, endpoint=False); ys = np.linspace(-1.2, 1.2, 60)   # 세로 기둥
+        V = np.array([[0.6 * np.sin(t), y, 0.6 * np.cos(t)] for y in ys for t in th]); T = []
+        for i in range(59):
+            for j in range(96):
+                a, b, c, e = i * 96 + j, i * 96 + (j + 1) % 96, (i + 1) * 96 + j, (i + 1) * 96 + (j + 1) % 96
+                T += [[a, b, c], [b, e, c]]
+        sc = sketch.Scene([{"name": "body", "V": V, "C": np.full((len(V), 3), 0.7), "J": np.zeros(len(V), np.uint8), "T": np.array(T)}], CAM, CAM["size"])
+        x, y = sketch.form_field(sc, 3.0, 90.0, 1.0)   # 기울 방향(세로)을 주어도 기둥을 감는 가로로
+        self.assertGreater(np.abs(x[150, 130:170]).min(), 0.95)
+        lines = sketch.flow_lines(sc.mask, (x, y), 0.0, 8, 20, 200)
+        self.assertGreater(len(lines), 10)
+        self.assertGreater(np.median([abs(P[-1, 0] - P[0, 0]) / sketch.length(P) for P in lines]), 0.9)
+
     def test_same_input_same_strokes(self):
         a, b = (sketch.strokes(sketch.Scene([ball()], CAM, CAM["size"]), sketch.settings(None)) for _ in range(2))
         self.assertEqual(json.dumps(a), json.dumps(b))

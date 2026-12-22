@@ -21,7 +21,7 @@ DEFAULTS = {
     "crease": {"layer": "line", "width": [0.8, 2.4], "alpha": 0.8, "min_px": 16.0, "sigma": 2.2, "low": 0.010, "high": 0.022, "parts": {}},   # parts: {덩어리 이름: 그 덩어리에서만 달리 쓸 값}
     "hair": {"layer": "hair", "width": 1.5, "alpha": 0.8, "keep": {"top": 0.5, "side": 0.35, "brow": 1.0}},
     "tone": {"layer": "tone", "dark": 0.45, "step": 1.6, "width": 1.9, "alpha": 0.9},
-    "hatch": None,   # {"layer", "light": [x, y, z], "levels": [{"below", "angle", "step", "width", "alpha"}]}
+    "hatch": None,   # {"layer", "light": [x, y, z], "follow": 살을 따라 휘는 몫 0~1, "levels": [{"below", "angle", "turn", "step", "width", "alpha"}]}
     "brush": {"taper": [0.12, 0.18], "jitter": 0.18},
 }
 
@@ -323,6 +323,61 @@ def scan_lines(flag, step, angle, min_px, rng_gap=1):
     return out
 
 
+def form_field(sc: Scene, sigma: float, angle: float, follow: float):
+    """칸마다 빗금의 방향 (화면 단위 벡터 x, y). 살이 가장 크게 휘는 쪽, 곧 팔다리를 감는 쪽을 따른다.
+
+    화면에서 한 걸음 옮길 때 법선이 바뀌는 크기를 그때의 입체 걸음 길이로 나눈 값이 가장 큰 방향이다 (일반 고윳값).
+    평평해서 방향이 뚜렷하지 않은 자리는 angle(도) 쪽으로 기운다.
+    """
+    m = np.maximum(gauss(sc.mask.astype(float), sigma), 1e-6)
+    N = [gauss(sc.n @ a * sc.mask, sigma) / m for a in (sc.cam.right, sc.cam.up, sc.tocam)]
+    L = np.maximum(np.sqrt(sum(x * x for x in N)), 1e-6); nx, ny, nz = (x / L for x in N); nz = np.maximum(nz, 0.15)
+    dx = [np.gradient(x, axis=1) for x in (nx, ny, nz)]; dy = [np.gradient(x, axis=0) for x in (nx, ny, nz)]
+    s2 = sigma * 1.5; a11 = gauss(sum(x * x for x in dx), s2); a22 = gauss(sum(x * x for x in dy), s2); a12 = gauss(sum(x * y for x, y in zip(dx, dy)), s2)
+    gx, gy = nx / nz, -ny / nz; b11, b22, b12 = 1 + gx * gx, 1 + gy * gy, gx * gy          # 화면 y는 아래
+    # B = R^T R로 풀어 보통 고윳값 문제로 (R은 위 삼각)
+    r11 = np.sqrt(b11); r12 = b12 / r11; r22 = np.sqrt(np.maximum(b22 - r12 * r12, 1e-9))
+    c11 = a11 / b11; c12 = (a12 - r12 * a11 / r11) / (r11 * r22); c22 = (a22 - 2 * r12 / r11 * a12 + (r12 / r11) ** 2 * a11) / (r22 * r22)
+    th = 0.5 * np.arctan2(2 * c12, c11 - c22); u, v = np.cos(th), np.sin(th); y = v / r22; x = (u - r12 * y) / r11
+    h = np.maximum(np.hypot(x, y), 1e-9); x, y = x / h, y / h; dif = np.hypot(c11 - c22, 2 * c12); conf = dif / np.maximum(c11 + c22, 1e-12) * np.clip((c11 + c22) * (sc.scale / 2.5) ** 2, 0, 1)
+    a = math.radians(angle); fx, fy = math.cos(a), -math.sin(a); w = follow * conf * sc.mask; e = (1 - follow) + 0.12
+    t11, t12, t22 = (gauss(w * p, s2) + e * q for p, q in ((x * x, fx * fx), (x * y, fx * fy), (y * y, fy * fy)))
+    th = 0.5 * np.arctan2(2 * t12, t11 - t22)
+    return np.cos(th), np.sin(th)
+
+
+def flow_lines(flag, field, turn, step, min_px, max_px):
+    """방향을 따라 흐르는 선들로 참인 자리를 고르게 메운다. 선끼리는 step px쯤 떨어진다."""
+    H, W = flag.shape; c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn)); fx, fy = field[0] * c + field[1] * s, field[1] * c - field[0] * s
+    busy = np.zeros((H, W), bool); R = max(1, int(round(step * 0.8))); q = np.arange(-R, R + 1); oy, ox = np.nonzero(q[:, None] ** 2 + q[None] ** 2 <= (step * 0.8) ** 2); oy, ox = oy - R, ox - R; out = []
+
+    def walk(x, y, sg):
+        pts = []; pd = None
+        for _ in range(int(max_px / 2)):
+            i, j = int(y), int(x); dx, dy = fx[i, j], fy[i, j]
+            if pd is None:
+                dx, dy = dx * sg, dy * sg
+            elif dx * pd[0] + dy * pd[1] < 0:
+                dx, dy = -dx, -dy
+            x, y = x + 2 * dx, y + 2 * dy; pd = (dx, dy); i, j = int(y), int(x)
+            if not (0 <= i < H and 0 <= j < W and x >= 0 and y >= 0) or not flag[i, j] or busy[i, j]:
+                break
+            pts.append((x, y))
+        return pts
+
+    g = max(2, int(step)); ys, xs = np.mgrid[g // 2:H:g, g // 2:W:g]; ys, xs = ys.ravel(), xs.ravel()
+    k = flag[ys, xs]; ys, xs = ys[k], xs[k]; order = np.argsort((np.arange(len(ys)) * 0.6180339887498949) % 1, kind="stable")   # 흩어진 차례로 심어 줄이 생기지 않게
+    for t in order:
+        x, y = float(xs[t]) + 0.5, float(ys[t]) + 0.5
+        if busy[int(y), int(x)]:
+            continue
+        P = np.array(walk(x, y, -1)[::-1] + [(x, y)] + walk(x, y, 1))
+        if len(P) < 3 or 2 * len(P) < min_px:
+            continue
+        out.append(P); I = (P[:, 1].astype(int)[:, None] + oy).ravel(); J = (P[:, 0].astype(int)[:, None] + ox).ravel(); m = (I >= 0) & (I < H) & (J >= 0) & (J < W); busy[I[m], J[m]] = True
+    return out
+
+
 # ---------- 선으로 ----------
 
 def strokes(sc: Scene, opt: dict) -> list[dict]:
@@ -342,9 +397,11 @@ def strokes(sc: Scene, opt: dict) -> list[dict]:
     if opt["hatch"]:
         o = opt["hatch"]; L = np.asarray(o["light"], float); L = L / np.linalg.norm(L); w3 = L[0] * sc.cam.right + L[1] * sc.cam.up + L[2] * sc.tocam
         lit = gauss(np.where(sc.mask, np.clip(sc.n @ w3, -1, 1), 1.0), o.get("smooth", 3.0)); body = sc.mask & ~sc.hairmask
+        follow = float(o.get("follow", 1.0)); field = form_field(sc, o.get("sigma", 5.0) * sc.scale / 300.0, o["levels"][0]["angle"], follow) if follow > 0 and o["levels"] else None
         for lv in o["levels"]:
-            for P in scan_lines(body & (lit < lv["below"]), lv["step"], lv["angle"], lv.get("min_px", 8), 2):
-                add(o["layer"], "hatch", P, lv["width"], lv["alpha"], {"taper": [0.2, 0.3], "jitter": 0.25, "wobble": 0.6})
+            flag = body & (lit < lv["below"]); f = {"taper": [0.25, 0.35], "jitter": 0.25, "wobble": 0.4}
+            for P in (scan_lines(flag, lv["step"], lv["angle"], lv.get("min_px", 8), 2) if field is None else flow_lines(flag, field, lv.get("turn", 0.0), lv["step"], lv.get("min_px", 12), lv.get("max_px", 220))):
+                add(o["layer"], "hatch", smooth_line(P, 2.0)[::3] if len(P) > 8 else P, lv["width"], lv["alpha"], f)
     if opt["crease"]:
         o = opt["crease"]
         for c in creases(sc, o):

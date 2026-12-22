@@ -187,7 +187,6 @@ print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘�
 # ---------- 쪽 ----------
 od = Path(ARGS.out); od.mkdir(parents=True, exist_ok=True)
 json.dump(mesh, open(od / "mesh.json", "w"))
-pack = {k: v for k, v in out.items() if k != "presets"}
 if ARGS.start: out["start"] = [float(x) for x in ARGS.start.split(",")]
 if ARGS.head: shutil.copyfile(ARGS.head, od / "head.json"); out["head"] = "head.json"
 if ARGS.head and ARGS.expr: shutil.copyfile(ARGS.expr, od / "expr.json"); out["expr"] = "expr.json"
@@ -199,7 +198,7 @@ for key, text in (("__SOLVER__", js(ENGINE, ("solver.js",))), ("__CHECKS__", js(
                   ("__APP__", js(HERE, ("bodytex.js", "app.js", "headview.js", "sculpt.js")))):
     page = page.replace(key, text)
 # 그림 도구(drawsmith figure)가 읽는 몸 꾸러미: 이 폴더의 pack.json + mesh·head·hair·expr.json
-json.dump({"format": "drawsmith.figurepack/1", **pack, "skeleton": data, "files": {k: f"{k}.json" for k in ("mesh", "head", "hair", "expr") if (od / f"{k}.json").exists() and (k == "mesh" or out.get(k))}}, open(od / "pack.json", "w"), ensure_ascii=False)
+json.dump({"format": "drawsmith.figurepack/1", **{k: v for k, v in out.items() if k != "presets"}, "skeleton": data, "files": {k: f"{k}.json" for k in ("mesh", "head", "hair", "expr") if (od / f"{k}.json").exists() and (k == "mesh" or out.get(k))}}, open(od / "pack.json", "w"), ensure_ascii=False)
 page = page.replace("__DATA__", json.dumps(out, ensure_ascii=False).replace("<", "\\u003c"))
 (od / "index.html").write_text(page, encoding="utf-8")
 print("→", od / "index.html", od / "mesh.json", file=sys.stderr)
