@@ -4,6 +4,12 @@ from __future__ import annotations
 MATERIALS = {
     "clay": {"color": [0.42, 0.41, 0.4], "rough": 0.55},
     "skin": {"kind": "skin", "color": [1, 1, 1], "rough": 0.52, "bump": 1.0, "shine": 0.036, "under": [0.0008, 0.00038, 0.00022]},
+    "flesh": {"color": [0.42, 0.2, 0.15], "rough": 0.35},
+    "eye": {"color": [1, 1, 1], "rough": 0.9, "shine": 0.004},
+    "cornea": {"kind": "glass", "color": [1, 1, 1], "rough": 0.03, "gloss": 0.04, "bump": 0, "shadow": False},
+    "hair": {"color": [0.03, 0.017, 0.01], "rough": 0.38},
+    "hair_pale": {"color": [0.3, 0.22, 0.15], "rough": 0.36},
+    "down": {"color": [0.45, 0.33, 0.22], "rough": 0.4},
     "shorts": {"color": [0.03, 0.034, 0.045], "rough": 0.8},
     "cloth": {"kind": "cloth", "color": [0.62, 0.57, 0.48]},
     "concrete": {"color": [0.27, 0.26, 0.235], "rough": 0.95, "stain": 1, "stain_scale": 0.5, "dark": [0.36, 0.345, 0.31], "from": 0.38, "to": 0.62},

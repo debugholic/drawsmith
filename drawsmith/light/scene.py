@@ -26,7 +26,7 @@ from .surface import MATERIALS
 FORMAT = "drawsmith.scene/1"
 KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "rays", "bounces", "calm", "times"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
-          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "smooth", "material", "cloth"}}
+          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "flesh", "smooth", "material", "cloth"}}
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
 SKY = {"sun", "haze", "gain", "even"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
@@ -213,7 +213,8 @@ class Scene:
             if t["use"] == "mesh":
                 if "file" not in t:
                     raise LightError("필요한 항목이 없습니다.", f"{where}.file")
-                shapes.append((body.build(self.mesh(t["file"]), t, where), t))
+                faces, strands = body.kept(self.mesh(t["file"]), t, where)
+                shapes += [(faces, t)] + ([(strands, t)] if strands else [])
                 continue
             for k in THINGS[t["use"]]:
                 if k not in t:
@@ -228,6 +229,9 @@ class Scene:
         light = Light()
         light.materials(self.table(used))
         for s, _ in shapes:
+            if all(isinstance(v, np.ndarray) for v in s.values()):              # 털
+                light.strands(np.concatenate(list(s.values())), np.concatenate([np.full(len(v), used.index(m)) for m, v in s.items()]))
+                continue
             bend = np.concatenate([np.zeros((len(v), 18)) if r is None else r for _, v, r in s.values()])
             light.mesh(np.concatenate([t.reshape(-1, 9) for t, _, _ in s.values()]), np.concatenate([np.full(len(v), used.index(m)) for m, (_, v, _) in s.items()]),
                        np.concatenate([v for _, v, _ in s.values()]), bend if any(r is not None for _, _, r in s.values()) else None)

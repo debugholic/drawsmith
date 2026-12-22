@@ -355,7 +355,20 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 재질과 살갗의 빛 성질(`surface.py`)과, 얼굴 기준점에 매인 주름 자리(`face.py`)는 도구가 갖는다. 체형·자세·그리는 규칙이 아니라 붓처럼 표면을 그리는 기능이고, 값은 장면 파일에서 덮어쓸 수 있다.
 - 결정성: 같은 기계에서 같은 장면이면 같은 픽셀이다. 칩이나 번역기가 다르면 소수점 끝자리가 달라 픽셀이 조금 다를 수 있다. 그림 파일(선) 렌더의 결정성(D-06)과는 별개이며, 회귀 기준 이미지에는 쓰지 않는다.
 - 마무리(`--as`)는 엔진이 낸 화소 값(색, 덮임, 바탕색, 면 방향, 거리, 공기)만 쓴다. `--save-cells`로 남기면 빛을 다시 계산하지 않고 `--cells`로 되풀이한다.
-- 다음: 머리·눈·털이 있는 인물, 건물·나무, 그림풍 마무리, 그래픽 칩(Metal) 사용.
+- 다음: 머리카락과 옷이 있는 인물, 건물·나무, 그림풍 마무리, 그래픽 칩(Metal) 사용.
+
+#### D-28 얼굴의 눈과 털 (2026-12-23 확정, 스펙 v3.2.0)
+기준점 68개(`marks`)를 아는 얼굴 메시에 눈알과 털을 붙여 가까이서 볼 수 있게 한다. 메시에는 눈알이 없고(뚫린 눈), 털은 올마다 선이라 면으로 만들 수 없다.
+
+| 선택지 | 장점 | 단점 |
+|---|---|---|
+| A. 눈과 털이 든 메시를 자산으로 받음 | 셈이 필요 없음 | 얼굴이나 표정이 바뀌면 맞지 않고, 눈길과 수염을 바꿀 수 없음 |
+| **B. 기준점과 눈알의 자리만 받아 셈으로 붙임 (채택)** | 어느 얼굴에도 맞고 값으로 바꿀 수 있음 | 기준점과 눈알 자리를 자산과 함께 적어 두어야 함 |
+
+- `eyes: [{"center", "radius"}, …]`(메시 좌표): 들어간 홍채, 핏줄이 비치는 흰자, 볼록한 맑은 각막. `gaze: [좌우, 위아래]`로 눈길, `squint: [위, 아래]`로 눈꺼풀을 감는다(도). 눈꺼풀은 눈알 겉으로 밀어내 파고들지 않게 한다. `flesh`에 적은 뼈의 면은 젖은 속살로 칠한다.
+- `hair: {"brows", "lashes", "beard", "down", "grey"}`: 눈썹, 속눈썹, 수염, 솜털의 숱과 옅은 올의 비율. 수염이 나는 자리의 살은 뿌리가 비쳐 어둡다.
+- 살갗과 털을 입힌 몸은 `$DRAW_WORK/light/body-*.npz`에 남겨, 카메라나 빛만 바꿀 때 다시 짓지 않는다. 여섯 개까지 두고 오래된 것부터 지운다.
+- 눈알의 짜임과 털이 나는 자리는 D-27과 같은 까닭으로 도구가 갖는다. 얼굴 메시, 기준점, 눈알 자리는 저장소 밖 자산이다.
 
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
@@ -368,7 +381,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing, figure |
 | figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17) | core, geometry |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
-| light | 장면 파일, 하늘·빛 계산, 살갗, 사진·명암 마무리 (D-27) | geometry |
+| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 사진·명암 마무리 (D-27, D-28) | geometry |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
 
@@ -386,7 +399,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
 | figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
-| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `surface.py`, `sky.py`, `finish.py`, `shape.py`, `image.py`, `command.py` |
+| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `surface.py`, `sky.py`, `finish.py`, `shape.py`, `image.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
 | data | `data/` | 번들 폰트 | `fonts/` |
@@ -513,7 +526,7 @@ graph TD
 | curves.py | `drawsmith/figure/` | 선 계획 `drawsmith.curves/1` 평가와 리포트, 탐색 후보 펼치기 `expand_tries` (D-17) | figure.curve, geometry.clip |
 | test_figure.py | `tests/` | 인물 계산 명령 검사. 합집합 바깥선, 굽음 측정, 모서리 다리, `skeleton --fit`, `mass`·`balance`, `curve` 모양·리포트·`--add` 바꿈·`--polygons`, `sheet --try`, 꺾인 자리(`corners`, `--corners`, `--marks`), 탐색 후보(`--tries`), `curves.add`, 측정식 `bend`·`reversals`·`join`, 오류 | unittest, cli, figure, check.expr, io.batch |
 | test_bodymesh.py | `tests/` | 몸 메시 검사. 시험 원기둥(뼈 둘)으로 놓기·aim·{side} 펼치기·배율·변형 목표, 윤곽선 폭과 결정성, 겹침 선, 폴리곤 파일 열린 선과 `curve` 선 출처, 오류 위치 | unittest, cli, geometry.clip |
-| test_light.py | `tests/` | 빛 엔진 검사 (D-27). 가까운 점 찾기와 전수 비교, 같은 장면 같은 그림, 명암, 마무리 되풀이, `outline`과 같은 픽셀 자리, 살갗 이름·색 차례·밀랍 경고, `cover` 필수와 경계, 얼굴 주름, 장면 파일 오류 위치 | unittest, numpy, Pillow, cli, light |
+| test_light.py | `tests/` | 빛 엔진 검사 (D-27). 가까운 점 찾기와 전수 비교, 같은 장면 같은 그림, 명암, 마무리 되풀이, `outline`과 같은 픽셀 자리, 살갗 이름·색 차례·밀랍 경고, `cover` 필수와 경계, 얼굴 주름, 눈알과 각막, 눈꺼풀, 털이 나는 자리, 남겨 둔 몸, 장면 파일 오류 위치 | unittest, numpy, Pillow, cli, light |
 | test_drawing.py | `tests/` | 그림 파일 검사 (t36). 검사 오류 위치, 저장·읽기 왕복과 같은 바이트, ID 중복 거부, `order`, 명령 묶음 전부 아니면 없음, CLI `--json` | unittest, drawing, io.batch, cli |
 | test_brush.py | `tests/` | 브러시 검사 (t21, AC "필압 떨림"). 같은 ID 같은 값, 다른 ID 다른 모양, 자기상관에 주기 없음·봉우리 간격 제각각, 꼭짓점 수와 무관, 패스별 차이와 진하기 나눔, 끝 가늘어짐, 키 검사, 권장 형식 밖 ID의 시드 | unittest, numpy, core.ids, render.brush, render.raster |
 | test_render.py | `tests/` | 렌더 검사 (t23, AC "결정성"). 2회 렌더와 별도 프로세스 같은 픽셀, 숨긴 레이어, `--layers`, 브러시 키 오류 경로, 브러시 없으면 래스터라이저와 같음, 라벨·종이가 잉크를 안 바꿈, 잉크 국소성, CLI 리포트 | unittest, numpy, Pillow, cli, drawing, render.compose, render.paper, render.raster |
@@ -605,6 +618,7 @@ graph TD
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 자세를 따라 솟는 모양(`pose`)이 몸 메시 뼈로도 켜짐. `bone`(뼈 이름)을 주면 그 뼈가 부모 뼈에 대해 쉬는 메시에서 돈 각으로 켜지고, 옮김은 그 뼈를 따라 돎. 손가락 마디처럼 자세 관절이 아닌 뼈의 굽힘에 씀 (굽힌 마디가 납작해지는 것을 메움). `skin`이 뼈 변환을 `MESH.boneT`에 남김. | 총사령관 | 주먹을 쥐면 마디가 오그라듦 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 살이 근육 사이를 메우는 빠르기가 근육량을 따라 늦어짐 (`COVER_MASS` 0.5: 근육량 1마다 다 메우는 체지방이 그 몫만큼 뒤로). 근육량 1에서는 전과 같음. 근육이 큰 몸은 살이 붙어도 가슴·어깨 덩어리의 경계가 남음. | 총사령관 | 벌크형(체지방 1.7)에서 가슴이 둥근 봉우리로 뭉개져 여성형으로 보임 |
 | 2026-12-23 | 설계·개발 | 스펙 v3.2.0 반영. D-27 빛 엔진과 살갗 확정, 명령 `light`·`skins`, `drawsmith/light/` 추가 | 사용자 | 빛을 외부 렌더러 없이 한 도구에서 다룬다 |
+| 2026-12-23 | 설계·개발 | D-28 얼굴의 눈과 털 확정. 장면 `mesh` 항목에 `eyes`·`gaze`·`squint`·`hair`·`flesh` 추가, 지은 몸을 남겨 다시 씀 | 사용자 | 빛 엔진 옮기기의 둘째 묶음 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 자세를 따라 켜지는 항목(`pose`)에 접힌 턱을 펴는 종류 추가. 항목에 `D` 대신 자리 지도 `M`을 주면, 마디 각을 따라 그 자리만 폄 (`its` 횟수, `keep` 1이면 부피 그대로·0이면 그냥 고름). | 총사령관 | 팔을 위로 들면 뒤 어깨 살이 등 위로 말려 층이 짐 |
 | 2026-12-21 | 개발 | tools/poseeditor 손 모양 틀: 주먹의 엄지(밖)를 끝과 끝 관절 두 점으로 맞춰 두 손가락을 가로질러 굽게 하고(`fitThumb`의 `goal2`, `THUMB_SIT` 0.9), 접은 손가락끼리 붙도록 벌림 값을 맞춤(`fitSpread`, `FIST_GAP` −0.08). | 총사령관 | 주먹 모양이 어색함: 엄지가 막대처럼 뻗고 손가락 사이가 벌어져 너클이 따로 놀음 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 뼈가 끌고 온 살을 펴는 단계(`skin`)에 점마다의 몫 `W`(0~1, 없으면 전부 1)를 받음. 몫이 0인 자리는 펴지 않고 뼈가 옮긴 그대로 둠. | 총사령관 | 굽힌 손가락이 납작해짐: 손가락처럼 가는 부위까지 넓게 펴서 굽힌 마디 두께가 25~40% 줄었음 |

@@ -111,7 +111,8 @@ def face(p, n, marks, seed=0, who=SKINS["tan"], beard=None, lips=None):
     nose, tip, chin, brow = lm[30], lm[33], lm[8], (lm[21] + lm[22]) / 2
     cheeks = [on(s * 4.2, nose[2] - .2) for s in (1, -1)]
     cheek = sum(near(c, 2.3, 1.9) for c in cheeks)
-    ears = np.clip(np.abs(x) - 7.2, 0, 1) * (np.abs(z - 3) < 4) * (np.abs(y) < 4)
+    side = lm[[0, 16]].mean(0)
+    ears = np.clip(np.abs(x) - np.abs(lm[[0, 16], 0]).mean() + .16, 0, 1) * ramp(np.abs(z - side[2] + .7), 4.4, 2.6) * ramp(np.abs(y - side[1] - 3.7), 4.4, 2.6)
     wings = near(lm[31], .55) + near(lm[35], .55)
     bulb, bridge, forehead = near(nose, 1.25, 1.1), near(lm[28], .9, 1.6), near(brow + [0, .3, 2.6], 4.2, 1.9)
     eyes = [(lm[a] + lm[b]) / 2 for a, b in ((36, 39), (42, 45))]
