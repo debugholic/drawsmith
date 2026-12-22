@@ -69,9 +69,9 @@ def wide(img: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def received(color: np.ndarray, cells: np.ndarray) -> np.ndarray:
-    """받은 빛의 양. 공기가 가린 몫을 되돌리고 바탕색으로 나눈다."""
+    """받은 빛의 양. 공기가 가린 몫을 되돌리고 바탕색과 겉에서 튀는 몫(0.04)으로 나눈다."""
     near = color / np.maximum(1 - cells[..., 12:13] / np.maximum(cells[..., 3:4], 1e-3), 0.05)
-    return middle(((near / np.maximum(cells[..., 4:7], 0.02)) @ LUMA).astype("f4"))
+    return middle(((near / (cells[..., 4:7] + 0.04)) @ LUMA).astype("f4"))
 
 
 def tone(color: np.ndarray, cells: np.ndarray) -> np.ndarray:
