@@ -10,7 +10,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import building, eyes, face, facade, hair, image, scene as S, shape, skin, town, tree
+from drawsmith.light import building, eyes, face, facade, finish, hair, image, scene as S, shape, skin, town, tree
 from drawsmith.light.engine import LightError, Points, gather
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
@@ -129,6 +129,19 @@ class Light(unittest.TestCase):
             run("light", s, "-o", self.out("d.png"), "--cells", cells, "--as", "drawing")
             dark.append(np.percentile(np.asarray(Image.open(self.out("d.png")), float).mean(-1)[ball_], 5))
         self.assertGreater(dark[1], dark[0] + 10)                                                    # depth를 낮추면 그늘이 옅다
+
+    def test_simple_smooths_shade_edge_and_drops_islands(self):
+        y, x = np.mgrid[:120, :160]
+        level = (x > 80 + 4 * np.sin(y / 2)).astype("f4")                                            # 잘게 구불거리는 경계
+        level[50:56, 30:36] = 1                                                                      # 어두운 쪽의 작은 섬
+        cells = np.zeros((120, 160, 13), "f4")
+        cells[..., 3], cells[..., 9], cells[..., 11] = 1, 1, 5
+        rough, clean = (finish.edge(level, 0.5, size, cells) > 0.5 for size in (0, 5))
+        self.assertTrue(rough[53, 33])
+        self.assertFalse(clean[:, :60].any())
+        self.assertTrue(clean[:, 100:].all())
+        at = lambda m: 160 - m[10:110].sum(1)                                                        # 줄마다 경계의 자리
+        self.assertLess(np.ptp(at(clean)), 3)
 
     def test_mesh_camera_matches_outline_pixels(self):
         things = [{**SCENE["things"][1], "at": [3, 1, 2], "turn": 30}]
