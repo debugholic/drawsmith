@@ -392,6 +392,16 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 장면 파일의 `drawing`(`cuts`, `depth`, `light`, `tint`, `vivid`, `line`, `ink`)으로 바꾼다. 계산한 그늘을 그대로 끊으면 사진보다 짙어 보이므로, `depth`(기본 0.5)만큼만 남기고 밝은 단의 밝기와 색 쪽으로 끌어당긴다. `--save-cells`로 남긴 값이 있으면 다시 뽑지 않고 마무리만 되풀이한다.
 - `--as tone`은 명암 습작, `--as drawing`은 완성 그림의 바탕이다. 화풍(S1~S3)의 선 맛과 데포르메는 이 마무리의 몫이 아니라 기존 선 계획의 몫이다.
 
+#### D-31 몸의 명암과 근육 선 (2026-12-23 확정, 스펙 v3.2.0)
+D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 셋이다. 하늘빛과 살 속으로 번진 빛이 완만한 굴곡을 묻고, 빛을 몇 단으로 끊으면 남은 굴곡마저 한 색으로 눌리고, 날카롭게 꺾인 곳에만 긋는 선은 근육의 갈래를 보지 못한다.
+
+- `form`(0~1): 메시로 놓은 몸에만, 해의 방향과 면의 방향으로 세운 명암을 그만큼 섞는다. 오목한 곳은 어둡게, 볼록한 곳은 밝게 한다. 드리운 그림자는 계산한 빛에서 읽어 되살린다. 단으로 끊은 명암과 부드러운 명암을 55:45로 섞는다.
+- `fold`(0~1): 면이 오목하게 접힌 골짜기에 선을 긋는다. 깊을수록 굵고 끝은 가늘게 빠진다. 폭은 장면의 mm로 재므로 그림 크기나 자세가 바뀌어도 같은 근육에 같은 선이 간다. 이목구비처럼 잔 곳에는 좁은 폭으로 본 선만 남긴다.
+- 선은 화소마다 정하지 않고 한 획으로 긋는다(`stroke.py`). 화소마다 정하면 계산의 작은 흔들림이 떨리는 선이 된다. 골짜기의 등마루를 센 곳부터 따라 걸어 한 줄로 잇고, 줄 전체를 매끄럽게 편 뒤, 굵기를 고르게 바꾸며 긋는다. 갈림길에서는 곧은 쪽을 잇고 옆 골짜기로 새지 않는다.
+- `form`이나 `fold`가 켜지면 몸의 윤곽, 손가락처럼 앞뒤로 겹친 자리, 몸과 천의 경계도 같은 방법으로 긋는다. 해의 반대쪽 윤곽은 굵게, 몸 안에서 겹친 자리는 가늘게 한다. 윤곽은 근육 선의 0.7배 굵기로 긋는다. 선의 빛깔은 검정이 아니라 명암까지 입힌 그 자리의 살색을 조금 짙게 한 것이다. 검은 윤곽은 몸을 오려 붙인 듯 보이게 하고, 한 가지 색으로 그은 선은 그늘에 묻힌다. `fold`를 0으로 두면 옅은 윤곽만 남고, 근육은 명암만으로 말한다. 눈처럼 바탕색이 갈리는 잔 선은 D-30의 선을 그대로 쓴다.
+- `fine`(정수): 그만큼 촘촘히 뽑아 선을 그은 뒤 줄인다. 화소마다 쏘는 빛은 제곱으로 나누므로 뽑는 시간은 비슷하다. `--save-cells`에는 촘촘한 값이 남으므로, 그림의 값은 `--as drawing`으로 뽑아 남긴다.
+- 기본값은 0, 0, 1이라 지금까지의 그림은 바뀌지 않는다. 몸을 그릴 때 1, 1, 2로 적는다.
+
 #### D-32 옷 입히기 (2026-12-23 확정, 스펙 v3.2.0)
 옷 파일(`drawsmith.garment/1`)과 몸 파일로 입힌 옷 한 벌을 만든다(`wear`). 어느 관절에 어떻게 두르는지는 옷 파일의 `rig`가 가리키는 두르기 파일(`drawsmith.rig/1`)이 적는다. 도구는 두르는 방식 셋(`fork` 두 갈래, `trunk` 몸통, `tube` 뻗은 것 하나)만 알고 부위 이름과 치수를 갖지 않는다. 옷마다 코드를 새로 쓰지 않는다. 옷의 모양과 치수는 옷 파일이, 천과 바느질의 솜씨는 도구가 갖는다.
 
@@ -416,7 +426,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing, figure |
 | figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17) | core, geometry |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
-| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 사진·그림·명암 마무리 (D-27, D-28, D-29, D-30) | geometry |
+| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 사진·그림·명암 마무리 (D-27, D-28, D-29, D-30, D-31) | geometry |
 | cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32) | light |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
@@ -436,7 +446,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
 | figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
-| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `shape.py`, `image.py`, `command.py` |
+| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `shape.py`, `image.py`, `command.py` |
 | cloth | `drawsmith/cloth/` | 옷 입히기 (D-32) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
@@ -660,6 +670,8 @@ graph TD
 | 2026-12-23 | 설계·개발 | D-28 얼굴의 눈과 털 확정. 장면 `mesh` 항목에 `eyes`·`gaze`·`squint`·`hair`·`flesh` 추가, 지은 몸을 남겨 다시 씀 | 사용자 | 빛 엔진 옮기기의 둘째 묶음 |
 | 2026-12-23 | 설계·개발 | D-29 배경 확정. 장면에 `building`·`tree`·`car`·`lamps`·`town`과 `night` 추가 | 사용자 | 빛 엔진 옮기기의 셋째 묶음 |
 | 2026-12-23 | 설계·개발 | D-30 그림 마무리 확정. `--as drawing`과 장면의 `drawing` 추가 | 사용자 | 빛 엔진 옮기기의 넷째 묶음 |
+| 2026-12-23 | 설계·개발 | D-31 몸의 명암과 근육 선 확정. 장면의 `drawing`에 `form`, `fold`, `fine` 추가 | 사용자 | 벗은 몸을 그리면 근육이 사라짐 |
+| 2026-12-23 | 개발 | D-31의 근육 선과 윤곽을 화소마다 정하지 않고 한 획으로 이어 긋도록 바꿈(`light/stroke.py`) | 사용자 | 선이 떨림 |
 | 2026-12-23 | 설계·개발 | D-32 옷 입히기 확정. 명령 `wear`, `drawsmith/cloth/`, 장면의 `garment`, 재질 `woven` 추가 | 사용자 | 옷마다 하나하나 고치지 않고 파일 하나와 명령 하나로 만든다 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 자세를 따라 켜지는 항목(`pose`)에 접힌 턱을 펴는 종류 추가. 항목에 `D` 대신 자리 지도 `M`을 주면, 마디 각을 따라 그 자리만 폄 (`its` 횟수, `keep` 1이면 부피 그대로·0이면 그냥 고름). | 총사령관 | 팔을 위로 들면 뒤 어깨 살이 등 위로 말려 층이 짐 |
 | 2026-12-21 | 개발 | tools/poseeditor 손 모양 틀: 주먹의 엄지(밖)를 끝과 끝 관절 두 점으로 맞춰 두 손가락을 가로질러 굽게 하고(`fitThumb`의 `goal2`, `THUMB_SIT` 0.9), 접은 손가락끼리 붙도록 벌림 값을 맞춤(`fitSpread`, `FIST_GAP` −0.08). | 총사령관 | 주먹 모양이 어색함: 엄지가 막대처럼 뻗고 손가락 사이가 벌어져 너클이 따로 놀음 |
