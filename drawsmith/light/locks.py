@@ -24,8 +24,9 @@ LOOK = {"seed": 3, "density": 200, "thick": 0.0048, "ragged": 0.55, "uneven": 0.
 """기본값. density = 1㎠에 난 올, thick = 올의 반지름(cm), ragged = 털이 나는 선의 들쭉날쭉함(cm), uneven = 길이의 고르지 않음, thin = 솎아 짧은 올의 비율,
 loose = 다발을 따르지 않는 올의 비율, frizz = 잔 흔들림, fly = 튀는 올의 비율, bundles = 다발의 크기마다 [크기 cm, 모이는 세기, 끝이 비끼는 정도],
 ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1)."""
-STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0}
-"""획의 기본값. wide = 맡는 자리의 넓이, tight = 다발이 모인 정도, curl = 감기는 반지름(cm)."""
+STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0}
+"""획의 기본값. wide = 맡는 자리의 넓이, tight = 다발이 모인 정도, curl = 감기는 반지름(cm),
+fill = 그 자리에 나는 올의 비율(0~1, 바싹 친 옆은 1보다 작게 적으면 살이 비친다)."""
 KEYS = {"format", "center", "line", "strokes"} | set(LOOK)
 SHADES = (0.34, 0.33, 0.21, 0.12)        # 올의 짙기 넷(lock0~lock3)이 나뉘는 비율
 BARE = "scalp"                           # 올 밑에 비치는 바탕의 재질
@@ -69,7 +70,7 @@ def check(d, where: str) -> dict:
             raise LightError("길에는 점이 둘 넘게 있어야 합니다.", f"{where}.{at}.path")
         number(s["path"], (len(s["path"]), 3), f"{at}.path")
         for k, v in STROKE.items():
-            number(s.get(k, v), (), f"{at}.{k}", 0.01 if k == "wide" else 0)
+            number(s.get(k, v), (), f"{at}.{k}", 0.01 if k == "wide" else 0, 1 if k == "fill" else np.inf)
     return out
 
 
@@ -108,7 +109,8 @@ class Locks:
         self.inside = self._inside(way)
         a = p[q]
         area = .5 * np.linalg.norm(np.cross(a[:, 2] - a[:, 0], a[:, 3] - a[:, 1]), axis=1)
-        self.weight = area * ramp(self.inside[q].mean(1), -.2, 1.) ** 1.2
+        self.fill = self._fill()
+        self.weight = area * ramp(self.inside[q].mean(1), -.2, .7) * self.fill[q].mean(1)
         self.total = self.weight.sum()
         if self.total <= 0:
             raise LightError("line 위에 살이 없습니다. center와 line을 살펴 주십시오.", "locks.line")
@@ -127,6 +129,15 @@ class Locks:
         reach[self.near] = True
         h = np.where((up > np.interp(side, *line.T)) & reach, away, -away)
         return h + self.d["ragged"] * (.5 * noise(self.p * 1.1, 1, 61) + .32 * noise(self.p * 3.1, 1, 62)) * (np.abs(h) < 3)
+
+    def _fill(self):
+        """꼭짓점마다 올이 나는 비율: 가까운 획의 fill을 섞는다."""
+        if all(s.get("fill", 1) == 1 for s in self.d["strokes"]):
+            return np.ones(len(self.p))
+        root, _, _, _, how = self.strokes()
+        far, j = Points(root).near(self.p, min(4, len(root)))
+        w = (far.reshape(len(self.p), -1) + .4) ** -4.0
+        return (w * how["fill"][j.reshape(len(self.p), -1)]).sum(1) / w.sum(1)
 
     def place(self, path):
         """[옆, 위, 높이]의 점들 → 자리."""
@@ -149,7 +160,7 @@ class Locks:
 
     def bare(self):
         """올 밑에 비치는 바탕: 꼭짓점을 조금 띄운 자리와, 0.5를 넘으면 덮을 값."""
-        return self.p + self.n * (.01 + .06 * ramp(self.inside, .2, 1.))[:, None], self.inside + .5 - (.8 - .65 * self.d["wet"])
+        return self.p + self.n * (.01 + .06 * ramp(self.inside, .2, 1.))[:, None], np.minimum(self.inside - .3 + .65 * self.d["wet"], self.fill * 2 - 1.3)
 
     # ---------- 획 → 길잡이
     def strokes(self):
