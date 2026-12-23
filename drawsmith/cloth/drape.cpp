@@ -168,10 +168,10 @@ void drape(const Work *work, int n, int m, V *x, const int *t, const float *shee
                 }
                 start[n] = near.size();
             }
-            if (w.root > 0) { // 한 다리씩 들었다 내리고 마지막 자세로 선다
+            if (w.root > 0) { // 함께 들었다 내리고(하나씩 들면 천이 한쪽으로 돌아간다) 마지막 자세로 선다
                 float e = ease((now - 2.75f) / .35f);
                 for (int l = 0; l < 2; l++) {
-                    float t0 = .7f + l, up = ease((now - t0) / .45f) - ease((now - t0 - .55f) / .45f);
+                    float t0 = .7f, up = ease((now - t0) / .45f) - ease((now - t0 - .55f) / .45f);
                     body.base[l] = w.lift[0] * up + w.rest[l][0] * e, body.mid[l] = w.lift[1] * up + w.rest[l][1] * e;
                 }
             }

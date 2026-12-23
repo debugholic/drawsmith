@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from drawsmith.cloth import garment, line, mesh, pattern
+from drawsmith.cloth.figure import Figure
 from drawsmith.cloth.garment import GarmentError
 from tests.test_figure import run
 from tests.test_light import SCENE, ball
@@ -92,6 +93,19 @@ class Surface(unittest.TestCase):
     def test_inside(self):
         square = np.array([[0, 0], [1, 0], [1, 1], [0, 1.0]])
         self.assertEqual(line.inside(square, np.array([[0.5, 0.5], [1.5, 0.5], [0.5, -0.1]])).tolist(), [True, False, False])
+
+
+class Stance(unittest.TestCase):
+    def test_leaning_pair_is_put_back_without_changing_its_width(self):
+        a = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+        zs = np.linspace(0, 1, 101)
+        v = np.array([[side * 0.1 + 0.03 * np.sin(np.pi * z) + 0.06 * np.cos(t), 0.06 * np.sin(t), z] for side in (1, -1) for z in zs for t in a])
+        f = Figure.__new__(Figure)
+        f.rig, f.parts = {"fork": {"reach": [0.2]}}, {"body": (v, None)}
+        f.even(np.array([0.1, 0, 0.9]))
+        w = f.parts["body"][0].reshape(2, 101, 40, 3)[:, 10:85]
+        self.assertLess(np.abs(w[0, :, :, 0].max(1) + w[1, :, :, 0].min(1)).max(), 0.002)
+        self.assertAlmostEqual(float(np.ptp(w[0, :, :, 0], axis=1).min()), 0.12, places=6)
 
 
 class Wear(unittest.TestCase):

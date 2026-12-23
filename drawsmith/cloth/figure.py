@@ -55,6 +55,9 @@ class Figure:
         """천이 낄 틈만큼 갈래를 벌리고, 마지막에 설 자세를 정한다. 몸의 모양은 그대로다."""
         r = self.rig["fork"]
         root, bend = self.joint(r["joints"][0]), self.joint(r["joints"][1]).copy()
+        if d.get("even"):
+            self.even(root)
+            bend[0] = np.mean([abs(self.joint(k)[0]) for k in (r["joints"][1], r["joints"][1].replace("left", "right"))])
         top, tilt = root[2] + r["root_band"][1], d.get("open", 0.03)
         for k, (v, t) in self.parts.items():
             on = (np.abs(v[:, 0]) < root[0] + r["reach"][0]) & (v[:, 2] < top)
@@ -64,6 +67,21 @@ class Figure:
         bend[0] += (top - bend[2]) * tilt
         self.fork = {"root": float(root[2]), "root_x": float(root[0]), "bend_x": float(bend[0]), "bend_z": float(bend[2]),
                      "lift": np.radians(d.get("lift", [0, 0])), "rest": np.radians(d.get("rest", [[0, 0], [0, 0]])), "root_band": r["root_band"], "bend_band": r["bend_band"], "seat": r["seat"]}
+
+    def even(self, root: np.ndarray) -> None:
+        """한쪽으로 쏠려 선 두 갈래를 가운데로 되돌린다. 높이마다 통째로 옮기므로 굵기와 윤곽은 그대로다."""
+        far, v = root[0] + self.rig["fork"]["reach"][0], self.parts["body"][0]
+        zs, by = np.arange(0, root[2] + 0.35, 0.02), []
+        for z in zs:
+            p = v[(np.abs(v[:, 2] - z) < 0.012) & (np.abs(v[:, 0]) < far)]
+            a, b = p[p[:, 0] > 0], p[p[:, 0] < 0]
+            y = lambda q: (q[:, 1].min() + q[:, 1].max()) / 2
+            by.append(((a[:, 0].max() + b[:, 0].min()) / 2, (y(a) - y(b)) / 2) if len(a) and len(b) else (by[-1] if by else (0, 0)))
+        by = line.blur(np.array(by), 1.5) * line.ease(root[2] + 0.2, root[2] + 0.05, zs)[:, None]
+        for k, (v, t) in self.parts.items():
+            on = np.abs(v[:, 0]) < far
+            x, y = (np.interp(v[:, 2], zs, by[:, i], right=0) * on for i in (0, 1))
+            self.parts[k] = (np.c_[v[:, 0] - x, v[:, 1] - y * np.tanh(v[:, 0] / 0.05), v[:, 2]], t)
 
     def posed(self, v: np.ndarray) -> np.ndarray:
         """마지막 자세의 몸. 입히기 셈(drape.cpp의 Body)과 같은 관절을 쓴다."""
