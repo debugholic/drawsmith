@@ -148,7 +148,7 @@ struct Mat {
     int oct;
     float under[3];
     float shine;
-}; // kind 0 보통 1 유리 2 천 3 레이스 4 은박 5 살갗
+}; // kind 0 보통 1 유리 2 천 3 레이스 4 은박 5 살갗 6 짠 천
 struct Round {
     V n[3], c[3];
 }; // 꼭짓점마다의 방향과 색(사람 몸처럼 둥글고 색이 번지는 것에만 붙는다)
@@ -619,6 +619,35 @@ static V around_strand(const Tri &t, const Copy &cp, V p) {
     V q = back(cp, p - cp.at) * (1 / cp.k) - t.a;
     return unit(spin(cp, q - t.e1 * (dot(q, t.e1) / dot(t.e1, t.e1))));
 }
+/** 짠 천의 결. u, v = 천 위의 자리(m), how = 1 평직 2 능직 3 수자직 4 편직, size = 실 사이(m).
+ * (su, sv) = 실의 둥근 등 때문에 면이 기운 정도, warp = 날실이 위에 있으면 1, deep = 실 사이 골의 깊이(0~1) */
+struct Weave {
+    float su, sv, warp, deep, tone;
+};
+static Weave weave(float u, float v, int how, float size) {
+    u /= size, v /= size;
+    if (how == 4) { // 코마다 두 가닥이 V 꼴로 선다
+        v *= 1.25f;
+        float i = std::floor(u), x = u - i - .5f, side = x < 0 ? -1.f : 1.f, k = std::fabs(x), w = v - k * 1.5f, j = std::floor(w),
+              a = (k - .25f) * 4, b = (w - j) * 2 - 1, r = min(1.f, max(a * a, b * b));
+        float ply = std::sin((a * 1.2f + b * 2.2f) * 5.f) * .16f;
+        return {side * (a * .8f - ply), b * .9f + ply, 1, r * r, (hash((uint32_t)(int)i * 7919u ^ (uint32_t)(int)j) & 255) / 255.f};
+    }
+    int i = (int)std::floor(u), j = (int)std::floor(v);
+    auto up = [&](int i, int j) {
+        auto m = [](int a, int b) { return ((a % b) + b) % b; };
+        return how == 1 ? m(i + j, 2) == 0 : how == 2 ? m(i - j, 4) != 0 : m(i * 3 + j, 8) != 0;
+    };
+    float a = (u - i) * 2 - 1, b = (v - j) * 2 - 1;
+    bool w = up(i, j);
+    if (!w) std::swap(a, b);
+    int s = b > 0 ? 1 : -1;
+    bool dive = w ? !up(i, j + s) : up(i + s, j); // 실이 이웃 실 밑으로 들어가는 쪽
+    float along = dive ? b * std::fabs(b) * .8f : 0, ply = std::sin((a + b * 1.4f + (w ? j : i) * 2.8f) * 6.f) * .12f,
+          across = a * .75f + ply, deep = min(1.f, a * a * a * a + (dive ? b * b * b * b : 0));
+    float tone = (hash((uint32_t)((w ? i : j) * 2 + w) * 2654435761u) & 255) / 255.f;
+    return w ? Weave{across, along, 1, deep, tone} : Weave{along, across, 0, deep, tone};
+}
 struct Out {
     V c;
     float a;
@@ -744,7 +773,25 @@ static Out trace(V o, V d, Rnd &R, int depth) {
         if (t.round >= 0) {
             V tone;
             n = bend(t, cp, p, tone);
-            col = col * tone;
+            if (m.kind == 6) { // 꼭짓점 색 자리에 천 위의 자리(m)가 들어 있다
+                const Round &g = S.G[cp.mesh].R[t.round];
+                V a = g.c[1] - g.c[0], b = g.c[2] - g.c[0];
+                float k = a.x * b.y - a.y * b.x;
+                bool back = dot(n, v) < 0;
+                if (std::fabs(k) > 1e-14f && !soft) {
+                    V U = unit(spin(cp, (t.e1 * b.y - t.e2 * a.y) * (1 / k))), W = unit(spin(cp, (t.e2 * a.x - t.e1 * b.x) * (1 / k)));
+                    if (back) n = n * -1.f;
+                    Weave q = weave(tone.x, tone.y, m.oct, m.nscale);
+                    V thread = mix({m.dark[0], m.dark[1], m.dark[2]}, col, back ? 1 - q.warp : q.warp);
+                    // 셋째 값 = 물 빠짐(0보다 크면 닳은 정도, 작으면 덜 바랜 솔기 그늘). 실의 등부터 바랜다
+                    float fade = min(max(tone.z, 0.f), 1.5f) * (1 - .6f * q.deep) * (.75f + .5f * q.tone);
+                    thread = mix(thread, V{.36f, .43f, .52f}, min(.9f, fade)) * (1 + max(-.8f, min(0.f, tone.z)));
+                    float worn = m.noise * (perlin(V{tone.x * (q.warp > 0 ? 900.f : 60.f), tone.y * (q.warp > 0 ? 60.f : 900.f), 3}) + (q.tone - .5f));
+                    col = thread * (1 + worn) * (1 - .75f * q.deep);
+                    n = unit(n + U * (q.su * m.bump) + W * (q.sv * m.bump));
+                }
+            } else
+                col = col * tone;
             if (dot(n, ng) < 0) n = n * -1.f;
             if (dot(n, v) < .02f) n = unit(n + v * (.02f - dot(n, v)));
         }
@@ -754,7 +801,7 @@ static Out trace(V o, V d, Rnd &R, int depth) {
             n = relief(t, cp, p, n, m.bump, &dent);
             col = col * V{1 - .35f * dent, 1 - .55f * dent, 1 - .6f * dent};
             if (dot(n, v) < .02f) n = unit(n + v * (.02f - dot(n, v)));
-        } else if (m.bump > 0 && m.tex < 0 && t.round >= 0 && !soft) {
+        } else if (m.bump > 0 && m.kind != 6 && m.tex < 0 && t.round >= 0 && !soft) {
             V q = back(cp, p - cp.at);
             auto f = [&](V a) { return cloudy(a * m.nscale, m.oct); };
             float e = .25f / m.nscale, c0 = f(q);
@@ -775,7 +822,7 @@ static Out trace(V o, V d, Rnd &R, int depth) {
                 n = unit(ng - g);
                 if (dot(n, v) < .02f) n = ng;
             }
-        } else if (m.noise > 0)
+        } else if (m.noise > 0 && m.kind != 6)
             col = mix(col, {m.dark[0], m.dark[1], m.dark[2]},
                       m.noise * smooth(cloudy({p.x * m.nscale, p.y * m.nscale, p.z * m.nscale * m.squash}, soft ? 3 : m.oct),
                                        m.lo, m.hi));
@@ -831,6 +878,7 @@ static Out trace(V o, V d, Rnd &R, int depth) {
         float nv = max(dot(n, v), 1e-3f);
         V F0 = mix({shine, shine, shine}, col, m.metal), Fv = F0 + (V{1, 1, 1} - F0) * std::pow(1 - nv, 5.f);
         V kd = cl ? col * .65f : col * (1 - m.metal) * (1 - Fv.y * (1 - m.metal));
+        if (m.kind == 6) kd = kd * (1 + m.hi * std::pow(1 - nv, 3.f)), kd = {min(kd.x, .95f), min(kd.y, .95f), min(kd.z, .95f)};
         if (soft && !cl) kd = kd + F0;
         float ps = (cl || soft) ? 0 : min(max(lum(Fv) / (lum(Fv) + lum(kd)), .12f), .95f);
         // 살갗: 겉에서 튀는 빛과, 살 안으로 스며들어 조금 옆에서 나오는 빛을 갈라 셈한다. 붉은빛이 가장 멀리 번진다

@@ -1,0 +1,45 @@
+"""`wear` 명령 (ARCHITECTURE.md D-32). cli.py는 여기로 넘기기만 한다."""
+from __future__ import annotations
+
+import json
+import sys
+import time
+
+
+def add_parsers(sub) -> None:
+    s = sub.add_parser("wear", help="옷 파일 → 몸에 입혀 바느질까지 끝낸 옷 (D-32)")
+    s.add_argument("garment", metavar="옷파일")
+    s.add_argument("--on", required=True, metavar="몸파일", help="joints가 있는 몸 메시")
+    s.add_argument("-o", "--out", required=True, metavar="NPZ", help="장면 파일의 garment가 읽는 파일")
+    s.add_argument("--size", type=float, metavar="m", help="천을 나누는 삼각형의 크기. 살필 때는 0.014")
+    s.add_argument("--over", action="append", default=[], metavar="NPZ", help="먼저 입힌 옷. 그 위에 겹쳐 입는다")
+    s.add_argument("--json", action="store_true")
+
+
+def run(args) -> int:
+    """성공하면 0, 옷 파일이나 몸 파일이나 실행 환경의 잘못이면 1."""
+    import numpy as np
+
+    from drawsmith.light.engine import LightError
+
+    from .wear import wear
+
+    t0 = time.perf_counter()
+    try:
+        arrays, info = wear(args.garment, args.on, args.size, args.over)
+        np.savez(args.out, **arrays)
+    except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        message, where = getattr(exc, "message", f"값이 형식에 맞지 않습니다 ({type(exc).__name__}: {exc})"), getattr(exc, "where", "")
+        if args.json:
+            print(json.dumps({"ok": False, "command": "wear", "error": message, "where": where}, ensure_ascii=False))
+        else:
+            print(f"drawsmith wear: {where + ': ' if where else ''}{message}", file=sys.stderr)
+        return 1
+    dt = round(time.perf_counter() - t0, 2)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "wear", "out": args.out, **info, "seconds": dt}, ensure_ascii=False))
+    else:
+        for w in info["warnings"]:
+            print("주의:", w, file=sys.stderr)
+        print(f"wear: 삼각형 {info['triangles']}, 실 {info['threads']}토막, 늘어남 {info['stretch'][2]}배 → {args.out} ({dt}초)")
+    return 0

@@ -20,7 +20,7 @@ MAT = np.dtype([
     ("kind", "i4"), ("paint", "i4"), ("bump", "f4"), ("shadow", "f4"), ("from", "f4"), ("to", "f4"), ("squash", "f4"),
     ("lit", "f4"), ("vary", "f4"), ("gloss", "f4"), ("glow", "f4", 3), ("octaves", "i4"), ("under", "f4", 3), ("shine", "f4")])
 """재질표 한 줄. engine.cpp의 Mat과 차례와 크기가 같아야 한다."""
-KINDS = ["plain", "glass", "cloth", "lace", "foil", "skin"]
+KINDS = ["plain", "glass", "cloth", "lace", "foil", "skin", "woven"]
 CELLS = 13
 """화소마다 색 3, 덮임 1, 바탕색 3, 면의 방향 3, 흔들림 1, 거리 1, 공기에 가려진 몫 1."""
 
@@ -46,19 +46,19 @@ def flags() -> list[str]:
     return ["-O3", *tuned, "-ffast-math", "-shared", "-fPIC", "-std=c++17", "-pthread"]
 
 
-def build() -> Path:
+def build(source: Path = SOURCE) -> Path:
     """번역한 라이브러리의 자리. 없으면 번역한다."""
-    mark = hashlib.sha1(SOURCE.read_bytes() + " ".join(flags()).encode()).hexdigest()[:10]
-    lib = cache() / f"engine-{mark}-{platform.system()}-{platform.machine()}.so"
+    mark = hashlib.sha1(source.read_bytes() + " ".join(flags()).encode()).hexdigest()[:10]
+    lib = cache() / f"{source.stem}-{mark}-{platform.system()}-{platform.machine()}.so"
     if lib.exists():
         return lib
     tool = os.environ.get("CXX") or shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
     if not tool:
         raise LightError("C++ 번역기가 없습니다. 맥에서는 `xcode-select --install`로 깝니다.")
     part = lib.with_suffix(f".{os.getpid()}.part")          # 여러 곳에서 한꺼번에 번역해도 반쯤 된 것을 읽지 않게
-    done = subprocess.run([tool, *flags(), str(SOURCE), "-o", str(part)], capture_output=True, text=True)
+    done = subprocess.run([tool, *flags(), str(source), "-o", str(part)], capture_output=True, text=True)
     if done.returncode:
-        raise LightError(f"빛 엔진을 번역하지 못했습니다: {done.stderr.strip()[:600]}")
+        raise LightError(f"{source.name}을 번역하지 못했습니다: {done.stderr.strip()[:600]}")
     os.replace(part, lib)
     return lib
 

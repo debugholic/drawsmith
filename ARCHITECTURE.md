@@ -347,7 +347,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | **B. C++ 한 파일로 직접 구현하고 Python이 부름 (채택)** | 새 라이브러리 없음, 처음 쓸 때 그 기계에서 번역, 빛의 모든 단계를 고칠 수 있음 | C++ 번역기가 있어야 함, 그래픽 칩을 아직 안 씀 |
 | C. numpy만으로 구현 | 번역기가 필요 없음 | 수백 배 느려 쓸 수 없음 |
 
-- 엔진 `drawsmith/light/engine.cpp`: 빛줄기 추적(두 겹 상자 나무), 해·하늘 표본, 거리에 따른 공기, 렌즈 흐림, 유리·천·은박·살갗 재질, 털과 실, 점 지우기(생성형이 아닌 계산), 구름, 가까운 점 찾기. x86은 SSE, arm64는 NEON을 쓴다. `$DRAW_WORK/light/`에 번역본을 두고 원본이 바뀌면 다시 번역한다. 번역기가 없으면 설치 방법을 알리고 종료 코드 1.
+- 엔진 `drawsmith/light/engine.cpp`: 빛줄기 추적(두 겹 상자 나무), 해·하늘 표본, 거리에 따른 공기, 렌즈 흐림, 유리·천·짠 천·은박·살갗 재질, 털과 실, 점 지우기(생성형이 아닌 계산), 구름, 가까운 점 찾기. x86은 SSE, arm64는 NEON을 쓴다. `$DRAW_WORK/light/`에 번역본을 두고 원본이 바뀌면 다시 번역한다. 번역기가 없으면 설치 방법을 알리고 종료 코드 1.
 - 장면 파일 `drawsmith.scene/1`: `size`, `camera`(`at`·`look`·`view` 또는 `{"mesh": 파일}`), `sky`(`sun` 높이·방위로 계산한 하늘 또는 `even` 고른 빛), `things`(`mesh`, `boxes`, `ground`), `materials`(재질 덮어쓰기), `photo`(마무리 값), `times`(때마다 덮어쓸 값), `rays`, `bounces`, `calm`. 모르는 항목은 자리와 함께 오류로 알린다. 좌표는 x 오른쪽, y 뒤, z 위, 단위 m.
 - `camera: {"mesh": 파일}`은 메시 파일에 적힌 직교 카메라를 그대로 쓴다. 같은 메시의 `outline` 선과 같은 픽셀에 놓이므로 명암 그림을 선 밑에 깔 수 있다(400m 물러선 눈으로 흉내 냄, 차이 1픽셀 안).
 - 살갗: 갈색 색소와 피가 빛을 먹는 양으로 색을 셈하고, 살 안에서 번지는 거리는 잰 값(Weyrich 외 2006, MERL TR2006-071)을 쓴다. 모공·잔금·기름기는 엔진이 새긴다. `marks`(얼굴 기준점 68개의 정점 번호)를 주면 핏기·주름·입술이 얼굴 자리에 맞고, 없으면 몸으로 본다. 밀랍처럼 보이게 하는 값이면 경고한다.
@@ -392,6 +392,18 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 장면 파일의 `drawing`(`cuts`, `depth`, `light`, `tint`, `vivid`, `line`, `ink`)으로 바꾼다. 계산한 그늘을 그대로 끊으면 사진보다 짙어 보이므로, `depth`(기본 0.5)만큼만 남기고 밝은 단의 밝기와 색 쪽으로 끌어당긴다. `--save-cells`로 남긴 값이 있으면 다시 뽑지 않고 마무리만 되풀이한다.
 - `--as tone`은 명암 습작, `--as drawing`은 완성 그림의 바탕이다. 화풍(S1~S3)의 선 맛과 데포르메는 이 마무리의 몫이 아니라 기존 선 계획의 몫이다.
 
+#### D-32 옷 입히기 (2026-12-23 확정, 스펙 v3.2.0)
+옷 파일(`drawsmith.garment/1`)과 몸 파일로 입힌 옷 한 벌을 만든다(`wear`). 어느 관절에 어떻게 두르는지는 옷 파일의 `rig`가 가리키는 두르기 파일(`drawsmith.rig/1`)이 적는다. 도구는 두르는 방식 셋(`fork` 두 갈래, `trunk` 몸통, `tube` 뻗은 것 하나)만 알고 부위 이름과 치수를 갖지 않는다. 옷마다 코드를 새로 쓰지 않는다. 옷의 모양과 치수는 옷 파일이, 천과 바느질의 솜씨는 도구가 갖는다.
+
+- 차례: 옷본 조각을 평면에 그려 삼각형으로 나누고 솔기에서 잇는다(`pattern.py`) → 몸에 두른 첫 자리와 몸의 거리장(`figure.py`) → 날실·씨실·비틀림·굽힘·자기 충돌·살과의 마찰을 푼다(`drape.cpp`, 빛 엔진처럼 처음 쓸 때 번역) → 세로 주름을 펴고 잘게 나눈다(`mesh.py`) → 솔기, 실, 덧댄 천, 쇠붙이, 물 빠짐을 얹는다(`sew.py`) → 잰다(`review.py`).
+- 자리는 모두 옷본 평면에서 정한다. 조각의 y는 바닥에서의 높이, x는 한가운데에서 바깥으로 잰 폭(m)이다. 왼쪽만 적으면 거울 짝이 생기고 이름 뒤에 `~`가 붙는다. `fold`가 있으면 x = 0에서 펼친 한 장이다.
+- 옷마다 되풀이해 고치지 않게 도구가 지키는 것: 실은 두 올을 꼰 것이고 땀의 끝은 천 속으로 들어간다. 박음 줄 밑의 천은 눌린다. 줄은 솔기와 허리단에서 끊긴다. 천 가로 방향의 짧은 물결은 편다(천마다 `iron`). 물 빠짐에 세로 줄무늬가 없다. 갈라 다린 솔기는 겉에서 가는 골 하나다.
+- 자동 검사는 몸을 뚫은 점, 천이 당기는 정도, 바지통에 선 세로 주름의 깊이, 밑단 위에 천이 쌓인 정도, 덜 멎은 천을 재어 `warnings`로 알린다.
+- 여러 번 입은 모양은 옷 파일의 `wear`에 적는다: 몸에 맞게 줄어든 폭(`fit`), 늘어난 자리(`stretched`), 천이 기억하는 불룩함(`memory`), 물 빠짐(`fade`, `spots`, `creases`), 갈래를 들었다 내린 뒤의 자세(`stance`).
+- 겹쳐 입을 때(`--over`)는 먼저 입힌 옷을 5 mm 도톰한 몸으로 본다. 옷 밑에 눌린 살은 그리지 않는다.
+- 짠 천은 빛 엔진의 재질 `woven`이다. 꼭짓점의 색 자리에 옷본의 자리와 물 빠짐이 들어간다.
+- 천·실·부속의 값(`fabric.py`)은 재질표처럼 고르는 바탕이라 도구가 갖는다. 옷 파일은 저장소 밖에 둔다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -404,10 +416,12 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17) | core, geometry |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
 | light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 사진·그림·명암 마무리 (D-27, D-28, D-29, D-30) | geometry |
+| cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32) | light |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
 
 - check는 render에 의존하지 않는다. 픽셀이 아니라 그림 파일 데이터로 판정한다.
+- light의 장면 읽기는 `garment`를 만났을 때만 cloth의 파일 읽기를 부른다.
 - 도구의 어느 층도 체형, 자세, 규칙 값을 갖지 않는다.
 
 ## Module Map
@@ -422,6 +436,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `shape.py`, `image.py`, `command.py` |
+| cloth | `drawsmith/cloth/` | 옷 입히기 (D-32) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
 | data | `data/` | 번들 폰트 | `fonts/` |
@@ -444,6 +459,7 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith light <장면 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--as photo\|drawing\|tone\|shape] [--save-cells NPZ \| --cells NPZ] --json` | 빛을 계산한 그림 (D-27) |
 | `drawsmith skins <장면 파일> -o <그림> [--try 이름,…] [light와 같은 옵션] --json` | 살갗만 바꾼 그림을 한 줄로 (D-27) |
+| `drawsmith wear <옷 파일> --on <몸 파일> -o <NPZ> [--over NPZ]... [--size m] --json` | 옷 입히기와 자동 검사 (D-32) |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
 | `drawsmith slice <폴리곤 파일> [--id ID...] (--y \| --x \| --every PX \| --line X1 Y1 X2 Y2) --json` | 폴리곤 단면, 폭 (D-17) |
@@ -643,6 +659,7 @@ graph TD
 | 2026-12-23 | 설계·개발 | D-28 얼굴의 눈과 털 확정. 장면 `mesh` 항목에 `eyes`·`gaze`·`squint`·`hair`·`flesh` 추가, 지은 몸을 남겨 다시 씀 | 사용자 | 빛 엔진 옮기기의 둘째 묶음 |
 | 2026-12-23 | 설계·개발 | D-29 배경 확정. 장면에 `building`·`tree`·`car`·`lamps`·`town`과 `night` 추가 | 사용자 | 빛 엔진 옮기기의 셋째 묶음 |
 | 2026-12-23 | 설계·개발 | D-30 그림 마무리 확정. `--as drawing`과 장면의 `drawing` 추가 | 사용자 | 빛 엔진 옮기기의 넷째 묶음 |
+| 2026-12-23 | 설계·개발 | D-32 옷 입히기 확정. 명령 `wear`, `drawsmith/cloth/`, 장면의 `garment`, 재질 `woven` 추가 | 사용자 | 옷마다 하나하나 고치지 않고 파일 하나와 명령 하나로 만든다 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 자세를 따라 켜지는 항목(`pose`)에 접힌 턱을 펴는 종류 추가. 항목에 `D` 대신 자리 지도 `M`을 주면, 마디 각을 따라 그 자리만 폄 (`its` 횟수, `keep` 1이면 부피 그대로·0이면 그냥 고름). | 총사령관 | 팔을 위로 들면 뒤 어깨 살이 등 위로 말려 층이 짐 |
 | 2026-12-21 | 개발 | tools/poseeditor 손 모양 틀: 주먹의 엄지(밖)를 끝과 끝 관절 두 점으로 맞춰 두 손가락을 가로질러 굽게 하고(`fitThumb`의 `goal2`, `THUMB_SIT` 0.9), 접은 손가락끼리 붙도록 벌림 값을 맞춤(`fitSpread`, `FIST_GAP` −0.08). | 총사령관 | 주먹 모양이 어색함: 엄지가 막대처럼 뻗고 손가락 사이가 벌어져 너클이 따로 놀음 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 뼈가 끌고 온 살을 펴는 단계(`skin`)에 점마다의 몫 `W`(0~1, 없으면 전부 1)를 받음. 몫이 0인 자리는 펴지 않고 뼈가 옮긴 그대로 둠. | 총사령관 | 굽힌 손가락이 납작해짐: 손가락처럼 가는 부위까지 넓게 펴서 굽힌 마디 두께가 25~40% 줄었음 |

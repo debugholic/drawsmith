@@ -1,0 +1,153 @@
+"""옷 입히기 (D-32). 몸은 길쭉한 공이고, 거친 천으로 조끼 하나를 입힌다."""
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from drawsmith.cloth import garment, line, mesh, pattern
+from drawsmith.cloth.garment import GarmentError
+from tests.test_figure import run
+from tests.test_light import SCENE, ball
+
+
+def side(y: float) -> list:
+    return [[0, y], [0.21, y]]
+
+
+UNIT = 0.25
+RIG = {"format": "drawsmith.rig/1", "unit": UNIT, "trunk": {"joint": "tip", "reach": 0.02, "drop": 0.13, "half": 0.3}}
+VEST = {"format": "drawsmith.garment/1", "rig": "rig.json", "fabric": "jersey", "size": 0.03, "seconds": 1.0,
+        "panels": {k: {"on": "trunk", "roof": "shoulder", "face": k, "fold": True, "outer": ["side"],
+                       "edges": {"hem": side(0.95), "side": [[0.21, 0.95], [0.21, 1.25]], "armhole": [[0.21, 1.25], [0.17, 1.35], [0.17, 1.46]],
+                                 "shoulder": [[0.17, 1.46], [0.07, 1.5]], "neck": [[0.07, 1.5], [0.04, 1.45], [0, 1.44]]},
+                       "outline": ["hem", "side", "armhole", "shoulder", "neck"]} for k in ("front", "back")},
+        "seams": [["front.side", "back.side"], ["front.shoulder", "back.shoulder"]],
+        "hold": [{"panel": "front", "along": "hem", "wide": 0.02, "stiff": 2}],
+        "ridges": [{"panel": "front", "along": "neck", "high": 0.001, "wide": 0.018, "rib": 0.0023}, {"panel": "front", "along": "side", "open": True, "wide": 0.007}],
+        "stitches": [{"panel": "front", "along": "hem", "at": [0.0165, 0.02], "thread": "white"}],
+        "patches": [{"panel": "front", "side": "left", "top": [[0.05, 1.3], [0.12, 1.3]], "bottom": [[0.05, 1.22], [0.12, 1.22]], "rows": [{"in": 0.002}]}],
+        "studs": [{"panel": "front", "at": [[0.0, 1.38]], "kind": "button"}]}
+
+
+def body() -> dict:
+    m = ball(24, 32)
+    m["vertices"] = [[x * 0.16 / UNIT, (1.22 + y * 0.3) / UNIT, z * 0.11 / UNIT] for x, y, z in m["vertices"]]
+    m["faces"] = [t for f in m["faces"] for t in ([f] if len(f) == 3 else [[f[0], f[1], f[2]], [f[0], f[2], f[3]]])]
+    m["joints"] = {"tip": [0.17 / UNIT, 1.4 / UNIT, 0]}
+    return m
+
+
+class Reading(unittest.TestCase):
+    def bad(self, change) -> str:
+        d = copy.deepcopy(VEST)
+        change(d)
+        with self.assertRaises(GarmentError) as e:
+            pattern.sew(garment.check(d), 0.05)
+        return e.exception.where
+
+    def test_mistakes_are_named(self):
+        self.assertEqual(self.bad(lambda d: d.update(fabric="silk")), "fabric")
+        self.assertEqual(self.bad(lambda d: d["stitches"][0].update(colour="red")), "stitches[0]")
+        self.assertEqual(self.bad(lambda d: d["studs"][0].pop("at")), "studs[0].at")
+        self.assertEqual(self.bad(lambda d: d["seams"].append(["front.side", "back.cuff"])), "seams[2]")
+        self.assertEqual(self.bad(lambda d: d["panels"]["front"]["edges"].update(hem=side(0.90))), "panels.front")
+        self.assertEqual(self.bad(lambda d: d["seams"].append(["front.hem", "back.shoulder"])), "seams[2]")
+
+    def test_seams_close_the_garment(self):
+        s = pattern.sew(garment.check(VEST), 0.03)
+        e, _, count = mesh.edges(s.faces, s.count)
+        self.assertLessEqual(count.max(), 2)
+        rim = e[count == 1]                                         # 목, 소매 구멍 둘, 밑단: 네 고리
+        near = {}
+        for a, b in rim.tolist():
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+        self.assertEqual({len(v) for v in near.values()}, {2})
+        loops, left = 0, set(near)
+        while left:
+            loops, go = loops + 1, [left.pop()]
+            while go:
+                go += [b for b in near[go.pop()] if b in left and not left.discard(b)]
+        self.assertEqual(loops, 4)
+
+
+class Surface(unittest.TestCase):
+    def test_iron_flattens_ridges_down_the_cloth_but_keeps_folds_across(self):
+        n = 60
+        u, v = np.meshgrid(np.linspace(0, 0.3, n), np.linspace(0, 0.3, n))
+        i = np.arange(n * n).reshape(n, n)
+        t = np.concatenate([np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:]], -1).reshape(-1, 3), np.stack([i[:-1, :-1], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 3)])
+        flat = np.c_[u.ravel(), v.ravel()]
+        middle = (np.abs(flat - 0.15) < 0.08).all(1)
+        left = []
+        for a in (0, 1):
+            x = np.c_[flat, 0.004 * np.sin(flat[:, a] * 2 * np.pi / 0.05)]
+            left.append(np.abs(mesh.iron(x, t, flat[t], np.zeros(len(x), bool), 0.085)[middle, 2]).max() / 0.004)
+        self.assertLess(left[0], 0.2)
+        self.assertGreater(left[1], 0.85)
+
+    def test_inside(self):
+        square = np.array([[0, 0], [1, 0], [1, 1], [0, 1.0]])
+        self.assertEqual(line.inside(square, np.array([[0.5, 0.5], [1.5, 0.5], [0.5, -0.1]])).tolist(), [True, False, False])
+
+
+class Wear(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        (cls.dir / "vest.json").write_text(json.dumps(VEST))
+        (cls.dir / "rig.json").write_text(json.dumps(RIG))
+        (cls.dir / "body.json").write_text(json.dumps(body()))
+        cls.code, cls.out = run("wear", str(cls.dir / "vest.json"), "--on", str(cls.dir / "body.json"), "-o", str(cls.dir / "vest.npz"), "--json")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_vest_stays_on(self):
+        self.assertEqual(self.code, 0, self.out)
+        info = json.loads(self.out)
+        self.assertEqual(info["inside"], 0)
+        z = np.load(self.dir / "vest.npz")
+        self.assertGreater(z["drape_x"][:, 2].min(), 0.8)           # 흘러내리지 않는다
+        for k in ("tri:fabric", "tri:trim-zinc", "ends:thread-white", "ends:thread-gold"):
+            self.assertTrue(len(z[k]) and np.isfinite(z[k]).all(), k)
+
+    def test_same_file_same_cloth(self):
+        run("wear", str(self.dir / "vest.json"), "--on", str(self.dir / "body.json"), "-o", str(self.dir / "again.npz"))
+        a, b = np.load(self.dir / "vest.npz"), np.load(self.dir / "again.npz")
+        self.assertEqual(a.files, b.files)
+        for k in a.files:
+            self.assertTrue((a[k] == b[k]).all(), k)
+
+    def test_second_layer_lies_outside_the_first(self):
+        code, out = run("wear", str(self.dir / "vest.json"), "--on", str(self.dir / "body.json"), "--over", str(self.dir / "vest.npz"), "-o", str(self.dir / "over.npz"))
+        self.assertEqual(code, 0, out)
+        a, b = (np.load(self.dir / f"{k}.npz")["drape_x"] for k in ("vest", "over"))
+        wide = lambda x: np.hypot(*x[np.abs(x[:, 2] - 1.22) < 0.05, :2].T).mean()
+        self.assertGreater(wide(b), wide(a) + 0.002)
+
+    def test_scene_draws_it(self):
+        s = {**SCENE, "camera": {"at": [0, -3, 1.3], "look": [0, 0, 1.2], "view": 14}, "things": [{"use": "garment", "file": "vest.npz", "body": "concrete"}],
+             "materials": {"vest.fabric": {"color": [0.5, 0.02, 0.02], "dark": [0.5, 0.02, 0.02]}}}
+        (self.dir / "s.json").write_text(json.dumps(s))
+        code, out = run("light", str(self.dir / "s.json"), "-o", str(self.dir / "s.png"))
+        self.assertEqual(code, 0, out)
+        from PIL import Image
+        r, _, b = np.asarray(Image.open(self.dir / "s.png").convert("RGB")).astype(int)[28, 32]
+        self.assertGreater(r, b + 40)
+
+    def test_wrong_files(self):
+        code, out = run("wear", str(self.dir / "vest.json"), "--on", str(self.dir / "none.json"), "-o", "x.npz", "--json")
+        self.assertEqual((code, json.loads(out)["ok"]), (1, False))
+        s = {**SCENE, "things": [{"use": "garment", "file": "body.json"}]}
+        (self.dir / "t.json").write_text(json.dumps(s))
+        self.assertEqual(run("light", str(self.dir / "t.json"), "-o", "x.png")[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
