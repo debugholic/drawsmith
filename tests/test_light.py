@@ -422,6 +422,10 @@ class Light(unittest.TestCase):
         tip = g + way[:, -1]
         self.assertLess(np.median(tip[:, 2]), -14)
         self.assertLess(np.percentile(np.linalg.norm(tip[:, :2], axis=1), 95), 15)
+        # wave는 길잡이를 굽힌다: 뿌리 쪽은 그대로 두고 먼 쪽만 넘실거린다
+        moved = np.linalg.norm(self.grow(strokes=[{**s, "wave": 1.5} for s in paths])[1].guides()[1] - way, axis=2).mean(0)
+        self.assertLess(moved[2], .3)
+        self.assertGreater(moved[-6:].mean(), .8)
 
     def test_locks_in_a_scene(self):
         (self.dir / "locks.json").write_text(json.dumps(self.LOCKS), encoding="utf-8")

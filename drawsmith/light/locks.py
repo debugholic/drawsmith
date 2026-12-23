@@ -20,14 +20,14 @@ from .skin import noise, ramp
 
 FORMAT = "drawsmith.locks/1"
 LOOK = {"seed": 3, "density": 200, "thick": 0.0048, "ragged": 0.55, "uneven": 0.1, "thin": 0.18, "loose": 0.12, "frizz": 0.03, "fly": 0.014,
-        "bundles": [[1.5, 0.5, 0.07], [0.55, 0.7, 0.07], [0.18, 0.55, 0.04]], "ring": [0.8, 2.7], "wind": [0, 0, 0], "wet": 0}
+        "bundles": [[1.5, 0.5, 0.07], [0.55, 0.7, 0.07], [0.18, 0.55, 0.04]], "ring": [0.8, 2.7], "swell": 13, "wind": [0, 0, 0], "wet": 0}
 """기본값. density = 1㎠에 난 올, thick = 올의 반지름(cm), ragged = 털이 나는 선의 들쭉날쭉함(cm), uneven = 길이의 고르지 않음, thin = 솎아 짧은 올의 비율,
 loose = 다발을 따르지 않는 올의 비율, frizz = 잔 흔들림, fly = 튀는 올의 비율, bundles = 다발의 크기마다 [크기 cm, 모이는 세기, 끝이 비끼는 정도],
-ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1)."""
-STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0}
+ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], swell = 굵은 물결 하나의 길이(cm), wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1)."""
+STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0, "wave": 0.0}
 """획의 기본값. wide = 맡는 자리의 넓이, tight = 다발이 모인 정도, curl = 감기는 반지름(cm),
 fill = 그 자리에 나는 올의 비율(0~1, 바싹 친 옆은 1보다 작게 적으면 살이 비친다),
-hang = 길이 끝난 뒤 제 무게로 늘어지는 길이(cm)."""
+hang = 길이 끝난 뒤 제 무게로 늘어지는 길이(cm), wave = 굵은 물결의 폭(cm)."""
 KEYS = {"format", "center", "line", "strokes"} | set(LOOK)
 SHADES = (0.34, 0.33, 0.21, 0.12)        # 올의 짙기 넷(lock0~lock3)이 나뉘는 비율
 BARE = "scalp"                           # 올 밑에 비치는 바탕의 재질
@@ -59,7 +59,7 @@ def check(d, where: str) -> dict:
     out = {**LOOK, **d}
     for k, v in LOOK.items():
         if k != "bundles":
-            number(out[k], np.shape(v), k, *((-np.inf,) if k == "wind" else (0.01,) if k == "ring" else (0, 1) if k in ("wet", "thin", "loose", "fly") else (1e-4,) if k in ("density", "thick") else (0,)))
+            number(out[k], np.shape(v), k, *((-np.inf,) if k == "wind" else (0.01,) if k in ("ring", "swell") else (0, 1) if k in ("wet", "thin", "loose", "fly") else (1e-4,) if k in ("density", "thick") else (0,)))
     if out["bundles"]:
         number([b[:1] if isinstance(b, list) else b for b in out["bundles"]], (len(out["bundles"]), 1), "bundles", 0.02)
         number(out["bundles"], (len(out["bundles"]), 3), "bundles", 0)
@@ -193,6 +193,9 @@ class Locks:
         w /= w.sum(1, keepdims=True)
         # 머리를 감싸는 몫만 뿌리의 방향에 맞춰 돌린다. 늘어지는 몫까지 돌리면 긴 머리가 종 모양으로 벌어진다
         way = sum(w[:, k, None, None] * (carried(nrm[j[:, k]], gn, path[j[:, k]]) + fall[j[:, k]]) for k in range(j.shape[1]))
+        wide = (w * how["wave"][j]).sum(1)
+        if wide.max() > 0:
+            way = way + self.swell(g, way, wide)
         step = np.diff(way, axis=1)
         size = np.linalg.norm(step, axis=2)
         want = (w * length[j]).sum(1) * (1 + 2 * d["uneven"] * noise(g * .6, 1, 5))
@@ -214,6 +217,14 @@ class Locks:
         for _ in range(5):
             way[:, 1:-1] = .5 * way[:, 1:-1] + .25 * (way[:, :-2] + way[:, 2:])
         return g, way - g[:, None], j[:, 0], (w * how["tight"][j]).sum(1), (w * how["curl"][j]).sum(1)
+
+    def swell(self, g, way, wide):
+        """굵은 물결. 올이 아니라 길잡이를 굽혀, 이웃한 다발이 함께 넘실거린다. 뿌리에서 멀수록 크다."""
+        far = np.concatenate([np.zeros((len(way), 1)), np.cumsum(np.linalg.norm(np.diff(way, axis=1), axis=2), 1)], 1)
+        out = unit((g - self.middle) * [1, 1, 0])
+        turn = 2 * np.pi * far / (self.d["swell"] * (1 + .25 * noise(g * .3, 1, 31)))[:, None] + 2.2 * noise(g * .28, 1, 32)[:, None]
+        big = wide[:, None] * ramp(far, 3, 16)
+        return out[:, None] * (big * (.6 + np.sin(turn)))[..., None] + np.cross([0, 0, 1], out)[:, None] * (big * .7 * np.cos(turn))[..., None]
 
     # ---------- 길잡이 → 올
     def shapes(self) -> dict:
