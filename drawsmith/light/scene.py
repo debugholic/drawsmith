@@ -28,7 +28,7 @@ KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "phot
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
           "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "flesh", "smooth", "material", "cloth"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
-          "town": {"seed"}}
+          "town": {"seed"}, "garment": {"file", "body", "at", "turn"}}
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
 SKY = {"sun", "haze", "gain", "even"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
@@ -90,11 +90,11 @@ class Scene:
             if not isinstance(t, dict) or t.get("use") not in THINGS:
                 raise LightError(f"use는 {', '.join(THINGS)} 가운데 하나여야 합니다.", f"things[{i}]")
             known(t, THINGS[t["use"]] | {"use"}, f"things[{i}]")
-        self.d, self.meshes = d, {}
+        self.d, self.meshes, self.worn = d, {}, {}
         self.photo, self.drawing = {**PHOTO, **d.get("photo", {})}, {**DRAWING, **d.get("drawing", {})}
         if type(self.drawing["fine"]) is not int or not 1 <= self.drawing["fine"] <= 4:
             raise LightError("fine은 1부터 4까지의 정수여야 합니다.", "drawing.fine")
-        self.mats = layer(MATERIALS, d.get("materials", {}))
+        self.mats = layer(layer(MATERIALS, self._garments()), d.get("materials", {}))
         for name, m in self.mats.items():
             known(m, set(PLAIN), f"materials.{name}")
             if m.get("kind", "plain") not in KINDS:
@@ -118,6 +118,20 @@ class Scene:
             body.check(m, name)
             self.meshes[name] = m
         return self.meshes[name]
+
+    def _garments(self) -> dict:
+        """입힌 옷을 읽고 그 재질표를 준다. 재질 이름은 '파일 이름.재질'이라 장면의 materials에서 덮어쓸 수 있다."""
+        out = {}
+        for i, t in enumerate(self.d["things"]):
+            if t["use"] == "garment" and t.get("file") not in self.worn:
+                from drawsmith.cloth.wear import load
+                if "file" not in t:
+                    raise LightError("필요한 항목이 없습니다.", f"things[{i}].file")
+                name = Path(t["file"]).stem
+                solids, threads, mats, figure = load(self.path.parent / Path(t["file"]).expanduser())
+                self.worn[t["file"]] = {f"{name}.{k}": v for k, v in solids.items()}, {f"{name}.{k}": v for k, v in threads.items()}, figure
+                out |= {f"{name}.{k}": v for k, v in mats.items()}
+        return out
 
     @property
     def calm(self) -> float:
@@ -254,6 +268,11 @@ class Scene:
         if use == "mesh":
             faces, strands = body.kept(self.mesh(t["file"]), t, where)
             shapes = [faces] + ([strands] if strands else [])
+        elif use == "garment":
+            solids, threads, figure = self.worn[t["file"]]
+            if "body" in t:                      # 옷과 같은 자세로 선 몸
+                solids = {**solids, t["body"]: (figure[:, :9], np.zeros((len(figure), 4)), np.c_[figure[:, 9:], np.ones((len(figure), 9))])}
+            shapes = [solids] + ([threads] if threads else [])
         elif use in ("boxes", "ground"):
             tri = shape.boxes(t["items"]) if use == "boxes" else shape.ground(*t["area"])
             shapes = [{t["material"]: (tri, np.zeros((len(tri), 4)), None)}]

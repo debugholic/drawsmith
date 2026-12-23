@@ -224,6 +224,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     from drawsmith.light import command as light
     light.add_parsers(sub)
+    from drawsmith.cloth import command as cloth
+    cloth.add_parsers(sub)
 
     s = sub.add_parser("sheet", help="그림 여러 장, 또는 한 그림 위 시도 선마다 한 칸씩 늘어놓기")
     s.add_argument("files", nargs="+", metavar="그림파일")
@@ -1100,6 +1102,9 @@ def main(argv: list[str] | None = None) -> int:
         return _run_outline(args)
     if args.command == "sheet":
         return _run_sheet(args)
+    if args.command == "wear":
+        from drawsmith.cloth import command
+        return command.run(args)
     if args.command in ("light", "skins"):
         from drawsmith.light import command
         return command.run(args)
