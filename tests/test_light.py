@@ -435,6 +435,16 @@ class Light(unittest.TestCase):
         self.assertGreater(near.sum(), 20)
         self.assertGreater(np.percentile(np.abs(way[near, -1, 0]), 10), 5)         # 어느 한쪽으로 분명히 넘어간다
 
+    def test_long_locks_part_and_stay_above(self):
+        """긴 머리도 가르마 양쪽이 섞이지 않고, 둥근 정수리를 가로질러 살에 묻히지 않는다."""
+        paths = [{"path": [[2 * d, u, 0], [8 * d, u - 1, .5], [18 * d, u - 6, .9], [34 * d, u * .6 - 7, 1], [46 * d, -11, 1], [54 * d, -32, .9]], "hang": 36}
+                 for d in (1, -1) for u in range(26, 80, 5)]
+        a, _ = self.grow(strokes=paths, line=[[0, 24], [180, 24]])
+        low = a[(a[:, 2] > -9) & (a[:, 2] < -5) & (a[:, 1] < -3)]
+        self.assertLess((np.abs(low[:, 0]) < 4).mean(), .4)                        # 얼굴 한가운데로 새지 않는다 (섞이면 .7을 넘는다)
+        high = np.linalg.norm(a[a[:, 5] > 8.5][:, 3:6], axis=1) - 10
+        self.assertGreater(np.percentile(high, 10), .1)                            # 바탕(.04)보다 뜬다
+
     def test_locks_in_a_scene(self):
         (self.dir / "locks.json").write_text(json.dumps(self.LOCKS), encoding="utf-8")
         thing = SCENE["things"][1]

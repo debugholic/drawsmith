@@ -31,7 +31,7 @@ hang = 길이 끝난 뒤 제 무게로 늘어지는 길이(cm), wave = 굵은 �
 KEYS = {"format", "center", "line", "strokes"} | set(LOOK)
 SHADES = (0.34, 0.33, 0.21, 0.12)        # 올의 짙기 넷(lock0~lock3)이 나뉘는 비율
 BARE = "scalp"                           # 올 밑에 비치는 바탕의 재질
-STEPS, GUIDES, BEND = 24, 2600, 3.0      # 길잡이의 마디와 수, 늘어지기 시작할 때 꺾이는 거리(cm)
+GUIDES, BEND = 2600, 3.0                 # 길잡이의 수, 늘어지기 시작할 때 꺾이는 거리(cm)
 
 
 def check(d, where: str) -> dict:
@@ -86,6 +86,13 @@ def carried(a, b, x):
     return x * c + np.cross(np.broadcast_to(v, x.shape), x) + v * (v * x).sum(-1, keepdims=True) / np.maximum(1 + c, 1e-3)
 
 
+def leaving(path):
+    """길마다 뿌리를 떠나 향하는 쪽. 4.5cm쯤 간 자리에서 본다. 긴 머리를 더 멀리서 보면 모두 아래로 늘어져 양쪽이 같아 보인다."""
+    long = np.linalg.norm(np.diff(path, axis=1), axis=2).sum(1)
+    k = np.clip((4.5 / np.maximum(long, 1e-6) * (path.shape[1] - 1)).round().astype(int), 1, path.shape[1] // 3)
+    return unit(path[np.arange(len(path)), k])
+
+
 def along(path, share):
     """길마다(n, k, 3) 앞에서부터 share(n, m, 0~1)만큼 간 자리."""
     f = share * (path.shape[1] - 1)
@@ -105,6 +112,8 @@ class Locks:
         high = p[:, 2] > self.middle[2]
         if not high.any():
             raise LightError("center가 메시보다 위에 있습니다.", "locks.center")
+        self.lengthy = max(s.get("hang", 0) for s in d["strokes"]) > 12
+        self.steps = 48 if self.lengthy else 24                                          # 길잡이의 마디. 긴 머리를 성기게 끊으면 둥근 정수리를 가로질러 살에 묻힌다
         self.near = np.where(self.far < 1.8 * np.median(self.far[high]))[0]              # 몸 전체가 든 메시에서 먼 살은 뺀다
         self.ways = Points(unit(way[self.near]))
         self.inside = self._inside(way)
@@ -161,7 +170,7 @@ class Locks:
 
     def bare(self):
         """올 밑에 비치는 바탕: 꼭짓점을 조금 띄운 자리와, 0.5를 넘으면 덮을 값."""
-        return self.p + self.n * (.01 + .06 * ramp(self.inside, .2, 1.))[:, None], np.minimum(self.inside - 1.2 + 1.1 * self.d["wet"], self.fill * 2 - 1.3)
+        return self.p + self.n * (.01 + .03 * ramp(self.inside, .2, 1.))[:, None], np.minimum(self.inside - 1.2 + 1.1 * self.d["wet"], self.fill * 2 - 1.3)
 
     # ---------- 획 → 길잡이
     def strokes(self):
@@ -173,7 +182,7 @@ class Locks:
             fine = curve(w if len(w) > 2 else [w[0], w.mean(0), w[1]], 60)
             far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]
             end, long = far[-1], far[-1] + s.get("hang", 0)
-            at = np.linspace(0, long, STEPS)
+            at = np.linspace(0, long, self.steps)
             i = self.skin.near(fine[:1])[1][0]
             ahead, more = unit(fine[-1:] - fine[-6:-5])[0], np.maximum(at - end, 0)[:, None]
             bend = BEND * (1 - np.exp(-more / BEND))                                     # 가던 쪽을 이만큼 이어 가다 아래로 꺾인다
@@ -191,7 +200,7 @@ class Locks:
         far, j = far.reshape(GUIDES, -1), j.reshape(GUIDES, -1)
         w = (far / np.sqrt(how["wide"][j]) + .25) ** -6.0
         # 가르마의 양쪽처럼 맞서는 획을 섞으면 어느 쪽도 아닌 납작한 길이 된다. 가장 가까운 획과 같은 쪽으로 가는 것만 섞는다
-        head = unit(path[:, STEPS // 3])
+        head = leaving(path)
         w *= .001 + ramp((head[j] * head[j[:, :1]]).sum(2), 0, .7)
         w /= w.sum(1, keepdims=True)
         # 머리를 감싸는 몫만 뿌리의 방향에 맞춰 돌린다. 늘어지는 몫까지 돌리면 긴 머리가 종 모양으로 벌어진다
@@ -204,21 +213,26 @@ class Locks:
         want = (w * length[j]).sum(1) * (1 + 2 * d["uneven"] * noise(g * .6, 1, 5))
         size *= (want / np.maximum(size.sum(1), 1e-6))[:, None]
         # 긴 끝일수록 바람과 무게를 많이 받는다
-        u, give, wet = np.linspace(0, 1, STEPS - 1)[None, :, None], np.clip(want / 8, .25, 1.4)[:, None, None], d["wet"]
+        u, give, wet = np.linspace(0, 1, self.steps - 1)[None, :, None], np.clip(want / 8, .25, 1.4)[:, None, None], d["wet"]
         wind = np.array(d["wind"], float)
         blow = wind * (1 + .55 * noise(g * .35, 1, 41))[:, None] + np.linalg.norm(wind) * .18 * np.stack([noise(g * .5, 1, s) for s in (51, 52, 53)], 1)
         step = unit(unit(step) + blow[:, None] * u ** .8 * give)
         step = unit(step + np.array([0, 0, -.75 * wet]) * u * give) * size[..., None]
         flat, bed, x, out = 1 - .65 * wet, .26 + .16 * noise(g * .9, 1, 8), g, [g]
-        for k in range(STEPS - 1):
+        far = np.cumsum(size, 1)
+        low = bed[:, None] * ramp(far / np.minimum(want * .25, 2.5)[:, None], 0, 1) * np.clip(want / 5, .2, 1)[:, None] * flat + .04    # 이보다 낮게는 눕지 않는다
+        for k in range(self.steps - 1):
             x = x + step[:, k]
             i, high = self.above(x)
-            least = bed * ramp(k / (STEPS - 1), 0, .25) * np.clip(want / 5, .2, 1) * flat + .04
+            least = low[:, k]
             x = x + self.n[i] * (np.maximum(least - high, 0) * (np.abs(high) < 4) - np.maximum(high - least, 0) * (high < 3) * wet * .16)[:, None]
             out.append(x)
         way = np.stack(out, 1)
         for _ in range(5):
             way[:, 1:-1] = .5 * way[:, 1:-1] + .25 * (way[:, :-2] + way[:, 2:])
+        x = way[:, 1:].reshape(-1, 3)                                                    # 고르면서 살로 가라앉은 자리를 다시 띄운다
+        i, high = self.above(x)
+        way[:, 1:] = (x + self.n[i] * (np.maximum(low.ravel() - high, 0) * (np.abs(high) < 4))[:, None]).reshape(way[:, 1:].shape)
         return g, way - g[:, None], j[:, 0], (w * how["tight"][j]).sum(1), (w * how["curl"][j]).sum(1)
 
     def swell(self, g, way, wide):
@@ -237,11 +251,13 @@ class Locks:
         root, nrm, depth = self.drop(many)
         far, j = Points(g).near(root + r.normal(0, .07, root.shape), 6)
         w = (far + .1) ** -2.0 * np.where(main[j] == main[j[:, :1]], 1, .12)             # 다른 획의 길잡이는 조금만 섞어 갈라진 자리를 살린다
+        head = leaving(way)                                                              # 가르마 건너편의 길잡이는 섞지 않는다. 섞인 올은 얼굴 한가운데로 떨어진다
+        w *= .001 + ramp((head[j] * head[j[:, :1]]).sum(2), 0, .7)
         w /= w.sum(1, keepdims=True)
         rim = 1 - ramp(depth, -.1, .55)                                                  # 가장자리일수록 짧고 가늘다
         own = r.uniform(.86, 1.04, many) * (1 - .6 * rim * r.uniform(.4, 1, many)) * np.where(r.random(many) < d["thin"], r.uniform(.5, .88, many), 1)
-        k = 26 if curl.max() > 0 or max(s.get("hang", 0) for s in d["strokes"]) > 5 else 12
-        u = np.linspace(0, 1, k)
+        k = 40 if self.lengthy else 26 if curl.max() > 0 or max(s.get("hang", 0) for s in d["strokes"]) > 5 else 12
+        u = np.linspace(0, 1, k) ** (1.4 if self.lengthy else 1)                           # 긴 올은 정수리의 둥근 데서 촘촘히 꺾는다
         p = sum(w[:, a, None, None] * along(way[j[:, a]], own[:, None] * u) for a in range(6)) + root[:, None] - nrm[:, None] * .03
         self.root, self.nrm, self.u, self.long = root, nrm, u[None, :, None], np.linalg.norm(np.diff(p, axis=1), axis=2).sum(1)[:, None, None]
         self.side, self.of = unit(np.cross(nrm, p[:, 3] - p[:, 0])), main[j[:, 0]]
@@ -252,7 +268,7 @@ class Locks:
         p = self.stray(p)
         x = p[:, 1:].reshape(-1, 3)
         i, high = self.above(x)
-        x += self.n[i] * (np.maximum(.03 + .05 * r.random(len(x)) + .09 * ramp(-self.inside[i], 0, .8) - high, 0) * (np.abs(high) < 3))[:, None]
+        x += self.n[i] * (np.maximum(.05 + .05 * r.random(len(x)) + .09 * ramp(-self.inside[i], 0, .8) - high, 0) * (np.abs(high) < 3))[:, None]
         p[:, 1:] = x.reshape(many, k - 1, 3)
         radius = d["thick"] * (1 + .08 * wet) * (1 - .45 * u ** 3) * r.uniform(.7, 1.25, (many, 1)) * (1 - .35 * rim)[:, None]
         shade, name = r.choice(4, many, p=SHADES), "wet" if wet >= .5 else "lock"
