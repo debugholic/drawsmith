@@ -10,7 +10,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import building, eyes, face, facade, hair, image, scene as S, shape, skin, town, tree
+from drawsmith.light import building, eyes, face, facade, finish, form, hair, image, scene as S, shape, skin, town, tree
 from drawsmith.light.engine import LightError, Points, gather
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
@@ -129,6 +129,44 @@ class Light(unittest.TestCase):
             run("light", s, "-o", self.out("d.png"), "--cells", cells, "--as", "drawing")
             dark.append(np.percentile(np.asarray(Image.open(self.out("d.png")), float).mean(-1)[ball_], 5))
         self.assertGreater(dark[1], dark[0] + 10)                                                    # depth를 낮추면 그늘이 옅다
+
+    def test_smoothing_triangles_keeps_the_shape_closed(self):
+        m = ball()
+        q = shape.quads([t for f in m["faces"] for t in ([f] if len(f) == 3 else [f[:3], [f[0], *f[2:]]])])
+        p = np.array(m["vertices"], float)
+        for _ in range(3):
+            q, p = shape.smoother(q, p)
+            e = np.sort(np.stack([q, np.roll(q, -1, 1)], -1).reshape(-1, 2), 1)
+            self.assertEqual(set(np.unique(e[e[:, 0] != e[:, 1]], axis=0, return_counts=True)[1].tolist()), {2})     # 모든 모서리를 두 면이 나눈다
+            self.assertLessEqual(np.linalg.norm(p, axis=1).max(), 1.001)
+
+    def test_fold_lines_follow_valleys_only(self):
+        y, x = np.mgrid[:160, :200].astype("f4")
+        slope = 0.5 * (np.exp(-((x - 120) / 9) ** 2) * (x - 120) / 9 - np.exp(-((x - 60) / 9) ** 2) * (x - 60) / 9)       # 60은 볼록한 등, 120은 오목한 골
+        cells = np.zeros((160, 200, 13), "f4")
+        cells[..., 3], cells[..., 7:10] = 1, shape.unit(np.stack([-slope, -np.ones_like(x), 0 * x], -1))
+        line = form.folds(cells, 1.0, 3, [1, 0, 0], [0, 0, -1])
+        across = line[40:120].mean(0)
+        self.assertLessEqual(abs(int(across.argmax()) - 120), 1)
+        self.assertGreater(across.max(), 0.5)
+        self.assertLess(across[54:67].max(), 0.05)                                                   # 볼록한 등마루에는 긋지 않는다
+        self.assertLessEqual((across[110:131] > 0.2).sum(), 4)                                                # 가는 선
+
+    def test_form_and_fine_change_only_the_body(self):
+        cells = self.out("c.npz")
+        plain = self.scene(size=[160, 120], drawing={"fine": 2})
+        self.assertEqual(run("light", plain, "-o", self.out("p.png"), "--rays", "16", "--save-cells", cells, "--as", "drawing")[0], 0)
+        self.assertEqual(np.load(cells)["cells"].shape[:2], (240, 320))
+        solid = self.scene(size=[160, 120], drawing={"form": 1, "fold": 1, "fine": 2})
+        self.assertEqual(run("light", solid, "-o", self.out("s.png"), "--cells", cells, "--as", "drawing")[0], 0)
+        a, b = (np.asarray(Image.open(self.out(n)), float) for n in ("p.png", "s.png"))
+        self.assertEqual(a.shape, (120, 160, 3))
+        self.assertEqual(run("light", self.scene(drawing={"fine": 0}), "-o", self.out(), "--as", "drawing")[0], 1)
+        where = np.abs(a - b).max(-1) > 2
+        z = np.load(cells)["cells"].reshape(120, 2, 160, 2, 13).mean((1, 3))
+        ground = (z[..., 9] > 0.99) & (z[..., 3] > 0.99)
+        self.assertGreater(where[~ground].mean(), 0.05)
+        self.assertLess(where[ground].mean(), 0.05)                                                  # 땅은 그대로
 
     def test_mesh_camera_matches_outline_pixels(self):
         things = [{**SCENE["things"][1], "at": [3, 1, 2], "turn": 30}]

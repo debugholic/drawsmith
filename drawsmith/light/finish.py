@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import form
 from .engine import Light, gather
-from .image import blur, middle, resize
+from .form import ramp
+from .image import blur, middle, resize, wide
 
 LUMA = np.float32([0.2126, 0.7152, 0.0722])
 STYLES = ("photo", "drawing", "tone", "shape")
@@ -72,15 +74,6 @@ def bloom(img: np.ndarray, c: np.ndarray, full: float) -> np.ndarray:
     return img + blur(over, full / 500) * 0.35 + wide(over, full / 120) * 0.10 if over.any() else img
 
 
-def wide(img: np.ndarray, sigma: float) -> np.ndarray:
-    """넓은 흐림은 작게 줄여 셈하고 다시 늘린다."""
-    k = int(sigma // 3)
-    h, w = img.shape[:2]
-    if k < 2 or min(h, w) < 8 * k:
-        return blur(img, sigma)
-    return resize(blur(resize(img, w // k, h // k, smooth=False), sigma / k), w, h)
-
-
 def lighting(color: np.ndarray, cells: np.ndarray) -> np.ndarray:
     """받은 빛의 색과 양. 공기가 가린 몫을 되돌리고 바탕색과 겉에서 튀는 몫(0.04)으로 나눈다."""
     near = color / np.maximum(1 - cells[..., 12:13] / np.maximum(cells[..., 3:4], 1e-3), 0.05)
@@ -113,11 +106,6 @@ def slope(img: np.ndarray) -> np.ndarray:
     return np.sqrt((x * x + y * y).reshape(*img.shape[:2], -1).sum(-1))
 
 
-def ramp(x, a, b):
-    t = np.clip((x - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
 def ink(p: dict, paint: np.ndarray, cells: np.ndarray, zoom: float) -> np.ndarray:
     """선: 겉 윤곽, 앞뒤로 겹친 곳, 면이 꺾인 곳, 색이 바뀌는 곳. 잎처럼 선이 뭉치는 곳은 솎는다."""
     far = np.where(cells[..., 3] > 0.5, np.log(np.maximum(cells[..., 11], 1e-3)), 9)
@@ -126,14 +114,29 @@ def ink(p: dict, paint: np.ndarray, cells: np.ndarray, zoom: float) -> np.ndarra
     return blur((line * (1 - 0.85 * ramp(crowd, 0.35, 0.7))).astype("f4"), 0.55 * max(zoom, 0.5)) * p["line"]
 
 
-def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarray, float]:
-    """그림처럼. 색은 넓은 면으로 모으고, 빛은 몇 단으로 끊고, 윤곽에 선을 긋는다. 단마다의 색은 그 자리가 받은 빛에서 온다. (그림, 쓴 밝기)"""
-    p, zoom, on = scene.drawing, zoom_of(scene, color.shape[1], part), cells[..., 3:4]
-    whole, sky, air, gain = expose(scene, color, cells, part)
-    paint = np.clip(cells[..., 4:7] / np.maximum(on, 1e-3), 0, 1) ** (1 / 2.2)
+def broad(cells: np.ndarray) -> np.ndarray:
+    """잔무늬를 지우고 넓은 면으로 모은 바탕색(0~1, 눈에 보이는 밝기)."""
+    paint = np.clip(cells[..., 4:7] / np.maximum(cells[..., 3:4], 1e-3), 0, 1) ** (1 / 2.2)
     for _ in range(3):
         paint = gather(paint, 4, 0.1, 4)
-    line = ink(p, paint, cells, zoom)[..., None]
+    return paint
+
+
+def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarray, float]:
+    """그림처럼. 색은 넓은 면으로 모으고, 빛은 몇 단으로 끊고, 윤곽에 선을 긋는다. 단마다의 색은 그 자리가 받은 빛에서 온다. (그림, 쓴 밝기)"""
+    p, k, fold = scene.drawing, scene.drawing["fine"], 0
+    line = ink(p, broad(cells), cells, zoom_of(scene, color.shape[1], part) / k) if k > 1 else None
+    if p["fold"]:
+        fold = p["fold"] * form.folds(form.alone(cells, *scene.bodies(cells, part)), scene.grain(len(cells), part), 1.7 * zoom_of(scene, color.shape[1], part), *scene.axes()[:2])
+    if k > 1:                                                                           # 촘촘히 뽑은 것을 줄인다. 선은 줄이기 전에 그어야 또렷하다
+        w, h = max(color.shape[1] // k, 1), max(color.shape[0] // k, 1)
+        color, cells, line = (resize(v, w, h, smooth=False) for v in (color, cells, line))
+        fold = resize(fold, w, h, smooth=False) if p["fold"] else 0
+        line = np.minimum(line * 1.5, p["line"])                                        # 줄이며 옅어진 만큼 되살린다
+    zoom, on = zoom_of(scene, color.shape[1], part), cells[..., 3:4]
+    whole, sky, air, gain = expose(scene, color, cells, part)
+    paint = broad(cells)
+    line = (ink(p, paint, cells, zoom) if line is None else line)[..., None]
 
     level = np.log(received(color, cells) + 1e-4)[..., None] / 0.6
     for _ in range(2):                                                                  # 색과 면이 다른 곳의 빛은 섞지 않는다
@@ -158,7 +161,16 @@ def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarr
     img = develop({**scene.photo, "soft": 0, "grain": 0}, bloom(flat * on + back * (1 - on), whole, scene.size[0] * zoom), 1) / np.float32(255)
     gray = (img @ LUMA)[..., None]
     img = gray + (img - gray) * (1 + (p["vivid"] - 1) * on)
+    if p["form"]:
+        right, down, sun = scene.axes()
+        body = form.alone(cells, *scene.bodies(cells, part))
+        lit = form.shade(body, received(color, cells), sun, scene.grain(len(cells), part), right, down)[..., None]
+        solid = np.clip(paint ** 2.2 * 1.45 * (form.DARK + (form.LIT - form.DARK) * lit), 0, 1) ** (1 / 2.2)
+        img = img + (solid - img) * p["form"] * body[..., 3:4] * (1 - thin)
     line = line * (1 - thin) ** 2
+    if p["fold"]:                                                                       # 근육의 선은 살색을 짙게 한 빛깔로
+        fold = fold[..., None] * (1 - thin) ** 2
+        img = img * (1 - fold) + paint * form.INK * fold
     return np.uint8(255 * np.clip(img * (1 - line) + np.float32(p["ink"]) / 255 * line, 0, 1)), gain
 
 
