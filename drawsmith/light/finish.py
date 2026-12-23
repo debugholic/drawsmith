@@ -160,7 +160,7 @@ def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarr
     img = develop({**scene.photo, "soft": 0, "grain": 0}, bloom(flat * on + back * (1 - on), whole, scene.size[0] * zoom), 1) / np.float32(255)
     gray = (img @ LUMA)[..., None]
     img = gray + (img - gray) * (1 + (p["vivid"] - 1) * on)
-    if p["form"] or p["fold"]:
+    if p["form"] or p["fold"]:                                                          # 몸을 따로 다룬다
         right, down, sun = scene.axes()
         body, mm = form.alone(cells, *scene.bodies(cells, part)), scene.grain(len(cells), part)
     if p["form"]:
@@ -168,11 +168,11 @@ def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarr
         solid = np.clip(paint ** 2.2 * 1.45 * (form.DARK + (form.LIT - form.DARK) * lit), 0, 1) ** (1 / 2.2)
         img = img + (solid - img) * p["form"] * body[..., 3:4] * (1 - thin)
     line = line * (1 - thin) ** 2
-    if p["fold"]:                                                                       # 몸의 선은 한 획으로 다시 긋는다. 빛깔은 그 자리의 살색을 짙게 한 것이라, 그늘에서는 그늘보다 짙다
+    if p["form"] or p["fold"]:                                                          # 몸의 선은 한 획으로 다시 긋는다. 빛깔은 그 자리의 살색을 짙게 한 것이라, 그늘에서는 그늘보다 짙다
         fold, rim = (v[..., None] * (1 - thin) ** 2 for v in form.lines(body, mm, 3.36 * zoom, sun, right, down))
         skin = np.maximum(blur(body[..., 3:4].astype("f4"), 2.0), body[..., 3:4])
         colors = ramp(wide(slope(paint)[..., None], 1.5), 0.04, 0.10) * p["line"]                # 눈처럼 바탕색이 갈리는 잔 선만 남긴다
-        line = line * (1 - ramp(skin, 0.02, 0.1)) + np.minimum(line, colors) * body[..., 3:4] * (1 - rim)
+        line = line * (1 - ramp(skin, 0.02, 0.1)) + np.minimum(line, colors) * ramp(blur(body[..., 3:4].astype("f4"), 2.0), 0.9, 0.99) * (1 - rim)
         near = blur(np.concatenate([img * body[..., 3:4], body[..., 3:4]], -1).astype("f4"), 2.0)              # 윤곽은 몸 밖에도 걸치므로 가장 가까운 살이나 천의 색을 끌어온다
         for mark, tone in ((rim * p["line"], near[..., :3] / np.maximum(near[..., 3:], 1e-3)), (fold * p["fold"], img)):
             img = img * (1 - mark) + tone * form.INK * mark
