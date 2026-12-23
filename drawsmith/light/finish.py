@@ -124,14 +124,13 @@ def broad(cells: np.ndarray) -> np.ndarray:
 
 def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarray, float]:
     """그림처럼. 색은 넓은 면으로 모으고, 빛은 몇 단으로 끊고, 윤곽에 선을 긋는다. 단마다의 색은 그 자리가 받은 빛에서 온다. (그림, 쓴 밝기)"""
-    p, k, fold = scene.drawing, scene.drawing["fine"], 0
-    line = ink(p, broad(cells), cells, zoom_of(scene, color.shape[1], part) / k) if k > 1 else None
-    if p["fold"]:
-        fold = p["fold"] * form.folds(form.alone(cells, *scene.bodies(cells, part)), scene.grain(len(cells), part), 1.7 * zoom_of(scene, color.shape[1], part), *scene.axes()[:2])
+    p, k = scene.drawing, scene.drawing["fine"]
+    line = None
     if k > 1:                                                                           # 촘촘히 뽑은 것을 줄인다. 선은 줄이기 전에 그어야 또렷하다
+        even = np.concatenate([cells[..., :3], blur(cells[..., 3:4], 1.0), cells[..., 4:]], -1)      # 화소마다 쏜 빛이 적어 들쭉날쭉한 지평선 같은 가장자리를 고른다
+        line = ink(p, broad(cells), even, zoom_of(scene, color.shape[1], part) / k)
         w, h = max(color.shape[1] // k, 1), max(color.shape[0] // k, 1)
         color, cells, line = (resize(v, w, h, smooth=False) for v in (color, cells, line))
-        fold = resize(fold, w, h, smooth=False) if p["fold"] else 0
         line = np.minimum(line * 1.5, p["line"])                                        # 줄이며 옅어진 만큼 되살린다
     zoom, on = zoom_of(scene, color.shape[1], part), cells[..., 3:4]
     whole, sky, air, gain = expose(scene, color, cells, part)
@@ -161,16 +160,20 @@ def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarr
     img = develop({**scene.photo, "soft": 0, "grain": 0}, bloom(flat * on + back * (1 - on), whole, scene.size[0] * zoom), 1) / np.float32(255)
     gray = (img @ LUMA)[..., None]
     img = gray + (img - gray) * (1 + (p["vivid"] - 1) * on)
-    if p["form"]:
+    if p["form"] or p["fold"]:
         right, down, sun = scene.axes()
-        body = form.alone(cells, *scene.bodies(cells, part))
-        lit = form.shade(body, received(color, cells), sun, scene.grain(len(cells), part), right, down)[..., None]
+        body, mm = form.alone(cells, *scene.bodies(cells, part)), scene.grain(len(cells), part)
+    if p["form"]:
+        lit = form.shade(body, received(color, cells), sun, mm, right, down)[..., None]
         solid = np.clip(paint ** 2.2 * 1.45 * (form.DARK + (form.LIT - form.DARK) * lit), 0, 1) ** (1 / 2.2)
         img = img + (solid - img) * p["form"] * body[..., 3:4] * (1 - thin)
     line = line * (1 - thin) ** 2
-    if p["fold"]:                                                                       # 근육의 선은 살색을 짙게 한 빛깔로
-        fold = fold[..., None] * (1 - thin) ** 2
-        img = img * (1 - fold) + paint * form.INK * fold
+    if p["fold"]:                                                                       # 몸의 선은 한 획으로 다시 긋는다. 근육의 선은 살색을 짙게 한 빛깔로
+        fold, rim = (v[..., None] * (1 - thin) ** 2 for v in form.lines(body, mm, 2.1 * zoom, sun, right, down))
+        skin = np.maximum(blur(body[..., 3:4].astype("f4"), 2.0), body[..., 3:4])
+        colors = ramp(wide(slope(paint)[..., None], 1.5), 0.04, 0.10) * p["line"]                # 눈처럼 바탕색이 갈리는 잔 선만 남긴다
+        line = line * (1 - ramp(skin, 0.02, 0.1)) + np.maximum(np.minimum(line, colors) * body[..., 3:4], rim * p["line"]) * ramp(skin, 0.02, 0.1)
+        img = img * (1 - fold * p["fold"]) + paint * form.INK * fold * p["fold"]
     return np.uint8(255 * np.clip(img * (1 - line) + np.float32(p["ink"]) / 255 * line, 0, 1)), gain
 
 

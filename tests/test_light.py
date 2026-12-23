@@ -10,7 +10,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import building, eyes, face, facade, finish, form, hair, image, scene as S, shape, skin, town, tree
+from drawsmith.light import building, eyes, face, facade, finish, form, hair, image, scene as S, shape, skin, stroke, town, tree
 from drawsmith.light.engine import LightError, Points, gather
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
@@ -151,6 +151,22 @@ class Light(unittest.TestCase):
         self.assertGreater(across.max(), 0.5)
         self.assertLess(across[54:67].max(), 0.05)                                                   # 볼록한 등마루에는 긋지 않는다
         self.assertLessEqual((across[110:131] > 0.2).sum(), 4)                                                # 가는 선
+
+    def test_strokes_do_not_tremble(self):
+        y, x = np.mgrid[:120, :300].astype("f4")
+        shake = np.random.default_rng(3).normal(0, 1.2, 300)[x.astype(int)]                        # 칸마다 위아래로 떨리는 골짜기
+        middle = 60 + 20 * np.sin(x / 60)
+        field = np.exp(-((y - middle - shake) / 3) ** 2)
+        way = shape.unit(np.stack([np.ones_like(x), np.cos(x / 60) / 3], -1))
+        lines = stroke.trace(field, way, 0.5, 0.2, 6, 40)
+        self.assertEqual(len(lines), 1)                                                              # 토막 나지 않는다
+        line = stroke.ease(lines[0], 10)
+        self.assertGreater(np.ptp(line[:, 0]), 270)
+        self.assertLess(np.abs(line[:, 1] - 60 - 20 * np.sin(line[:, 0] / 60)).max(), 1.5)
+        bend = np.abs(np.diff(np.unwrap(np.arctan2(*np.gradient(line[:, :2], axis=0).T[::-1])))).max()
+        self.assertLess(bend, 0.03)                                                                  # 0.5화소마다 꺾이는 각
+        ink = stroke.draw(field.shape, [(line[:, :2], 3 * stroke.taper(len(line), 40))])
+        self.assertGreater(ink[:, 150].sum(), 2 * ink[:, int(line[:, 0].min()) + 2].sum())           # 끝은 가늘게 빠진다
 
     def test_form_and_fine_change_only_the_body(self):
         cells = self.out("c.npz")
