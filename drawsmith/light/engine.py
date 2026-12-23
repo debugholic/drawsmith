@@ -20,7 +20,7 @@ MAT = np.dtype([
     ("kind", "i4"), ("paint", "i4"), ("bump", "f4"), ("shadow", "f4"), ("from", "f4"), ("to", "f4"), ("squash", "f4"),
     ("lit", "f4"), ("vary", "f4"), ("gloss", "f4"), ("glow", "f4", 3), ("octaves", "i4"), ("under", "f4", 3), ("shine", "f4")])
 """재질표 한 줄. engine.cpp의 Mat과 차례와 크기가 같아야 한다."""
-KINDS = ["plain", "glass", "cloth", "lace", "foil", "skin", "woven"]
+KINDS = ["plain", "glass", "cloth", "lace", "foil", "skin", "woven", "hair"]
 CELLS = 13
 """화소마다 색 3, 덮임 1, 바탕색 3, 면의 방향 3, 흔들림 1, 거리 1, 공기에 가려진 몫 1."""
 
