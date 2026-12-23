@@ -427,6 +427,14 @@ class Light(unittest.TestCase):
         self.assertLess(moved[2], .3)
         self.assertGreater(moved[-6:].mean(), .8)
 
+    def test_opposite_strokes_do_not_cancel(self):
+        """가르마 양쪽에서 맞서는 획은 섞이지 않는다. 섞이면 가운데가 납작하게 꺼진다."""
+        paths = [{"path": [[90 * d, 86, 0], [90 * d, 78, 2], [90 * d, 55, 3], [90 * d, 30, 2]]} for d in (1, -1)]
+        g, way, *_ = self.grow(strokes=paths)[1].guides()
+        near = np.abs(g[:, 0]) < .5
+        self.assertGreater(near.sum(), 20)
+        self.assertGreater(np.percentile(np.abs(way[near, -1, 0]), 10), 5)         # 어느 한쪽으로 분명히 넘어간다
+
     def test_locks_in_a_scene(self):
         (self.dir / "locks.json").write_text(json.dumps(self.LOCKS), encoding="utf-8")
         thing = SCENE["things"][1]

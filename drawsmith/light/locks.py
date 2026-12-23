@@ -190,6 +190,9 @@ class Locks:
         far, j = Points(root).near(g + r.normal(0, .12, g.shape), min(4, len(root)))
         far, j = far.reshape(GUIDES, -1), j.reshape(GUIDES, -1)
         w = (far / np.sqrt(how["wide"][j]) + .25) ** -6.0
+        # 가르마의 양쪽처럼 맞서는 획을 섞으면 어느 쪽도 아닌 납작한 길이 된다. 가장 가까운 획과 같은 쪽으로 가는 것만 섞는다
+        head = unit(path[:, STEPS // 3])
+        w *= .001 + ramp((head[j] * head[j[:, :1]]).sum(2), 0, .7)
         w /= w.sum(1, keepdims=True)
         # 머리를 감싸는 몫만 뿌리의 방향에 맞춰 돌린다. 늘어지는 몫까지 돌리면 긴 머리가 종 모양으로 벌어진다
         way = sum(w[:, k, None, None] * (carried(nrm[j[:, k]], gn, path[j[:, k]]) + fall[j[:, k]]) for k in range(j.shape[1]))
