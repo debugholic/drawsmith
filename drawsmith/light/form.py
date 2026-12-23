@@ -16,6 +16,7 @@ FINE = 2.1                                   # 얼굴과 손처럼 잔 곳에서
 HOLLOW = (3.1, 7.3, 13.6)                    # 오목한 곳을 어둡게 할 때 보는 폭들
 DARK, LIT = np.float32([0.36, 0.29, 0.31]), np.float32([1.12, 1.15, 1.16])
 """가장 어두운 곳과 가장 밝은 곳에서 바탕색에 곱하는 빛."""
+RIM = 0.6                                    # 근육의 선에 견준 윤곽의 굵기. 윤곽이 굵으면 몸이 오려 붙인 듯 도드라진다
 SHORT = 12                                   # 작은 그림에서도 이보다 짧은(화소) 토막은 긋지 않는다
 INK = np.float32([0.36, 0.22, 0.20])         # 근육의 선은 바탕색을 이만큼 짙고 붉게 한 빛깔이다
 STEPS = (0.24, 0.45, 0.66, 0.86)             # 명암을 끊는 자리
@@ -127,7 +128,7 @@ def folds(cells: np.ndarray, mm: float, thick: float, right, down) -> np.ndarray
 def lines(cells: np.ndarray, mm: float, thick: float, sun, right, down) -> tuple[np.ndarray, np.ndarray]:
     """(근육의 선, 몸의 윤곽) 저마다의 덮임(0~1). mm = 화소 하나의 폭, thick = 가장 굵은 선(화소)."""
     dark = -np.array([np.dot(sun, right), np.dot(sun, down)])
-    rim = outlines(cells, mm, thick, dark / max(np.linalg.norm(dark), 1e-6))
+    rim = outlines(cells, mm, thick * RIM, dark / max(np.linalg.norm(dark), 1e-6))
     inside = ramp(wide(cells[..., 3:4].astype("f4"), max(2 * thick, 1.5))[..., 0], 0.6, 0.9)
     fold = folds(cells, mm, thick, right, down)
     return fold * inside * (1 - ramp(wide(rim[..., None], max(0.8 * thick, 1.0))[..., 0], 0.02, 0.12)), rim   # 윤곽에 나란히 붙은 골짜기는 윤곽이 대신한다

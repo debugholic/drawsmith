@@ -168,12 +168,14 @@ def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarr
         solid = np.clip(paint ** 2.2 * 1.45 * (form.DARK + (form.LIT - form.DARK) * lit), 0, 1) ** (1 / 2.2)
         img = img + (solid - img) * p["form"] * body[..., 3:4] * (1 - thin)
     line = line * (1 - thin) ** 2
-    if p["fold"]:                                                                       # 몸의 선은 한 획으로 다시 긋는다. 근육의 선은 살색을 짙게 한 빛깔로
+    if p["fold"]:                                                                       # 몸의 선은 한 획으로 다시 긋는다. 빛깔은 그 자리의 바탕색을 짙게 한 것
         fold, rim = (v[..., None] * (1 - thin) ** 2 for v in form.lines(body, mm, 2.1 * zoom, sun, right, down))
         skin = np.maximum(blur(body[..., 3:4].astype("f4"), 2.0), body[..., 3:4])
         colors = ramp(wide(slope(paint)[..., None], 1.5), 0.04, 0.10) * p["line"]                # 눈처럼 바탕색이 갈리는 잔 선만 남긴다
-        line = line * (1 - ramp(skin, 0.02, 0.1)) + np.maximum(np.minimum(line, colors) * body[..., 3:4], rim * p["line"]) * ramp(skin, 0.02, 0.1)
-        img = img * (1 - fold * p["fold"]) + paint * form.INK * fold * p["fold"]
+        line = line * (1 - ramp(skin, 0.02, 0.1)) + np.minimum(line, colors) * body[..., 3:4] * (1 - rim)
+        near = blur(np.concatenate([paint * body[..., 3:4], body[..., 3:4]], -1).astype("f4"), 2.0)              # 윤곽은 몸 밖에도 걸치므로 가장 가까운 살이나 천의 바탕색을 끌어온다
+        for mark, tone in ((rim * p["line"], near[..., :3] / np.maximum(near[..., 3:], 1e-3)), (fold * p["fold"], paint)):
+            img = img * (1 - mark) + tone * form.INK * mark
     return np.uint8(255 * np.clip(img * (1 - line) + np.float32(p["ink"]) / 255 * line, 0, 1)), gain
 
 
