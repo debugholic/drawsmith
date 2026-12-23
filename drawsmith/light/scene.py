@@ -26,7 +26,7 @@ from .surface import MATERIALS
 FORMAT = "drawsmith.scene/1"
 KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
-          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "flesh", "smooth", "material", "cloth"},
+          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
           "town": {"seed"}, "garment": {"file", "body", "at", "turn"}}
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
@@ -266,6 +266,8 @@ class Scene:
             return town.town(**more)
         lamps = []
         if use == "mesh":
+            if isinstance(t.get("locks"), str):              # 머리카락 파일
+                t = {**t, "locks": self.read(self.path.parent / Path(t["locks"]).expanduser())}
             faces, strands = body.kept(self.mesh(t["file"]), t, where)
             shapes = [faces] + ([strands] if strands else [])
         elif use == "garment":
