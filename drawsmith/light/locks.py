@@ -24,13 +24,14 @@ LOOK = {"seed": 3, "density": 200, "thick": 0.0048, "ragged": 0.55, "uneven": 0.
 """기본값. density = 1㎠에 난 올, thick = 올의 반지름(cm), ragged = 털이 나는 선의 들쭉날쭉함(cm), uneven = 길이의 고르지 않음, thin = 솎아 짧은 올의 비율,
 loose = 다발을 따르지 않는 올의 비율, frizz = 잔 흔들림, fly = 튀는 올의 비율, bundles = 다발의 크기마다 [크기 cm, 모이는 세기, 끝이 비끼는 정도],
 ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1)."""
-STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0}
+STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0}
 """획의 기본값. wide = 맡는 자리의 넓이, tight = 다발이 모인 정도, curl = 감기는 반지름(cm),
-fill = 그 자리에 나는 올의 비율(0~1, 바싹 친 옆은 1보다 작게 적으면 살이 비친다)."""
+fill = 그 자리에 나는 올의 비율(0~1, 바싹 친 옆은 1보다 작게 적으면 살이 비친다),
+hang = 길이 끝난 뒤 제 무게로 늘어지는 길이(cm)."""
 KEYS = {"format", "center", "line", "strokes"} | set(LOOK)
 SHADES = (0.34, 0.33, 0.21, 0.12)        # 올의 짙기 넷(lock0~lock3)이 나뉘는 비율
 BARE = "scalp"                           # 올 밑에 비치는 바탕의 재질
-STEPS, GUIDES = 24, 2600                 # 길잡이의 마디와 수
+STEPS, GUIDES, BEND = 24, 2600, 3.0      # 길잡이의 마디와 수, 늘어지기 시작할 때 꺾이는 거리(cm)
 
 
 def check(d, where: str) -> dict:
@@ -134,7 +135,7 @@ class Locks:
         """꼭짓점마다 올이 나는 비율: 가까운 획의 fill을 섞는다."""
         if all(s.get("fill", 1) == 1 for s in self.d["strokes"]):
             return np.ones(len(self.p))
-        root, _, _, _, how = self.strokes()
+        root, *_, how = self.strokes()
         far, j = Points(root).near(self.p, min(4, len(root)))
         w = (far.reshape(len(self.p), -1) + .4) ** -4.0
         return (w * how["fill"][j.reshape(len(self.p), -1)]).sum(1) / w.sum(1)
@@ -164,28 +165,34 @@ class Locks:
 
     # ---------- 획 → 길잡이
     def strokes(self):
-        """획마다 뿌리, 뿌리의 방향, 뿌리에서 잰 길, 길이와 성질."""
+        """획마다 뿌리, 뿌리의 방향, 뿌리에서 잰 길(머리를 감싸는 몫과 늘어지는 몫), 길이와 성질."""
         want = [(s, flip) for s in self.d["strokes"] for flip in ((1, -1) if s.get("both") else (1,))]
-        root, nrm, path, length = [], [], [], []
+        root, nrm, path, fall, length = [], [], [], [], []
         for s, flip in want:
             w = self.place(np.array(s["path"], float) * [flip, 1, 1])
             fine = curve(w if len(w) > 2 else [w[0], w.mean(0), w[1]], 60)
             far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]
-            fine = np.stack([np.interp(np.linspace(0, far[-1], STEPS), far, fine[:, k]) for k in range(3)], -1)
+            end, long = far[-1], far[-1] + s.get("hang", 0)
+            at = np.linspace(0, long, STEPS)
             i = self.skin.near(fine[:1])[1][0]
-            root.append(self.p[i]), nrm.append(self.n[i]), path.append(fine - fine[0]), length.append(far[-1])
-        return np.array(root), np.array(nrm), np.array(path), np.array(length), {k: np.array([s.get(k, v) for s, _ in want], float) for k, v in STROKE.items()}
+            ahead, more = unit(fine[-1:] - fine[-6:-5])[0], np.maximum(at - end, 0)[:, None]
+            bend = BEND * (1 - np.exp(-more / BEND))                                     # 가던 쪽을 이만큼 이어 가다 아래로 꺾인다
+            root.append(self.p[i]), nrm.append(self.n[i]), length.append(long)
+            path.append(np.stack([np.interp(at, far, fine[:, k]) for k in range(3)], -1) - fine[0])
+            fall.append(ahead * bend - (more - bend) * [0, 0, 1])
+        return np.array(root), np.array(nrm), np.array(path), np.array(fall), np.array(length), {k: np.array([s.get(k, v) for s, _ in want], float) for k, v in STROKE.items()}
 
     def guides(self):
         """길잡이: 가까운 획 넷의 길을 제 뿌리로 옮겨 섞고, 바람과 물기로 휜다. (뿌리, 뿌리에서 잰 길, 맡은 획, 모인 정도, 감기는 정도)"""
         d, r = self.d, self.r
-        root, nrm, path, length, how = self.strokes()
+        root, nrm, path, fall, length, how = self.strokes()
         g, gn, _ = self.drop(GUIDES)
         far, j = Points(root).near(g + r.normal(0, .12, g.shape), min(4, len(root)))
         far, j = far.reshape(GUIDES, -1), j.reshape(GUIDES, -1)
         w = (far / np.sqrt(how["wide"][j]) + .25) ** -6.0
         w /= w.sum(1, keepdims=True)
-        way = sum(w[:, k, None, None] * carried(nrm[j[:, k]], gn, path[j[:, k]]) for k in range(j.shape[1]))
+        # 머리를 감싸는 몫만 뿌리의 방향에 맞춰 돌린다. 늘어지는 몫까지 돌리면 긴 머리가 종 모양으로 벌어진다
+        way = sum(w[:, k, None, None] * (carried(nrm[j[:, k]], gn, path[j[:, k]]) + fall[j[:, k]]) for k in range(j.shape[1]))
         step = np.diff(way, axis=1)
         size = np.linalg.norm(step, axis=2)
         want = (w * length[j]).sum(1) * (1 + 2 * d["uneven"] * noise(g * .6, 1, 5))
@@ -219,7 +226,7 @@ class Locks:
         w /= w.sum(1, keepdims=True)
         rim = 1 - ramp(depth, -.1, .55)                                                  # 가장자리일수록 짧고 가늘다
         own = r.uniform(.86, 1.04, many) * (1 - .6 * rim * r.uniform(.4, 1, many)) * np.where(r.random(many) < d["thin"], r.uniform(.5, .88, many), 1)
-        k = 26 if curl.max() > 0 else 12
+        k = 26 if curl.max() > 0 or max(s.get("hang", 0) for s in d["strokes"]) > 5 else 12
         u = np.linspace(0, 1, k)
         p = sum(w[:, a, None, None] * along(way[j[:, a]], own[:, None] * u) for a in range(6)) + root[:, None] - nrm[:, None] * .03
         self.root, self.nrm, self.u, self.long = root, nrm, u[None, :, None], np.linalg.norm(np.diff(p, axis=1), axis=2).sum(1)[:, None, None]

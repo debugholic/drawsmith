@@ -396,7 +396,7 @@ class Light(unittest.TestCase):
         self.assertLess(np.linalg.norm(a[:, 3:6], axis=1).max(), 15)
         side = np.abs(a[:, 0]) > 6
         self.assertAlmostEqual((a[side, 0] > 0).mean(), .5, delta=.08)             # both는 거울 짝
-        root, _, path, long, how = grown.strokes()
+        root, _, path, _, long, how = grown.strokes()
         self.assertEqual(len(root), 4)
         np.testing.assert_allclose(np.linalg.norm(np.diff(path, axis=1), axis=2).sum(1), long, rtol=.02)
 
@@ -414,6 +414,14 @@ class Light(unittest.TestCase):
         self.assertAlmostEqual(thin.total / dry.total, .5, places=3)
         self.assertLess(thin.bare()[1].max(), .5)                                  # 성근 자리에는 바탕을 깔지 않는다
         self.assertGreater(dry.bare()[1].max(), .5)
+
+    def test_long_locks_hang_straight_down(self):
+        """늘어지는 몫은 뿌리의 방향으로 돌지 않아, 길어도 옆으로 벌어지지 않는다."""
+        paths = [{"path": [[a, 50, 0], [a, 30, 1], [a, 5, .8]], "both": True, "hang": 20} for a in (20, 90, 160)]
+        g, way, *_ = self.grow(strokes=paths)[1].guides()
+        tip = g + way[:, -1]
+        self.assertLess(np.median(tip[:, 2]), -14)
+        self.assertLess(np.percentile(np.linalg.norm(tip[:, :2], axis=1), 95), 15)
 
     def test_locks_in_a_scene(self):
         (self.dir / "locks.json").write_text(json.dumps(self.LOCKS), encoding="utf-8")
