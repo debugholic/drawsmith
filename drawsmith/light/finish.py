@@ -141,12 +141,15 @@ def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarr
     level, light, inside = level[..., 0] * 0.6, lighting(color, cells), on[..., 0] > 0.9
     low, high = np.percentile(level[inside], [15, 80]) if inside.any() else (-1.0, 0.0)
     cuts = [low + (high - low) * t for t in p["cuts"]] + [high + 1.2]                 # 마지막 단은 등불처럼 저 혼자 밝은 곳
-    band, tone, shade = np.digitize(level, cuts), 0, np.ones(3, "f4")
+    band, shades, tone = np.digitize(level, cuts), [], 0
     for i in range(len(cuts) + 1):
         here = inside & (band == i)
-        if here.sum() > 20:
-            shade = np.median(light[here], 0)
-            shade = shade * p["tint"] + (shade @ LUMA) * (1 - p["tint"])
+        shades.append(np.median(light[here], 0) if here.sum() > 20 else shades[-1] if shades else np.ones(3, "f4"))
+    shades = [np.maximum(c * p["tint"] + (c @ LUMA) * (1 - p["tint"]), 1e-6) for c in shades]
+    lit = shades[-2]                                                                    # 등불을 뺀 가장 밝은 단
+    for i, shade in enumerate(shades):
+        if shade @ LUMA < lit @ LUMA:                                                   # 그늘의 밝기와 색을 밝은 단 쪽으로 끌어당긴다
+            shade = shade ** p["depth"] * lit ** (1 - p["depth"])
         step = ramp(level, cuts[i - 1] - 0.05, cuts[i - 1] + 0.05)[..., None] if i else 1.0
         tone = shade * step + tone * (1 - step)
     thin = np.clip(cells[..., 12:13] / np.maximum(on, 1e-3), 0, 1)                     # 멀수록 공기빛에 묻히고 선도 옅다
