@@ -123,6 +123,12 @@ class Light(unittest.TestCase):
         common = lambda a: np.sort(np.histogram(a[ball_], 256, (0, 256))[0])[-12:].sum() / ball_.sum()
         self.assertGreater(common(drawn), common(photo) + 0.15)                                      # 밝기가 몇 단으로 모인다
         self.assertLess(np.percentile(drawn, 0.5), 80)                                               # 윤곽선
+        dark = []
+        for depth in (1, 0.5):
+            s = self.scene(size=[160, 120], drawing={"depth": depth, "line": 0})
+            run("light", s, "-o", self.out("d.png"), "--cells", cells, "--as", "drawing")
+            dark.append(np.percentile(np.asarray(Image.open(self.out("d.png")), float).mean(-1)[ball_], 5))
+        self.assertGreater(dark[1], dark[0] + 10)                                                    # depth를 낮추면 그늘이 옅다
 
     def test_mesh_camera_matches_outline_pixels(self):
         things = [{**SCENE["things"][1], "at": [3, 1, 2], "turn": 30}]
