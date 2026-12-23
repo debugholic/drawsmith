@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import numpy as np
-from PIL import Image, ImageFilter
 
 from .engine import Light, gather
 from .image import blur, middle, resize
@@ -127,35 +126,6 @@ def ink(p: dict, paint: np.ndarray, cells: np.ndarray, zoom: float) -> np.ndarra
     return blur((line * (1 - 0.85 * ramp(crowd, 0.35, 0.7))).astype("f4"), 0.55 * max(zoom, 0.5)) * p["line"]
 
 
-def edge(level: np.ndarray, cut: float, size: float, cells: np.ndarray) -> np.ndarray:
-    """빛이 cut을 넘는 자리(0~1). size(화소)보다 잔 굴곡과 섬은 지워 경계를 큰 흐름 하나로 만든다. 꺾인 면과 앞뒤로 떨어진 것은 섞지 않는다."""
-    if size < 1:
-        return ramp(level, cut - 0.05, cut + 0.05)
-    k, (h, w) = max(int(size // 4), 1), level.shape                                     # 넓게 볼 때는 줄여서 셈한다
-    here = np.concatenate([(level > cut)[..., None], cells[..., 7:10] / 0.7, np.log(np.maximum(cells[..., 11:12], 1e-3)) / 0.3], -1).astype("f4")
-    here = resize(here, w // k, h // k, smooth=False) if k > 1 else here
-
-    def mix(side, far):
-        return gather(np.concatenate([side[..., None] * 1e-3, here[..., 1:]], -1), int(far * 2), 1.0, far)[..., 0] * 1e3
-    side = here[..., 0]
-    for _ in range(4):
-        side = ramp(mix(side, size / k), 0.3, 0.7)
-    core = mix(side, 2 * size / k)
-    side = keep(side, core > 0.6)                                                       # 속이 없는 밝은 섬, 그다음 어두운 섬
-    side = 1 - keep(1 - side, core < 0.4)
-    return ramp(side if k == 1 else resize(side, w, h), 0.35, 0.65)
-
-
-def keep(side: np.ndarray, core: np.ndarray) -> np.ndarray:
-    """core에 이어진 것만 남긴다."""
-    room, seen = side > 0.02, core & (side > 0.02)
-    while True:
-        more = np.asarray(Image.fromarray(np.uint8(seen)).filter(ImageFilter.MaxFilter(3))).astype(bool) & room
-        if (more == seen).all():
-            return side * seen
-        seen = more
-
-
 def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarray, float]:
     """그림처럼. 색은 넓은 면으로 모으고, 빛은 몇 단으로 끊고, 윤곽에 선을 긋는다. 단마다의 색은 그 자리가 받은 빛에서 온다. (그림, 쓴 밝기)"""
     p, zoom, on = scene.drawing, zoom_of(scene, color.shape[1], part), cells[..., 3:4]
@@ -180,7 +150,7 @@ def drawing(scene, color: np.ndarray, cells: np.ndarray, part) -> tuple[np.ndarr
     for i, shade in enumerate(shades):
         if shade @ LUMA < lit @ LUMA:                                                   # 그늘의 밝기와 색을 밝은 단 쪽으로 끌어당긴다
             shade = shade ** p["depth"] * lit ** (1 - p["depth"])
-        step = edge(level, cuts[i - 1], p["simple"] * scene.size[0] * zoom / 100, cells)[..., None] if i else 1.0
+        step = ramp(level, cuts[i - 1] - 0.05, cuts[i - 1] + 0.05)[..., None] if i else 1.0
         tone = shade * step + tone * (1 - step)
     thin = np.clip(cells[..., 12:13] / np.maximum(on, 1e-3), 0, 1)                     # 멀수록 공기빛에 묻히고 선도 옅다
     flat = (paint ** 2.2 + 0.04) * tone * gain * p["light"] * (1 - thin) + air * thin

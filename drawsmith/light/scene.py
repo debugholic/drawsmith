@@ -34,8 +34,8 @@ SKY = {"sun", "haze", "gain", "even"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
          "far": 9000, "key": 0.5, "gain": None, "clouds": 0, "cloud_sun": [2.5, 2.42, 2.3], "cloud_shade": [0.7, 0.76, 0.88]}
 """사진 마무리의 기본값. curve = 빨강·초록·파랑마다 (밝기, 굽음), far = 공기 때문에 흐려지는 거리(m), gain이 없으면 key에 맞춰 밝기를 정한다."""
-DRAWING = {"cuts": [0.25, 0.7], "depth": 0.5, "simple": 0, "light": 1.0, "tint": 0.7, "vivid": 1.1, "line": 0.85, "ink": [44, 38, 52]}
-"""그림 마무리의 기본값. cuts = 어두운 곳(0)과 밝은 곳(1) 사이에서 빛을 끊는 자리, depth = 그늘의 짙기(1이면 계산한 그대로, 0이면 그늘이 없음), simple = 명암 경계를 다듬는 크기(그림 폭의 %, 0이면 계산한 그대로), light = 빛의 세기, tint = 빛의 색을 그림에 옮기는 정도, vivid = 색의 짙기, line·ink = 선의 진하기와 색."""
+DRAWING = {"cuts": [0.25, 0.7], "depth": 0.5, "light": 1.0, "tint": 0.7, "vivid": 1.1, "line": 0.85, "ink": [44, 38, 52]}
+"""그림 마무리의 기본값. cuts = 어두운 곳(0)과 밝은 곳(1) 사이에서 빛을 끊는 자리, depth = 그늘의 짙기(1이면 계산한 그대로, 0이면 그늘이 없음), light = 빛의 세기, tint = 빛의 색을 그림에 옮기는 정도, vivid = 색의 짙기, line·ink = 선의 진하기와 색."""
 PLAIN = {"kind": "plain", "color": [0, 0, 0], "dark": [0.1, 0.085, 0.065], "rough": 0.6, "metal": 0, "stain": 0, "stain_scale": 3, "bump": None, "shadow": True,
          "from": 0.48, "to": 0.75, "squash": 0.35, "octaves": 8,      # 얼룩: 번지기 시작하는 값과 다 덮는 값, 세로로 늘어진 정도, 잔 정도
          "lit": 0, "vary": 0,                                          # 방에 불이 켜지면 받는 빛, 채마다 색이 다른 정도
