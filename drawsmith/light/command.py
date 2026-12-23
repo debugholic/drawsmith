@@ -31,12 +31,13 @@ def add_parsers(sub) -> None:
         s.add_argument("--json", action="store_true")
 
 
-def shoot(scene, rays, scale, part):
-    """(점을 지운 색, 화소마다의 값)."""
-    w, h, cam = scene.view(scale, part)
+def shoot(scene, rays, scale, part, style):
+    """(점을 지운 색, 화소마다의 값). 그림은 drawing의 fine배로 촘촘히 뽑고, 화소마다 쏘는 수를 그만큼 나눈다."""
+    fine = scene.drawing["fine"] if style == "drawing" else 1
+    w, h, cam = scene.view(scale * fine, part)
     c, d = scene.d["camera"], scene.d
     light = scene.load()
-    cells = light.render(cam, w, h, rays or d.get("rays", 32), d.get("bounces", 5), c.get("lens", 0), c.get("focus", 1), 0 if "mesh" in c else scene.photo["far"])
+    cells = light.render(cam, w, h, max(round((rays or d.get("rays", 32)) / fine ** 2), 1), d.get("bounces", 5), c.get("lens", 0), c.get("focus", 1), 0 if "mesh" in c else scene.photo["far"])
     return light.calm(cells, scene.calm), cells
 
 
@@ -56,7 +57,7 @@ def _light(args) -> dict:
             raise LightError("--save-cells로 남긴 파일이 아닙니다.", args.cells) from None
     else:
         part = args.part
-        color, cells = shoot(scene, args.rays, args.scale, part)
+        color, cells = shoot(scene, args.rays, args.scale, part, args.style)
     if args.save_cells:
         np.savez(args.save_cells, color=color, cells=cells, part=part)
     img, more = finish.finish(scene, args.style, color, cells, part)
@@ -84,7 +85,7 @@ def _skins(args) -> dict:
             t["skin"] = name
         if scene.photo["gain"] is None:              # 밝기가 같아야 살색을 견줄 수 있다. 첫 그림의 밝기를 끝까지 쓴다
             scene.photo["gain"] = gain
-        img, more = finish.finish(scene, args.style, *shoot(scene, args.rays, args.scale, args.part), args.part)
+        img, more = finish.finish(scene, args.style, *shoot(scene, args.rays, args.scale, args.part, args.style), args.part)
         gain, warnings = more.get("gain"), scene.warnings()
         row += [np.full((len(img), 8, 3), 255, "u1"), img]
     img = np.hstack(row[1:])

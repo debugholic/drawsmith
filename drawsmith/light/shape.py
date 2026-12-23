@@ -61,9 +61,10 @@ def smoother(q, p):
     border = gather(n, ends[rim, 0], mid[rim]) + gather(n, ends[rim, 1], mid[rim])
     on_rim = np.bincount(ends[rim].ravel(), minlength=n) > 0
     moved = np.where(on_rim[:, None], p * 0.5 + border * 0.25, moved)
+    moved = np.where(valence[:, None] > 0, moved, p)         # 되풀이된 모서리가 남긴, 어느 면에도 안 쓰는 꼭짓점
     ei, ff = n + at.reshape(m, 4), n + len(ends) + np.arange(m)
     out = np.stack([q, ei, np.repeat(ff[:, None], 4, 1), np.roll(ei, 1, 1)], -1)
-    out[tri, 0, 3] = ei[tri, 2]
+    out[tri, 2, 1] = ei[tri, 3]                              # 세모의 셋째 꼭짓점은 되풀이된 모서리를 건너 첫 꼭짓점 쪽 모서리와 잇는다
     return out.reshape(-1, 4)[use], np.concatenate([moved, edge, center])
 
 

@@ -35,6 +35,15 @@ def resize(img: np.ndarray, width: int, height: int, smooth: bool = True) -> np.
     return out.reshape((height, width) + img.shape[2:])
 
 
+def wide(img: np.ndarray, sigma: float) -> np.ndarray:
+    """넓은 흐림은 작게 줄여 셈하고 다시 늘린다."""
+    k = int(sigma // 3)
+    h, w = img.shape[:2]
+    if k < 2 or min(h, w) < 8 * k:
+        return blur(img, sigma)
+    return resize(blur(resize(img, w // k, h // k, smooth=False), sigma / k), w, h)
+
+
 def read(img: np.ndarray, x: np.ndarray, y: np.ndarray, wrap_x: bool = False) -> np.ndarray:
     """화소 자리(x, y)의 값을 둘레 넷에서 이어 읽는다. 자리 0은 첫 화소의 가운데."""
     h, w = img.shape[:2]
