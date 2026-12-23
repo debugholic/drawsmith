@@ -10,8 +10,8 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import building, eyes, face, facade, finish, form, hair, image, scene as S, shape, skin, stroke, town, tree
-from drawsmith.light.engine import LightError, Points, gather
+from drawsmith.light import building, eyes, face, facade, finish, form, hair, image, locks, scene as S, shape, skin, stroke, town, tree
+from drawsmith.light.engine import Light as Engine, LightError, Points, gather
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
 
@@ -375,6 +375,79 @@ class Light(unittest.TestCase):
         self.assertGreater(b[-6:].mean(), 3 * a[-6:].mean())                # 가로등 아래의 땅
 
     # ---------- 장면 파일의 잘못
+    # ---------- 머리카락 (D-33)
+    LOCKS = {"format": "drawsmith.locks/1", "center": [0, 0, 0], "line": [[0, 20], [180, 20]], "density": 8, "thick": .02, "fly": 0,
+             "strokes": [{"path": [[0, 60, 0], [0, 45, 2], [0, 15, 2]]}, {"path": [[90, 40, 0], [95, 25, 1.5], [100, 5, 1]], "both": True}, {"path": [[180, 60, 0], [180, 40, 2], [180, 10, 1]]}]}
+
+    def grow(self, **more):
+        """반지름 10cm인 공에 심은 올. (올의 토막, 셈한 것)"""
+        m = ball(24, 40, 10.0)
+        p = np.array(m["vertices"])[:, [0, 2, 1]] * [1, -1, 1]
+        q = np.array([f if len(f) == 4 else [*f, f[-1]] for f in m["faces"]])
+        grown = locks.Locks(p, shape.unit(p), q, [0, 0, 0], locks.check({**self.LOCKS, **more}, "locks"))
+        return np.concatenate(list(grown.shapes().values())), grown
+
+    def test_locks_follow_the_strokes(self):
+        a, grown = self.grow()
+        np.testing.assert_array_equal(a, self.grow()[0])
+        up = np.degrees(np.arcsin(grown.root[:, 2] / np.linalg.norm(grown.root, axis=1)))
+        self.assertGreater(up.min(), 15)                                           # 선 위에만 난다
+        self.assertGreater(np.linalg.norm(a[:, 3:6], axis=1).min(), 9.8)           # 살을 뚫지 않는다
+        self.assertLess(np.linalg.norm(a[:, 3:6], axis=1).max(), 15)
+        side = np.abs(a[:, 0]) > 6
+        self.assertAlmostEqual((a[side, 0] > 0).mean(), .5, delta=.08)             # both는 거울 짝
+        root, _, path, long, how = grown.strokes()
+        self.assertEqual(len(root), 4)
+        np.testing.assert_allclose(np.linalg.norm(np.diff(path, axis=1), axis=2).sum(1), long, rtol=.02)
+
+    def test_wind_water_curl_and_fill(self):
+        still, dry = self.grow()
+        end = lambda a: a[:, 3:6].mean(0)
+        self.assertGreater(end(self.grow(wind=[1, 0, 0])[0])[0] - end(still)[0], .5)
+        high = lambda a: np.linalg.norm(a[:, 3:6], axis=1).mean()
+        self.assertLess(high(self.grow(wet=1)[0]), high(still) - .1)               # 젖으면 가라앉는다
+        self.assertEqual(set(self.grow(wet=1)[1].shapes()), {f"wet{k}" for k in range(4)})
+        curly = [{**s, "curl": .5} for s in self.LOCKS["strokes"]]
+        turns = lambda a: np.linalg.norm(np.diff(shape.unit(a[:, 3:6] - a[:, :3]), axis=0), axis=1).mean()
+        self.assertGreater(turns(self.grow(strokes=curly)[0]), 1.5 * turns(still))
+        thin = self.grow(strokes=[{**s, "fill": .5} for s in self.LOCKS["strokes"]])[1]
+        self.assertAlmostEqual(thin.total / dry.total, .5, places=3)
+        self.assertLess(thin.bare()[1].max(), .5)                                  # 성근 자리에는 바탕을 깔지 않는다
+        self.assertGreater(dry.bare()[1].max(), .5)
+
+    def test_locks_in_a_scene(self):
+        (self.dir / "locks.json").write_text(json.dumps(self.LOCKS), encoding="utf-8")
+        thing = SCENE["things"][1]
+        shown = {}
+        for name, more in (("bald", {}), ("hair", {"locks": "locks.json"}), ("same", {"locks": self.LOCKS})):
+            things = [SCENE["things"][0], {**thing, "unit": .1, "at": [0, 0, .24], **more}]
+            self.assertEqual(run("light", self.scene(things=things), "-o", self.out(f"{name}.png"))[0], 0)
+            shown[name] = np.asarray(Image.open(self.out(f"{name}.png")).convert("L"), float)
+        np.testing.assert_array_equal(shown["hair"], shown["same"])
+        self.assertLess((shown["hair"] - shown["bald"]).min(), -60)                # 밝은 살 위에 어두운 올이 덮인다
+        one = self.LOCKS["strokes"][0]
+        for more, where in (({"format": "x"}, ""), ({"moon": 1}, ""), ({"line": [[10, 2], [0, 2]]}, ".line"), ({"wet": 2}, ".wet"), ({"strokes": []}, ".strokes"), ({"bundles": [[0, 1, 1]]}, ".bundles"),
+                            ({"strokes": [{**one, "fill": 2}]}, ".strokes[0].fill"), ({"strokes": [one, {"path": [[0, 1, 2]]}]}, ".strokes[1].path")):
+            things = [SCENE["things"][0], {**thing, "locks": {**self.LOCKS, **more}}]
+            code, text = run("light", self.scene(things=things), "-o", self.out(), "--json")[:2]
+            self.assertEqual((code, json.loads(text)["where"]), (1, "things[1].locks" + where), more)
+
+    def test_white_fibres_give_back_all_light(self):
+        """빛을 먹지 않는 올은 사방이 고르게 밝은 곳에서 받은 만큼 돌려준다."""
+        scene = S.Scene(self.scene(materials={"lock0": {"color": [1, 1, 1]}}))
+        light = Engine()
+        light.materials(scene.table(["lock0"], []))
+        x = np.random.default_rng(1).uniform(-.3, .3, 60)
+        p = np.stack([x, 0 * x, 0 * x - .6], -1)
+        light.strands(hair.segments(np.stack([p, p + [0, 0, 1.6]], 1), .012), np.zeros(60, int))
+        light.copies([0], [[0, 0, 0, 0, 1, 0]])
+        light.sky(np.ones((8, 16, 3), "f4"))
+        w, h, cam = scene.view(1, (0, 0, 1, 1))
+        cells = light.render(cam, w, h, 64, 40)
+        full = cells[..., 3] > .9                                                  # 올로 꽉 찬 화소. 빈 하늘은 0으로 남는다
+        self.assertGreater(full.mean(), .2)
+        self.assertAlmostEqual(float(cells[full][:, :3].mean()), 1, delta=.03)
+
     def test_errors_say_where(self):
         thing = SCENE["things"][1]
         for more, where in (({"moon": 1}, "장면"), ({"format": "x"}, "format"), ({"sky": {"sum": 1}}, "sky"), ({"drawing": {"inkk": 1}}, "drawing"), ({"camera": {"mesh": "ball.json"}}, "camera"),

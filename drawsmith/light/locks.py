@@ -160,7 +160,7 @@ class Locks:
 
     def bare(self):
         """올 밑에 비치는 바탕: 꼭짓점을 조금 띄운 자리와, 0.5를 넘으면 덮을 값."""
-        return self.p + self.n * (.01 + .06 * ramp(self.inside, .2, 1.))[:, None], np.minimum(self.inside - .3 + .65 * self.d["wet"], self.fill * 2 - 1.3)
+        return self.p + self.n * (.01 + .06 * ramp(self.inside, .2, 1.))[:, None], np.minimum(self.inside - 1.2 + 1.1 * self.d["wet"], self.fill * 2 - 1.3)
 
     # ---------- 획 → 길잡이
     def strokes(self):
@@ -254,7 +254,7 @@ class Locks:
                          * (1 + .7 * wet), 0, .97) * np.clip(self.long[:, 0, 0] / 2.5, .15, 1)
             p = p + (p[first] + (self.root - self.root[first])[:, None] * (.3 - .2 * wet) - p) * on[:, None, None] * u ** (1.3 - .5 * wet)
             a, b = r.normal(0, lean, (2, m))
-            p = p + (a[who, None] * self.side)[:, None] * self.long * u ** 1.6 + (np.abs(b[who, None]) * .5 * (1 - wet) * self.nrm)[:, None] * self.long * u ** 1.4
+            p = p + (a[who, None] * self.side)[:, None] * self.long * u ** 1.6 + (np.abs(b[who, None]) * .22 * (1 - wet) * self.nrm)[:, None] * self.long * u ** 1.4
         return p
 
     def curl(self, p, turn):

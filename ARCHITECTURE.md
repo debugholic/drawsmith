@@ -415,6 +415,17 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 짠 천은 빛 엔진의 재질 `woven`이다. 꼭짓점의 색 자리에 옷본의 자리와 물 빠짐이 들어간다.
 - 천·실·부속의 값(`fabric.py`)은 재질표처럼 고르는 바탕이라 도구가 갖는다. 옷 파일은 저장소 밖에 둔다.
 
+#### D-33 머리카락 (2026-12-23 확정, 스펙 v3.2.0)
+머리카락은 정해 둔 모양에서 고르지 않고, 다발의 길을 획으로 그어 표현한다. 장면의 메시에 `locks`로 파일(`drawsmith.locks/1`)을 붙인다. 모양은 파일이, 올을 나누고 모으고 흔드는 솜씨는 도구가 갖는다.
+
+- 획 하나는 다발 하나의 길이다. 점마다 `[옆으로 돈 각, 위로 오른 각, 살에서 뜬 높이(cm)]`를 적는다. 획에는 맡는 넓이(`wide`), 모인 정도(`tight`), 감기는 반지름(`curl`), 올이 나는 비율(`fill`)을 적고, `both`면 거울 짝이 생긴다. 올이 나는 선은 `line`이 정한다.
+- 차례(`locks.py`): 획 → 가까운 획 넷을 섞은 길잡이 2,600개 → 바람과 물기로 휘고 살 밖으로 민다 → 올(기본 1㎠에 200올, 지름 약 0.1 mm) → 크기가 다른 다발 셋으로 모은다 → 감기, 잔 흔들림, 튀는 올.
+- 다발의 크기가 하나이거나 올이 굵으면 뭉쳐 보인다. 다른 획에서 온 길잡이는 조금만 섞어 갈라진 자리를 살린다.
+- 바람(`wind`)과 물기(`wet`)는 획을 다시 긋지 않고 같은 획에 힘을 더해 셈한다. 긴 끝일수록 많이 움직인다.
+- 올 밑에는 어두운 바탕(`scalp`)을 깔되, 올이 성근 가장자리와 `fill`이 작은 자리에는 깔지 않는다. 깔면 앞선이 오려 붙인 듯 딱딱해진다.
+- 재질 `hair`는 빛이 올의 겉에서 튀는 몫, 뚫고 지나는 몫, 속에서 한 번 되튀는 몫을 따로 셈한다(Marschner 2003, Chiang 2016). 불투명한 막대로 셈하면 다발이 검은 덩어리가 된다. 빛을 먹지 않는 올은 받은 빛을 그대로 돌려준다(시험).
+- 덩어리를 빚어 그 속을 올로 채우는 방법은 특허(US 9177421)가 있어 쓰지 않는다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -426,7 +437,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing, figure |
 | figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17) | core, geometry |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
-| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 사진·그림·명암 마무리 (D-27, D-28, D-29, D-30, D-31) | geometry |
+| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사진·그림·명암 마무리 (D-27, D-28, D-29, D-30, D-31, D-33) | geometry |
 | cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32) | light |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
@@ -446,7 +457,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
 | figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
-| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `shape.py`, `image.py`, `command.py` |
+| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `shape.py`, `image.py`, `command.py` |
 | cloth | `drawsmith/cloth/` | 옷 입히기 (D-32) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
@@ -673,6 +684,7 @@ graph TD
 | 2026-12-23 | 설계·개발 | D-31 몸의 명암과 근육 선 확정. 장면의 `drawing`에 `form`, `fold`, `fine` 추가 | 사용자 | 벗은 몸을 그리면 근육이 사라짐 |
 | 2026-12-23 | 개발 | D-31의 근육 선과 윤곽을 화소마다 정하지 않고 한 획으로 이어 긋도록 바꿈(`light/stroke.py`) | 사용자 | 선이 떨림 |
 | 2026-12-23 | 설계·개발 | D-32 옷 입히기 확정. 명령 `wear`, `drawsmith/cloth/`, 장면의 `garment`, 재질 `woven` 추가 | 사용자 | 옷마다 하나하나 고치지 않고 파일 하나와 명령 하나로 만든다 |
+| 2026-12-23 | 설계·개발 | D-33 머리카락 확정. 메시의 `locks`, 재질 `hair`, `light/locks.py` 추가 | 사용자 | 정해 둔 모양에서 고르지 않고 획으로 표현한다 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 자세를 따라 켜지는 항목(`pose`)에 접힌 턱을 펴는 종류 추가. 항목에 `D` 대신 자리 지도 `M`을 주면, 마디 각을 따라 그 자리만 폄 (`its` 횟수, `keep` 1이면 부피 그대로·0이면 그냥 고름). | 총사령관 | 팔을 위로 들면 뒤 어깨 살이 등 위로 말려 층이 짐 |
 | 2026-12-21 | 개발 | tools/poseeditor 손 모양 틀: 주먹의 엄지(밖)를 끝과 끝 관절 두 점으로 맞춰 두 손가락을 가로질러 굽게 하고(`fitThumb`의 `goal2`, `THUMB_SIT` 0.9), 접은 손가락끼리 붙도록 벌림 값을 맞춤(`fitSpread`, `FIST_GAP` −0.08). | 총사령관 | 주먹 모양이 어색함: 엄지가 막대처럼 뻗고 손가락 사이가 벌어져 너클이 따로 놀음 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 뼈가 끌고 온 살을 펴는 단계(`skin`)에 점마다의 몫 `W`(0~1, 없으면 전부 1)를 받음. 몫이 0인 자리는 펴지 않고 뼈가 옮긴 그대로 둠. | 총사령관 | 굽힌 손가락이 납작해짐: 손가락처럼 가는 부위까지 넓게 펴서 굽힌 마디 두께가 25~40% 줄었음 |
