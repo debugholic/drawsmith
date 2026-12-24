@@ -452,6 +452,12 @@ class Light(unittest.TestCase):
         long = grown.long.ravel()[grown.root[:, 2] > 5]                            # 가장자리에서는 본디 짧아지므로 안쪽만 본다
         self.assertGreater((long < 14).sum(), 50)
         self.assertLess(((long > 16) & (long < 28)).mean(), .02)
+        # 다발로 모을 때에도 짧은 올이 이웃한 긴 올을 따라 길어지지 않는다
+        grown, seen = self.grow(strokes=paths, thin=0, ragged=0, uneven=0, density=60)[1], []
+        stray = grown.stray
+        grown.stray = lambda p: seen.append(np.linalg.norm(np.diff(p, axis=1), axis=2).sum(1)) or stray(p)
+        grown.shapes()
+        self.assertLess(np.percentile(seen[0][grown.long.ravel() < 14], 99), 10)
 
     def test_long_locks_slide_and_drift(self):
         """긴 머리는 어깨처럼 넓적한 자리에 닿아도 멈추지 않고 타고 내려가며, fore만큼 앞으로 쏠린다."""

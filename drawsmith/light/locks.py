@@ -392,7 +392,9 @@ class Locks:
             size, pull, lean = size * (1 - .25 * wet), pull + (.85 - pull) * .7 * wet, lean * (1 - .3 * wet)
             who, lead = self.leaders(size, .10)
             m, first = len(lead), lead[who]
-            on = np.clip(pull * (.45 + .9 * tight) * r.uniform(.5, 1.25, m)[who] * r.uniform(.6, 1.1, len(p)) * np.where(loose, .15, 1) * np.where(self.of[first] == self.of, 1, .15)
+            ratio = (self.long[first] / np.maximum(self.long, 1e-6))[:, 0, 0]
+            same = ramp(np.minimum(ratio, 1 / np.maximum(ratio, 1e-6)), .2, .4)          # 짧은 올이 긴 올을 따르면 눈앞까지 끌려 내려온다
+            on = np.clip(same * pull * (.45 + .9 * tight) * r.uniform(.5, 1.25, m)[who] * r.uniform(.6, 1.1, len(p)) * np.where(loose, .15, 1) * np.where(self.of[first] == self.of, 1, .15)
                          * (1 + .7 * wet), 0, .97) * np.clip(self.long[:, 0, 0] / 2.5, .15, 1)
             p = p + (p[first] + (self.root - self.root[first])[:, None] * (.3 - .2 * wet) - p) * on[:, None, None] * u ** (1.3 - .5 * wet)
             a, b = r.normal(0, lean, (2, m))
