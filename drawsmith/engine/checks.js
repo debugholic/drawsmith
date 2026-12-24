@@ -7,9 +7,19 @@ function com() {
     [M.thigh, mid('hip.'+s, 'knee.'+s)], [M.shin, mid('knee.'+s, 'ankle.'+s)], [M.foot, mid('ankle.'+s, 'ball_big.'+s)]);
   const w = seg.reduce((a, s) => a + s[0], 0); return seg.reduce((a, s) => add(a, mul(s[1], s[0] / w)), [0,0,0]);
 }
+// 발끝으로 섬: 발등을 편 발에서, 발가락까지 거의 곧게 섰는가. 그러면 발볼이 아니라 발끝이 바닥에 닿음
+const POINT_DEG = 62;
+// 발등의 범위 (도). 발레 무용수가 발끝으로 설 때 발목 관절이 57.6도로 전체의 약 70%이고 나머지를 발의 뼈들이 맡음 (Russell 외, https://wlv.openrepository.com/items/e14b927b-36c1-42dc-b36d-dd26fb1008c1): 57.6 / 0.7 × 0.3 ≈ 25도, 편차를 더해 30. 발등 쪽은 판단값
+const ARCH = [-10, 30];
+function toeTip(s) {   // 발가락의 굽힘까지 넣은 발끝 자리와 발가락이 내려가는 각도
+  const g = S.arch && S.arch[s]; if (!g || !(g.deg > 0)) return null; const T = toeFlesh(s), k = IDX['ankle.' + s], P = n => S.P[IDX[n + '.' + s]], b = mul(add(P('ball_big'), P('ball_small')), 0.5), end = T ? add(g.piv, mv(axisAngle(g.ax, g.deg), sub(add(S.P[k], mv(S.W[k], T)), g.piv))) : P('toe'), t = (pose.values || {})['foot.' + s + '.toes'] || 0, v = mv(axisAngle(g.ax, t), sub(end, b));
+  return {p: add(b, v), down: -Math.atan2(v[1], Math.hypot(v[0], v[2])) * R2D, ax: g.ax};
+}
+const onPoint = s => { const t = toeTip(s); return !!t && t.down > POINT_DEG; };
 function support() {
-  const pts = []; for (const s of SIDES) for (const q of ['heel','ball_big','ball_small','toe']) pts.push(S.P[IDX[q+'.'+s]]);
-  const g = Math.min(...pts.filter((_, i) => i % 4 !== 3).map(p => p[1]));   // 바닥 높이는 뒤꿈치·발볼로 (발끝 관절은 발가락이 젖혀져도 곧게 뻗은 자리라 바닥 밑으로 감)
+  const pts = [], tips = []; for (const s of SIDES) for (const q of ['heel','ball_big','ball_small','toe']) pts.push(S.P[IDX[q+'.'+s]]);
+  for (const s of SIDES) if (onPoint(s)) { const t = toeTip(s), f = unit(cross(t.ax, [0, 1, 0])); for (const [a, c] of [[0.09, 0.05], [0.09, -0.05], [-0.09, 0.05], [-0.09, -0.05]]) tips.push(add(t.p, add(mul(t.ax, a), mul(f, c)))); }   // 발가락 끝들이 바닥을 딛는 자리
+  const g = Math.min(...pts.filter((_, i) => i % 4 !== 3).concat(tips).map(p => p[1])); pts.push(...tips);   // 바닥 높이는 뒤꿈치·발볼로 (발끝 관절은 발가락이 젖혀져도 곧게 뻗은 자리라 바닥 밑으로 감)
   for (const s of SIDES) { const w = S.P[IDX['wrist.'+s]], t = S.P[IDX['hand_tip.'+s]]; if (w && t && w[1] < g + 0.3 && t[1] < g + 0.3) pts.push([w[0], g, w[2]], [t[0], g, t[2]]); }   // 바닥을 짚은 손도 받침
   const c = pts.filter(p => p[1] < g + 0.12).map(p => [p[0], p[2]]);
   c.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -123,6 +133,7 @@ function checks() {
   // 손가락 (자세 values): HR 표 (손가락 굽힘 묶음, 마디 몫, 벌림, 엄지 세 축)
   for (const [k, v] of Object.entries(pose.values || {})) { const m = /^hand\.(left|right)\.(.+)$/.exec(k); if (!m) continue; const r = handRange(m[2]); if (!r) continue;
     if (v < r[0] - 4 || v > r[1] + 4) out.push([KO[m[1]] + '손 ' + r[2] + ': 범위 밖 (' + v + ', ' + r[0] + '~' + r[1] + ')', 'bad']); }
+  for (const s of SIDES) { const v = (pose.values || {})['foot.' + s + '.arch']; if (v !== undefined && (v < ARCH[0] - 4 || v > ARCH[1] + 4)) out.push([`${KO[s]}발등: 범위 밖 (${v}, ${ARCH[0]}~${ARCH[1]})`, 'bad']); }
   if (typeof handWarn === 'function') out.push(...handWarn());
   if (out.length === 1 && ok) out.push(['관절 범위 문제 없음', 'good']);
   return {out, bad, c, sp, ok};

@@ -101,7 +101,8 @@ function update() {
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;
-  const g = C.sp.g; ground.position.set(S.P[0][0], g, S.P[0][2]);
+  let g = C.sp.g; if (MESH) { const X = geo.attributes.position.array; let low = Infinity; for (let i = 1; i < X.length; i += 3) if (X[i] < low) low = X[i]; if (Math.abs(low - g) < 0.12) g = low; }   // 바닥은 관절이 아니라 살이 닿는 높이에 그림
+  ground.position.set(S.P[0][0], g, S.P[0][2]);
   const pts = C.sp.hull, pos = [];
   for (let i = 1; i < pts.length - 1; i++) for (const q of [pts[0], pts[i], pts[i+1]]) pos.push(q[0], g + 0.01, q[1]);
   hullGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -611,6 +612,8 @@ function refreshSliders() {
   }
   if (n.startsWith('ankle.')) {   // 발가락: 자세 values의 foot.<쪽>.toes (+ 굽힘, − 젖힘). 몸 메시 bend가 이 값을 읽음
     const tk = 'foot.' + n.split('.')[1] + '.toes', own = (pose.values || {})[tk] !== undefined, v = Math.round(own ? pose.values[tk] : AUTO[tk] || 0);
+    const av = Math.round((pose.values || {})['foot.' + n.split('.')[1] + '.arch'] || 0);
+    h += `<div class="toes"><b>발등</b><label class="sl">폄 (+ 발끝으로 뻗기)<input type="range" id="s_arch" min="${ARCH[0]}" max="${ARCH[1]}" step="1" value="${av}"><input type="number" class="num" id="o_arch" min="${ARCH[0]}" max="${ARCH[1]}" step="1" value="${av}" aria-label="발등 폄 값"></label></div>`;
     h += `<div class="toes"><b>발가락${own ? '' : ' (저절로)'}</b> <button id="b_toe_auto"${own ? '' : ' disabled'}>저절로</button><label class="sl">굽힘 (− 젖힘)<input type="range" id="s_toe" min="-${TOE_BACK}" max="45" step="1" value="${v}"><input type="number" class="num" id="o_toe" min="-${TOE_BACK}" max="45" step="1" value="${v}" aria-label="발가락 굽힘 값"></label>` +
       '<p class="hint">값을 정하지 않으면 발끝이 바닥에 닿을 때 발가락이 저절로 젖혀져 바닥에 붙습니다. 직접 정하면 그 값을 따르고, 「저절로」로 되돌립니다.</p></div>';
   }
@@ -637,6 +640,8 @@ function refreshSliders() {
   if (n.startsWith('ankle.')) {
     const k = 'foot.' + n.split('.')[1] + '.toes', el = $('s_toe'), nb = $('o_toe');
     const set = v => { v = Math.max(-TOE_BACK, Math.min(45, v || 0)); pose.values = pose.values || {}; pose.values[k] = v; el.value = v; nb.value = v; update(); };
+    const ak = 'foot.' + n.split('.')[1] + '.arch', ae = $('s_arch'), ao = $('o_arch'), setA = v => { v = Math.max(ARCH[0], Math.min(ARCH[1], v || 0)); pose.values = pose.values || {}; if (v) pose.values[ak] = v; else delete pose.values[ak]; ae.value = v; ao.value = v; S = solve(pose); update(); };
+    ae.addEventListener('pointerdown', push); ae.addEventListener('input', () => setA(+ae.value)); ao.addEventListener('focus', push); ao.addEventListener('change', () => setA(+ao.value));
     $('b_toe_auto').onclick = () => { push(); if (pose.values) delete pose.values[k]; update(); refreshSliders(); };
     el.addEventListener('pointerdown', push); el.addEventListener('input', () => set(+el.value)); nb.addEventListener('focus', push); nb.addEventListener('change', () => set(+nb.value));
   }
@@ -816,8 +821,8 @@ function mirror(from, to) {
   for (const base of ['clavicle', 'shoulder', 'elbow', 'wrist', 'hand_tip', 'hip', 'knee', 'ankle']) {
     const r = pose.rotations[base + '.' + from]; if (!r) { delete pose.rotations[base + '.' + to]; continue; }
     const o = {}; if ('flex' in r) o.flex = r.flex; if ('abduct' in r) o.abduct = -r.abduct; if ('twist' in r) o.twist = -r.twist; pose.rotations[base + '.' + to] = o; }
-  for (const k of Object.keys(pose.values || {})) if (k.startsWith('hand.' + to + '.')) delete pose.values[k];
-  for (const [k, v] of Object.entries(pose.values || {})) if (k.startsWith('hand.' + from + '.')) pose.values['hand.' + to + k.slice(5 + from.length)] = v;
+  for (const h of ['hand.', 'foot.']) { for (const k of Object.keys(pose.values || {})) if (k.startsWith(h + to + '.')) delete pose.values[k];
+    for (const [k, v] of Object.entries(pose.values || {})) if (k.startsWith(h + from + '.')) pose.values[h + to + k.slice(h.length + from.length)] = v; }
   reset(); setMsg((from === 'left' ? '왼쪽 → 오른쪽' : '오른쪽 → 왼쪽') + ' 복사했습니다');
 }
 $('m_lr').onclick = () => mirror('left', 'right'); $('m_rl').onclick = () => mirror('right', 'left');
