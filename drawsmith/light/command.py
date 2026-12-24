@@ -59,7 +59,7 @@ def shoot(scene, rays, scale, part, style):
 def _light(args) -> dict:
     import numpy as np
 
-    from . import finish, image
+    from . import finish, image, strands
     from .engine import LightError
     from .scene import Scene
 
@@ -68,13 +68,17 @@ def _light(args) -> dict:
         try:
             z = np.load(args.cells)
             color, cells, part = z["color"], z["cells"], z["part"].tolist()
+            way = z["way"] if "way" in z.files else None
         except (OSError, KeyError, ValueError):
             raise LightError("--save-cells로 남긴 파일이 아닙니다.", args.cells) from None
     else:
         part = args.part
         color, cells = shoot(scene, args.rays, args.scale, part, args.style)
+        way = scene.flow(*scene.view(args.scale, part)) if args.style == "photo" and scene.photo["comb"] else None
     if args.save_cells:
-        np.savez(args.save_cells, color=color, cells=cells, part=part)
+        np.savez(args.save_cells, color=color, cells=cells, part=part, **({} if way is None else {"way": way}))
+    if args.style == "photo" and way is not None:
+        color = strands.sleek(color, way, scene.photo)
     img, more = finish.finish(scene, args.style, color, cells, part)
     image.save(args.out, img)
     return {"size": [img.shape[1], img.shape[0]], **more, "warnings": scene.warnings()}

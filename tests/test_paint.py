@@ -114,6 +114,33 @@ class Paint(unittest.TestCase):
         self.assertLess(out.std(0).mean(), 0.45 * x[15:45, 15:45].std(0).mean())
         self.assertGreater(out.mean(0).std(), 0.9 * x[15:45, 15:45].mean(0).std())
 
+    def test_mass_drops_strays_and_fills_gaps(self):
+        """뭉치면 튀어나온 낱올은 사라져 종이가 드러나고, 덩어리 속의 빈틈은 메워진다."""
+        n = 80
+        part = np.zeros((n, n), "f4")
+        part[20:60, 20:60] = 1
+        part[30:50:7, 30:50:7] = 0
+        part[5:20, 40] = 0.5
+        cells = np.zeros((n, n, 13), "f4")
+        cells[..., 3], cells[..., 8], cells[..., 11] = part, -part, 3 * part
+        cells[..., 4:7] = 0.05 * part[..., None]
+        look = {"paint": {"parts": {"a": {"by": "color", "line": 0, "brush": 0, "mass": 40}}}}
+        img = paint.paint(cells[..., 4:7] * 0.8, cells, part[..., None], ["a"], look)
+        self.assertGreater(img[8:14, 40].min(), 240)
+        self.assertLess(img[30, 30].max(), 200)
+
+    def test_sleek_leaves_what_strands_do_not_cover(self):
+        from drawsmith.light import strands
+
+        color = np.random.default_rng(2).random((40, 40, 3)).astype("f4")
+        way = np.zeros((40, 40, 3), "f4")
+        way[:, 20:] = [-1, 0, 1]
+        p = {"comb": 200, "strand": 0, "deep": 1}
+        out = strands.sleek(color, way, p)
+        np.testing.assert_allclose(out[:, :18], color[:, :18], atol=1e-6)
+        self.assertLess(out[10:30, 22:].std(0).mean(), 0.6 * color[10:30, 22:].std(0).mean())
+        self.assertIs(strands.sleek(color, way, {**p, "comb": 0}), color)
+
     def test_without_is_read_and_defaults_to_nothing(self):
         self.assertEqual(paint.recipe({"paint": {"without": ["down"]}})["without"], ["down"])
         self.assertEqual(paint.recipe({"paint": {}})["without"], [])
