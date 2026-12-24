@@ -445,6 +445,14 @@ class Light(unittest.TestCase):
         high = np.linalg.norm(a[a[:, 5] > 8.5][:, 3:6], axis=1) - 10
         self.assertGreater(np.percentile(high, 10), .1)                            # 바탕(.04)보다 뜬다
 
+    def test_short_and_long_strokes_do_not_mix(self):
+        """짧은 앞머리와 긴 머리가 나란히 있어도 어중간한 길이로 섞이지 않는다."""
+        paths = [{"path": [[a, 55, 0], [a, 40, .8], [a, 8, .8]], "both": True, **({} if a < 30 else {"hang": 30})} for a in (0, 12, 24, 36, 50, 80, 120, 160)]
+        grown = self.grow(strokes=paths, thin=0, ragged=0, uneven=0)[1]
+        long = grown.long.ravel()[grown.root[:, 2] > 5]                            # 가장자리에서는 본디 짧아지므로 안쪽만 본다
+        self.assertGreater((long < 14).sum(), 50)
+        self.assertLess(((long > 16) & (long < 28)).mean(), .02)
+
     def test_locks_in_a_scene(self):
         (self.dir / "locks.json").write_text(json.dumps(self.LOCKS), encoding="utf-8")
         thing = SCENE["things"][1]

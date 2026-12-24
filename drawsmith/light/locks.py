@@ -86,11 +86,14 @@ def carried(a, b, x):
     return x * c + np.cross(np.broadcast_to(v, x.shape), x) + v * (v * x).sum(-1, keepdims=True) / np.maximum(1 + c, 1e-3)
 
 
-def leaving(path):
-    """길마다 뿌리를 떠나 향하는 쪽. 4.5cm쯤 간 자리에서 본다. 긴 머리를 더 멀리서 보면 모두 아래로 늘어져 양쪽이 같아 보인다."""
+def alike(path, j):
+    """길 j(n, k)가 저마다 첫째 길과 얼마나 같은 머리인지(n, k). 맞서는 쪽으로 가거나 길이가 크게 다르면 0에 가깝다.
+
+    쪽은 뿌리에서 4.5cm쯤 간 자리에서 본다. 긴 머리를 더 멀리서 보면 모두 아래로 늘어져 가르마의 양쪽이 같아 보인다."""
     long = np.linalg.norm(np.diff(path, axis=1), axis=2).sum(1)
     k = np.clip((4.5 / np.maximum(long, 1e-6) * (path.shape[1] - 1)).round().astype(int), 1, path.shape[1] // 3)
-    return unit(path[np.arange(len(path)), k])
+    head, a, b = unit(path[np.arange(len(path)), k]), long[j], long[j[:, :1]]
+    return .001 + ramp((head[j] * head[j[:, :1]]).sum(2), 0, .7) * ramp(np.minimum(a, b) / np.maximum(np.maximum(a, b), 1e-6), .35, .6)
 
 
 def along(path, share):
@@ -199,9 +202,7 @@ class Locks:
         far, j = Points(root).near(g + r.normal(0, .12, g.shape), min(4, len(root)))
         far, j = far.reshape(GUIDES, -1), j.reshape(GUIDES, -1)
         w = (far / np.sqrt(how["wide"][j]) + .25) ** -6.0
-        # 가르마의 양쪽처럼 맞서는 획을 섞으면 어느 쪽도 아닌 납작한 길이 된다. 가장 가까운 획과 같은 쪽으로 가는 것만 섞는다
-        head = leaving(path)
-        w *= .001 + ramp((head[j] * head[j[:, :1]]).sum(2), 0, .7)
+        w *= alike(path + fall, j)                                                       # 가르마의 양쪽을 섞으면 납작해지고, 앞머리와 긴 머리를 섞으면 눈 위로 샌다
         w /= w.sum(1, keepdims=True)
         # 머리를 감싸는 몫만 뿌리의 방향에 맞춰 돌린다. 늘어지는 몫까지 돌리면 긴 머리가 종 모양으로 벌어진다
         way = sum(w[:, k, None, None] * (carried(nrm[j[:, k]], gn, path[j[:, k]]) + fall[j[:, k]]) for k in range(j.shape[1]))
@@ -251,8 +252,7 @@ class Locks:
         root, nrm, depth = self.drop(many)
         far, j = Points(g).near(root + r.normal(0, .07, root.shape), 6)
         w = (far + .1) ** -2.0 * np.where(main[j] == main[j[:, :1]], 1, .12)             # 다른 획의 길잡이는 조금만 섞어 갈라진 자리를 살린다
-        head = leaving(way)                                                              # 가르마 건너편의 길잡이는 섞지 않는다. 섞인 올은 얼굴 한가운데로 떨어진다
-        w *= .001 + ramp((head[j] * head[j[:, :1]]).sum(2), 0, .7)
+        w *= alike(way, j)
         w /= w.sum(1, keepdims=True)
         rim = 1 - ramp(depth, -.1, .55)                                                  # 가장자리일수록 짧고 가늘다
         own = r.uniform(.86, 1.04, many) * (1 - .6 * rim * r.uniform(.4, 1, many)) * np.where(r.random(many) < d["thin"], r.uniform(.5, .88, many), 1)
