@@ -100,9 +100,9 @@ def ribs(part: dict, angle: np.ndarray) -> np.ndarray:
         return np.ones_like(angle)
     n, deep, sharp = part["ribs"]
     a = (angle * n / (2 * np.pi) + 0.5) % 1 - 0.5                                          # 봉우리에서 0
-    edge = np.cos(np.pi / n) / np.cos(a * 2 * np.pi / n)                                     # 다각형의 변. 봉우리에서 가장 멀다
-    flat = np.cos(np.pi / n) / np.cos((0.5 - np.abs(a)) * 2 * np.pi / n)
-    return (1 - deep) + deep * ((1 - sharp) * (0.5 + 0.5 * np.cos(a * 2 * np.pi)) + sharp * (flat - edge.min()) / max(np.ptp(flat), 1e-9))
+    low = np.cos(np.pi / n)
+    flat = (low / np.cos((0.5 - np.abs(a)) * 2 * np.pi / n) - low) / (1 - low)               # 다각형의 변. 모서리에서 1, 변의 가운데에서 0
+    return (1 - deep) + deep * ((1 - sharp) * (0.5 + 0.5 * np.cos(a * 2 * np.pi)) + sharp * flat)
 
 
 def frames(p: np.ndarray, up) -> tuple[np.ndarray, np.ndarray]:
@@ -195,10 +195,9 @@ def facing(p: np.ndarray) -> np.ndarray:
     q = grid(*p.shape[:2])
     v = p.reshape(-1, 3)
     n = np.zeros_like(v)
-    for i, j, k in ((0, 1, 2), (0, 2, 3)):
-        c = np.cross(v[q[:, j]] - v[q[:, i]], v[q[:, k]] - v[q[:, i]])
-        for m in (i, j, k):
-            np.add.at(n, q[:, m], c)
+    for t in (q[:, :3], q[:, [0, 2, 3]]):
+        c = np.repeat(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]), 3, 0)
+        n += np.stack([np.bincount(t.ravel(), c[:, k], len(v)) for k in range(3)], -1)
     n = n.reshape(p.shape)
     if np.abs(p[:, 0] - p[:, -1]).max() < 1e-9:
         n[:, 0] = n[:, -1] = n[:, 0] + n[:, -1]
@@ -212,7 +211,7 @@ def spotted(layer: dict, p: np.ndarray, rng) -> np.ndarray:
     """겉에 흩어진 점들이 덮은 몫."""
     flat, (low, high) = p.reshape(-1, 3), layer.get("size", [0.1, 0.3])
     on = np.zeros(len(flat))
-    axis = unit(np.ptp(flat, axis=0) == np.ptp(flat, axis=0).max()).astype(float)
+    axis = np.eye(3)[np.ptp(flat, axis=0).argmax()]                                         # 길쭉한 점은 긴 쪽으로 눕는다
     for c in flat[rng.integers(0, len(flat), int(layer["spots"]))]:
         r = (low + (high - low) * rng.random()**2) / 2
         near = np.flatnonzero(np.abs(flat - c).max(1) < r * 1.3 * max(layer.get("long", 1), 1))
@@ -267,27 +266,22 @@ def built(part: dict, unit_: float, where: str) -> np.ndarray:
         look = rng.bit_generator.state
         for p, (t, u) in zip(sides, places):
             rng.bit_generator.state = look                                                  # 상자의 여섯 면에 같은 무늬가 이어진다
-            color = tinted(part, p, t, u, rng, bounds)
-            n = facing(p)
-            q = grid(*p.shape[:2])
-            v = p.reshape(-1, 3)
+            color, n, q = tinted(part, p, t, u, rng, bounds), facing(p), grid(*p.shape[:2])
             tri = np.concatenate([q[:, :3], q[:, [0, 2, 3]]])
-            out.append((p, n, color, tri, np.einsum("ij,ij->", v[tri[:, 0]] - v.mean(0) * (make != "box"), np.cross(v[tri[:, 1]], v[tri[:, 2]]) if make == "box" else np.cross(v[tri[:, 1]] - v.mean(0), v[tri[:, 2]] - v.mean(0)))))
-        done = []
-        for p, n, color, tri, volume in out:
-            if volume < 0:                                                                  # 방향은 늘 바깥을 본다
+            a, b, c = (p.reshape(-1, 3)[tri] - everything.mean(0)).transpose(1, 0, 2)
+            if (a * np.cross(b, c)).sum() < 0:                                              # 방향은 늘 바깥을 본다
                 n, tri = -n, tri[:, ::-1]
             if "dent" in part:
                 deep, wide = part["dent"]
                 p = p + n * (deep * rugged(p, wide, np.random.default_rng(part.get("seed", 0) + 1)))[..., None]
                 m = facing(p)
                 n = np.where((m * n).sum(-1, keepdims=True) < 0, -m, m)
-            f = [a.reshape(-1, 3)[tri] for a in (p, n, color)]
+            f = [x.reshape(-1, 3)[tri] for x in (p, n, color)]
             full = np.linalg.norm(np.cross(f[0][:, 1] - f[0][:, 0], f[0][:, 2] - f[0][:, 0]), axis=1) > 1e-12 * big**2
-            done.append(np.stack([a[full] for a in f], 1))
+            out.append(np.stack([x[full] for x in f], 1))
     except (TypeError, ValueError, IndexError, KeyError) as exc:
         raise LightError(f"{make}을(를) 지을 수 없습니다: {exc}", where) from None
-    f, whole = np.concatenate(done), []
+    f, whole = np.concatenate(out), []
     r, at = spin(part.get("turn", [0, 0, 0])), np.array(part.get("at", [0, 0, 0]), float)
     for c in part.get("copies", [{}]):
         s, to = spin(c.get("turn", [0, 0, 0])), np.array(c.get("at", [0, 0, 0]), float)
