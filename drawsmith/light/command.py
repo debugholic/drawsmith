@@ -1,4 +1,4 @@
-"""`light`와 `skins` 명령 (ARCHITECTURE.md D-27). cli.py는 여기로 넘기기만 한다."""
+"""`light`, `skins`(ARCHITECTURE.md D-27), `paint`(D-35) 명령. cli.py는 여기로 넘기기만 한다."""
 from __future__ import annotations
 
 import json
@@ -29,6 +29,16 @@ def add_parsers(sub) -> None:
         else:
             s.add_argument("--try", dest="tries", type=lambda v: v.split(","), metavar="이름,…", help="견줄 살갗. 기본은 모두")
         s.add_argument("--json", action="store_true")
+    s = sub.add_parser("paint", help="장면이나 뽑아 둔 값 → 화풍 파일대로 칠한 그림 (D-35)")
+    s.add_argument("source", metavar="장면파일|NPZ", help="장면 파일, 또는 --save-cells로 남긴 값")
+    s.add_argument("--style", required=True, metavar="화풍파일", help="색과 굵기를 적은 drawsmith.style/1의 paint")
+    s.add_argument("-o", "--out", required=True, metavar="그림파일", help=".png 또는 .jpg")
+    s.add_argument("--when", metavar="때", help="장면 파일의 times에 적은 때")
+    s.add_argument("--rays", type=int, metavar="N", help="화소마다 쏘는 빛의 수")
+    s.add_argument("--scale", type=float, default=1.0, metavar="배", help="그림 크기의 배수")
+    s.add_argument("--part", type=part_of, default=[0, 0, 1, 1], metavar="x0,y0,x1,y1", help="그림에서 뽑을 자리 (0~1)")
+    s.add_argument("--save-cells", metavar="NPZ", help="뽑은 값을 남긴다. 칠하기만 다시 할 때 쓴다")
+    s.add_argument("--json", action="store_true")
 
 
 def shoot(scene, rays, scale, part, style):
@@ -65,6 +75,39 @@ def _light(args) -> dict:
     return {"size": [img.shape[1], img.shape[0]], **more, "warnings": scene.warnings()}
 
 
+def _paint(args) -> dict:
+    import numpy as np
+
+    from drawsmith.io import style
+
+    from . import image, paint
+    from .engine import LightError
+    from .scene import Scene
+
+    try:
+        look = style.load(args.style)
+    except style.StyleError as exc:
+        raise LightError(exc.message, exc.where or args.style) from None
+    paint.recipe(look)                                                                  # 빛을 뽑기 전에 화풍 파일의 잘못부터 알린다
+    if args.source.lower().endswith(".npz"):
+        try:
+            z = np.load(args.source)
+            color, cells, shares, names = z["color"], z["cells"], z["shares"] / np.float32(255), z["names"].tolist()
+        except (OSError, KeyError, ValueError):
+            raise LightError("paint --save-cells로 남긴 파일이 아닙니다.", args.source) from None
+        warnings = []
+    else:
+        scene = Scene(args.source, args.when)
+        color, cells = shoot(scene, args.rays, args.scale, args.part, "paint")
+        shares, names = scene.shares(*scene.view(args.scale, args.part))
+        warnings = scene.warnings()
+    if args.save_cells:
+        np.savez(args.save_cells, color=color, cells=cells, shares=np.uint8(shares * 255 + 0.5), names=names)
+    img = paint.paint(color, cells, shares, names, look)
+    image.save(args.out, img)
+    return {"size": [img.shape[1], img.shape[0]], "parts": names, "warnings": warnings}
+
+
 def _skins(args) -> dict:
     import numpy as np
 
@@ -99,7 +142,7 @@ def run(args) -> int:
 
     t0 = time.perf_counter()
     try:
-        info = _light(args) if args.command == "light" else _skins(args)
+        info = {"light": _light, "skins": _skins, "paint": _paint}[args.command](args)
     except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
         message, where = getattr(exc, "message", f"값이 형식에 맞지 않습니다 ({type(exc).__name__}: {exc})"), getattr(exc, "where", "")
         if args.json:
