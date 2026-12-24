@@ -190,6 +190,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--paper", action="store_true", help="새로 만들 때 종이 질감")
     s.add_argument("--json", action="store_true")
 
+    s = sub.add_parser("tidy", help="뽑은 선 정리: 끊긴 획을 잇고, 겹친 획을 빼고, 떨림을 편다 (D-43)")
+    s.add_argument("drawing", metavar="그림파일")
+    s.add_argument("--join", type=float, metavar="PX", help="이만큼 떨어진 끝끼리 잇는다")
+    s.add_argument("--double", type=float, metavar="PX", help="이만큼 가까이 나란하면 겹친 획으로 본다")
+    s.add_argument("--least", type=float, metavar="PX", help="이보다 짧은 획은 뺀다")
+    s.add_argument("--even", type=float, metavar="몫", help="획 길이의 이만큼을 고르는 폭으로 삼는다 (0이면 거의 펴지 않는다)")
+    s.add_argument("--most", type=float, metavar="점", help="고르는 폭의 한도")
+    s.add_argument("--corner", type=float, metavar="DEG", help="이만큼 꺾이면 모서리로 보고 뭉개지 않는다")
+    s.add_argument("--stray", type=float, metavar="PX", help="펴면서 이보다 멀리 옮기지 않는다")
+    s.add_argument("--jitter", type=float, metavar="0~1", help="펜처럼 고르게 그으려면 0")
+    s.add_argument("--within", nargs=4, type=float, metavar=("X0", "Y0", "X1", "Y1"), help="이 자리에 다 든 획만 정리하고 나머지는 둔다")
+    s.add_argument("-o", "--out", required=True, metavar="새그림파일")
+    s.add_argument("--json", action="store_true")
+
     s = sub.add_parser("curve", help="선 파일(drawsmith.curves/1) → 선 + 측정 리포트")
     s.add_argument("spec", metavar="선계획파일")
     s.add_argument("-o", "--out", metavar="선파일", help="만든 선 저장")
@@ -622,6 +636,41 @@ def _run_sketch(args) -> int:
         print(json.dumps({"ok": True, "command": "sketch", "out": args.add, "strokes": n, "seconds": round(dt, 3)}, ensure_ascii=False))
     else:
         print(f"sketch: 선 {len(strokes)}개 (" + ", ".join(f"{k} {v}" for k, v in n.items()) + f") → {args.add} ({dt:.1f}초)")
+    return 0
+
+
+def _run_tidy(args) -> int:
+    """그림 파일의 선을 정리해 새 그림 파일로 (D-43). 성공하면 0, 파일·값 오류면 1."""
+    from drawsmith.drawing import document, tidy
+    from drawsmith.drawing.document import DrawingError
+
+    try:
+        doc = document.load(args.drawing)
+        was, rest = doc["strokes"], []
+        if args.within:
+            x0, y0, x1, y1 = args.within
+            inside = lambda s: all(x0 <= x <= x1 and y0 <= y <= y1 for x, y in s["points"])
+            was, rest = [s for s in was if inside(s)], [s for s in was if not inside(s)]
+        new = tidy.tidy(was, {k: v for k in tidy.OPTIONS if (v := getattr(args, k)) is not None})
+        taken, top = {s["id"] for s in rest}, max((s["order"] for s in rest), default=-1) + 1
+        for s in new:
+            while s["id"] in taken:
+                s["id"] += "t"
+            taken.add(s["id"])
+            s["order"] += top
+            if args.jitter is not None:
+                s["brush"] = {**s.get("brush", {}), "jitter": args.jitter}
+        doc["strokes"] = rest + new
+        document.validate(doc)
+        document.save(doc, args.out)
+    except DrawingError as exc:
+        return _fail(args, exc.message, exc.where)
+    except (ValueError, OSError) as exc:
+        return _fail(args, str(exc), "")
+    if args.json:
+        print(json.dumps({"ok": True, "command": "tidy", "out": args.out, "strokes": {"before": len(was), "after": len(new), "kept": len(rest)}}, ensure_ascii=False))
+    else:
+        print(f"tidy: 선 {len(was)}개 → {len(new)}개 → {args.out}")
     return 0
 
 
@@ -1332,6 +1381,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_resize(args)
     if args.command == "sketch":
         return _run_sketch(args)
+    if args.command == "tidy":
+        return _run_tidy(args)
     if args.command == "sheet":
         return _run_sheet(args)
     if args.command == "wear":

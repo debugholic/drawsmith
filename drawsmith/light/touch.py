@@ -6,10 +6,14 @@
      "marks": [{"do": "push", "from": [[x, y], ...], "to": [[x, y], ...], "reach": 22},
                {"do": "heal", "path": [[x, y], ...], "width": 10},
                {"do": "fill", "shape": [[x, y], ...], "color": "near"},
-               {"do": "line", "path": [[x, y], ...], "width": 3, "color": [80, 60, 70]}]}
+               {"do": "line", "path": [[x, y], ...], "width": 3, "color": [80, 60, 70]},
+               {"do": "wash", "part": "cloth", "color": [128, 144, 184], "light": [0.28, 0.32]},
+               {"do": "pen", "path": [[x, y], ...], "width": 5, "color": [28, 24, 26]}]}
 
 자리와 굵기는 size에 적은 크기의 화소다. 그림이 그보다 크거나 작으면 함께 늘고 준다.
 push = 바깥선을 다른 길로 옮긴다(둘레가 함께 따라온다). heal = 군선을 지우고 둘레 색으로 메운다. fill = 면을 칠한다. line = 한 획을 긋는다.
+wash = 물감 한 겹(밑의 색에 겹친다). pen = 뿌리에서 눌렀다 빼는 획. lines = 그림 파일(sketch, tidy)의 선을 얹는다. edge = 부분의 둘레를 따라 긋는다. trim = 선에 맞춰 샌 색을 걷고 틈을 메운다. use = 따로 그려 둔 손질 파일을 놓는다 (D-43).
+part는 `paint --save-cells`로 남긴 값(--cells)에 든 재질의 이름이다. 밑그림 없이 빈 종이에서 시작하려면 파일에 "paper": [255, 255, 255]를 적는다.
 색은 [빨강, 초록, 파랑]이거나 "near"(칠할 자리 바깥의 색을 끌어온다)다. line의 near는 그 자리 색을 ink만큼 짙게 한 것이다.
 """
 from __future__ import annotations
@@ -21,15 +25,32 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .engine import LightError
-from .image import blur, read, wide
+from .image import blur, read, resize, wide
+from .wash import Seen, around, groove, pressed, rim, scraps, spilled, wash
 
 FORMAT = "drawsmith.touch/1"
 SHARED = {"do", "note"}
+PLACES = ("from", "to", "path", "shape", "source")
 DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, "width": None, "strength": 1},
         "fill": {"shape": None, "color": "near", "strength": 1, "soft": 0, "smooth": False, "outside": False, "avoid": 0, "source": []},
-        "line": {"path": None, "width": None, "color": "near", "ink": [92, 62, 74], "strength": 1, "ends": 0.1, "outside": False}}
+        "line": {"path": None, "width": None, "color": "near", "ink": [92, 62, 74], "strength": 1, "ends": 0.1, "outside": False},
+        "wash": {"color": None, "part": [], "shape": [], "smooth": False, "soft": 0.6, "strength": 1, "light": [], "even": 4, "least": 0,
+                 "flow": 0.1, "pool": 0.12, "grain": 105, "seed": 3, "fresh": False},
+        "pen": {"path": None, "width": None, "color": None, "strength": 1, "root": 0.18, "outside": True},
+        "lines": {"file": None, "color": None, "strength": 1, "layers": [], "outside": True},
+        "edge": {"part": None, "width": None, "color": None, "strength": 1, "inward": 0, "beside": [], "shape": [], "gaps": False, "outside": True},
+        "trim": {"part": None, "file": None, "reach": 4.5, "fill": 4, "layers": []},
+        "keep": {},
+        "use": {"file": None, "at": [0, 0], "scale": 1}}
 """할 일마다의 항목과 기본값(None이면 꼭 적는다). reach = 함께 움직이는 둘레, soft = 가장자리의 무름, smooth = 꼭짓점을 둥글게 잇는가, outside = 그림이 없던 자리에도 칠하는가,
-avoid = near의 색을 떠 올 때 칠할 자리에서 이만큼 떨어진다(그은 선의 색이 묻지 않게), source = near의 색을 떠 올 면(적지 않으면 칠할 자리의 둘레), ends = 획의 양 끝이 가늘어지는 몫(0~0.5)."""
+avoid = near의 색을 떠 올 때 칠할 자리에서 이만큼 떨어진다(그은 선의 색이 묻지 않게), source = near의 색을 떠 올 면(적지 않으면 칠할 자리의 둘레), ends = 획의 양 끝이 가늘어지는 몫(0~0.5).
+wash: light = [어두운 쪽, 밝은 쪽] 받은 빛이 앞의 값보다 어두우면 다 칠하고 뒤의 값보다 밝으면 비운다(그림에서 가장 밝은 곳이 1). 두 값이 가까우면 끊긴 그늘, 멀면 한 번에 번진 먹이 된다.
+even = 빛을 고르는 폭, least = 이보다 작은 조각은 둘레에 넣는다(넓이), flow = 짙고 옅은 정도, pool = 가장자리에 고이는 정도, grain = 얼룩의 크기, fresh = 밑을 흰 종이로 비우고 칠한다.
+pen: root = 가장 굵은 자리. edge: inward = 둘레에서 안으로, beside = 이 부분과 맞닿은 곳에만, shape = 이 면 안에만, gaps = 이미 짙은 선이 있는 곳은 거른다. trim: file = 선이 든 그림 파일, reach = 걷을 깊이, fill = 면과 선 사이의 틈이 이보다 좁으면 곁의 색으로 메운다.
+keep = 여기까지를 밑그림으로 삼는다(trim이 걷은 자리에 이것이 드러난다). 적지 않으면 처음 그림이다.
+use: file = 따로 그려 둔 손질 파일, at = 그 파일의 왼쪽 위가 놓일 자리, scale = 줄이는 배수. 자리와 굵기가 함께 준다."""
+LONG = ("width", "reach", "soft", "avoid", "even", "grain", "inward", "fill")          # 크기를 바꾸면 함께 느는 길이
+BROAD = {"wash", "lines", "edge", "trim"}     # 자리만이 아니라 그림 전체를 보고 하는 것
 FINE = 4                                     # 가장자리를 고르게 하려고 이만큼 크게 그려 줄인다
 
 
@@ -137,6 +158,104 @@ def push(img: np.ndarray, was: np.ndarray, to: np.ndarray, reach: float) -> np.n
     return out
 
 
+def unfold(marks: list, base: Path, where: str = "marks", deep: int = 0) -> list[tuple[str, dict]]:
+    """use를 그 파일의 손질로 펼친다. (어디에 적힌 것인지, 손질)의 목록."""
+    out = []
+    for i, m in enumerate(marks):
+        here = f"{where}[{i}]"
+        if m["do"] != "use":
+            out.append((here, m))
+            continue
+        if deep > 4:
+            raise LightError("파일이 서로를 부릅니다.", here)
+        m = {**DOES["use"], **m}
+        path, s = base / m["file"], float(m["scale"])
+        for at, q in unfold(load(path)["marks"], path.parent, f"{here} {m['file']}:marks", deep + 1):
+            q = {**DOES[q["do"]], **q}
+            for key in PLACES:
+                if q.get(key):
+                    q[key] = (np.asarray(q[key], float) * s + m["at"]).tolist()
+            q.update({key: q[key] * s for key in LONG if q.get(key)})
+            if q.get("least"):
+                q["least"] *= s * s
+            if q.get("file"):
+                raise LightError("다른 파일에서 부르는 손질에는 선 파일을 쓸 수 없습니다.", at)
+            out.append((at, q))
+    return out
+
+
+def inked(file: str, layers: list, seen, base: Path) -> np.ndarray:
+    """그림 파일의 선이 덮은 몫. 그림의 크기에 맞춘다."""
+    from drawsmith.drawing import document
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.render import compose
+
+    key = ("ink", file, tuple(layers))
+    if key not in seen.made:
+        try:
+            doc = document.load(base / file)
+            ink = compose.render_ink(doc, layers or None)
+        except DrawingError as exc:
+            raise ValueError(f"{file}: {exc.message}") from None
+        except OSError:
+            raise ValueError(f"파일이 없습니다: {base / file}") from None
+        h, w = seen.size
+        if abs(ink.shape[1] / ink.shape[0] / (w / h) - 1) > 0.01:
+            raise ValueError(f"{file}의 종이({ink.shape[1]}x{ink.shape[0]})와 그림({w}x{h})의 가로세로 비율이 다릅니다")
+        seen.made[key] = np.clip(resize(ink.astype("f4"), w, h, smooth=ink.shape[1] < w), 0, 1) if ink.shape != (h, w) else ink.astype("f4")
+    return seen.made[key]
+
+
+def broad(img: np.ndarray, first: np.ndarray, m: dict, at: dict, k: float, seen: Seen, base: Path) -> None:
+    """그림 전체의 값을 보고 하는 손질: wash, lines, edge, trim. img를 그 자리에서 고친다. first = 밑그림(keep)."""
+    if m["do"] == "lines":
+        ink = inked(m["file"], m["layers"], seen, base)
+        here = around(ink, 0)
+        img[here] = lay(img[here], np.float32(m["color"]) / 255, ink[here] * m["strength"], m["outside"])
+        return
+    on = seen.part(m["part"]) if m["part"] else None
+    if "shape" in at:
+        shape = curve(np.concatenate([at["shape"], at["shape"][:1]])) if m.get("smooth") else at["shape"]
+        within = cover(img.shape[:2], shape, m.get("soft", 0) * k)
+        on = within if on is None else on if m["do"] == "edge" else on * within
+    if on is None:
+        raise ValueError("part나 shape가 있어야 합니다")
+    here = around(on, 24 * k)
+    on, old = on[here], img[here]
+    if m["do"] == "trim":
+        ink = inked(m["file"], m["layers"], seen, base)[here]
+        gone = spilled(on, ink, m["reach"], k)[..., None]
+        was, a = first[here], old[..., 3:] * (1 - gone) + first[here][..., 3:] * gone
+        img[here] = np.concatenate([(old[..., :3] * old[..., 3:] * (1 - gone) + was[..., :3] * was[..., 3:] * gone) / np.maximum(a, 1e-4), a], -1)
+        if m["fill"]:
+            kept = np.clip(on - gone[..., 0], 0, 1)
+            img[here] = lay(img[here], near(img[here], kept > 0.95, (2.5, 6)), groove(kept, ink, m["fill"], k), True)
+    elif m["do"] == "edge":
+        mark = rim(on, m["width"], m["inward"], k)
+        if "shape" in at:
+            mark = mark * within[here]
+        if m["beside"]:
+            mark = mark * np.clip(wide(seen.part(m["beside"])[here], 6 * k) * 8 - 0.8, 0, 1)
+        if m["gaps"]:
+            dark = (old[..., :3].mean(-1) * old[..., 3] + 1 - old[..., 3] < 0.4).astype("f4")
+            mark = mark * (1 - np.clip(blur(dark, 2 * k) * 6, 0, 1))
+        img[here] = lay(old, np.float32(m["color"]) / 255, mark * m["strength"], m["outside"])
+    else:
+        if m["part"] and m["soft"]:
+            on = blur(on, m["soft"] * k)
+        if m["fresh"]:
+            old = lay(old, np.ones(3, "f4"), on, True)
+        grain, mark = seen.grain(m["grain"], m["seed"])[here], on
+        if m["light"]:
+            dark, bright = m["light"]
+            if not dark < bright:
+                raise ValueError("light는 [어두운 쪽, 밝은 쪽]입니다")
+            t = np.clip((seen.light(m["even"])[here] + grain * 0.05 * m["flow"] - dark) / (bright - dark), 0, 1)
+            much = 1 - t * t * (3 - 2 * t)
+            mark = on * (scraps(much, on, m["least"], k) if m["least"] else much)
+        img[here] = wash(old, m["color"], mark * m["strength"], grain, m["flow"], m["pool"], k)
+
+
 def one(img: np.ndarray, m: dict, at: dict, k: float) -> np.ndarray:
     """손질 하나. at = 화소로 바꾼 자리들, k = 적힌 크기에 견준 배수."""
     size, ready = img.shape[:2], img[..., 3] > 0.9
@@ -145,6 +264,8 @@ def one(img: np.ndarray, m: dict, at: dict, k: float) -> np.ndarray:
     if m["do"] == "heal":
         mark = blur(stroke(size, curve(at["path"]), m["width"] * k, 0), 1.2 * k)
         return lay(img, near(img, (mark < 0.02) & ready), np.clip(mark * 2, 0, 1) * m["strength"], False)
+    if m["do"] == "pen":
+        return lay(img, np.float32(m["color"]) / 255, cover(size, pressed(curve(at["path"]), max(m["width"] * k, 0.8), m["root"])) * m["strength"], m["outside"])
     if m["do"] == "line":
         mark = stroke(size, curve(at["path"]), max(m["width"] * k, 0.8), m["ends"])
         color = blur(img[..., :3], 1.5 * k) * np.float32(m["ink"]) / 255 if m["color"] == "near" else np.float32(m["color"]) / 255
@@ -159,16 +280,23 @@ def one(img: np.ndarray, m: dict, at: dict, k: float) -> np.ndarray:
     return lay(img, color, mark * m["strength"], m["outside"])
 
 
-def touch(img: np.ndarray, d: dict) -> np.ndarray:
-    """img = 0~1의 빨강·초록·파랑·덮임. 적힌 차례대로 손질한 그림을 준다."""
+def touch(img: np.ndarray, d: dict, cells: str | None = None, base: Path = Path()) -> np.ndarray:
+    """img = 0~1의 빨강·초록·파랑·덮임. 적힌 차례대로 손질한 그림을 준다. cells = paint --save-cells로 남긴 파일, base = 손질 파일이 있는 폴더."""
     h, w = img.shape[:2]
     if abs(w / h / (d["size"][0] / d["size"][1]) - 1) > 0.01:
         raise LightError(f"그림({w}x{h})과 가로세로 비율이 다릅니다.", "size")
     k, img = w / d["size"][0], img.astype("f4")
-    for i, given in enumerate(d["marks"]):
+    first, seen = img.copy(), Seen(cells, (h, w), k, d.get("even", 0))
+    for where, given in unfold(d["marks"], base):
         m = {**DOES[given["do"]], **given}
+        if m["do"] == "keep":
+            first = img.copy()
+            continue
         try:
-            at = {key: np.asarray(m[key], float) * k + (k - 1) / 2 for key in ("from", "to", "path", "shape", "source") if m.get(key)}
+            at = {key: np.asarray(m[key], float) * k + (k - 1) / 2 for key in PLACES if m.get(key)}
+            if m["do"] in BROAD:
+                broad(img, first, m, at, k, seen, base)
+                continue
             every = np.concatenate(list(at.values()))
             x0, y0 = np.clip(np.floor(every.min(0) - 90 * k).astype(int), 0, [w, h])           # 손질할 자리의 둘레만 셈한다
             x1, y1 = np.clip(np.ceil(every.max(0) + 90 * k).astype(int), 0, [w, h])
@@ -176,15 +304,20 @@ def touch(img: np.ndarray, d: dict) -> np.ndarray:
                 raise ValueError("그림 밖입니다")
             img[y0:y1, x0:x1] = one(img[y0:y1, x0:x1], m, {key: v - [x0, y0] for key, v in at.items()}, k)
         except (ValueError, IndexError, TypeError, np.linalg.LinAlgError) as exc:
-            raise LightError(f"자리나 값이 맞지 않습니다 ({exc})", f"marks[{i}]") from None
+            raise LightError(f"자리나 값이 맞지 않습니다 ({exc})", where) from None
     return np.clip(img, 0, 1)
 
 
-def run(source: str, marks: str, out: str) -> dict:
+def run(source: str | None, marks: str, out: str, cells: str | None = None, scale: float = 1.0) -> dict:
     d = load(marks)
-    picture = Image.open(source)
+    if source is None:
+        if len(d.get("paper", [])) != 3:
+            raise LightError("밑그림을 주지 않으면 종이의 색 [빨강, 초록, 파랑]이 있어야 합니다.", "paper")
+        picture = Image.new("RGB", (round(d["size"][0] * scale), round(d["size"][1] * scale)), tuple(d["paper"]))
+    else:
+        picture = Image.open(source)
     clear = "A" in picture.getbands()
-    img = touch(np.asarray(picture.convert("RGBA"), "f4") / 255, d)
+    img = touch(np.asarray(picture.convert("RGBA"), "f4") / 255, d, cells, Path(marks).parent)
     if clear and not out.lower().endswith(".png"):
         raise LightError("비치는 자리가 있는 그림은 .png로 남겨야 합니다.", out)
     Image.fromarray(np.uint8(img * 255 + 0.5)[..., :4 if clear else 3].copy()).save(out)
