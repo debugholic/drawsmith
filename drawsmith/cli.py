@@ -166,6 +166,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--face", metavar="항목파일", help="몸을 따라 함께 옮길 얼굴의 장면 항목")
     s.add_argument("-o", "--out", required=True, metavar="새몸파일", help="얼굴은 곁의 .mesh.json과 .face.json에 남는다")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("nails", help="입체 몸의 손끝을 찾아 손톱을 얹는다 (D-39)")
+    s.add_argument("body", metavar="몸파일")
+    s.add_argument("--with", dest="spec", required=True, metavar="손톱파일", help="drawsmith.nails/1")
+    s.add_argument("-o", "--out", required=True, metavar="사물파일", help="장면에 object로 놓는다")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("gauge", help="몸을 기준에 견주어 잰다. 벗어난 것이 있으면 종료 코드 4 (D-37)")
     s.add_argument("body", metavar="몸파일")
     s.add_argument("--with", dest="spec", required=True, metavar="기준파일", help="drawsmith.gauge/1")
@@ -459,6 +464,24 @@ def _run_blend(args) -> int:
         print(f"blend: 정점 {info['vertices']}개, 면 {info['faces']}개 → {info['out']}, {info['thing']}")
         for k, (want, got) in info["missed"].items():
             print(f"주의: {k}는 {want:g}을 바랐으나 {got:g}까지 갔습니다.", file=sys.stderr)
+    return 0
+
+
+def _run_nails(args) -> int:
+    """입체 몸의 손톱을 사물 파일로 (D-39). 손끝을 다 찾지 못하면 1."""
+    from drawsmith.figure import nails
+    from drawsmith.figure.figure import FigureError
+
+    try:
+        info = nails.run(args.body, args.spec, args.out)
+    except FigureError as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "nails", **info}, ensure_ascii=False))
+    else:
+        for h in info["hands"]:
+            print("손끝마디의 너비: " + ", ".join(f"{w:g}" for w in h["widths"]))
+        print(f"nails: {info['count']}개 → {info['out']}")
     return 0
 
 
@@ -1279,6 +1302,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_figure(args)
     if args.command == "blend":
         return _run_blend(args)
+    if args.command == "nails":
+        return _run_nails(args)
     if args.command in ("resize", "gauge"):
         return _run_resize(args)
     if args.command == "sketch":

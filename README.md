@@ -27,6 +27,7 @@ python3 -m drawsmith figure pack/ pose.json --muscle 2.2 --fat 0.85 --yaw 28 -o 
 python3 -m drawsmith blend person.json -o head.json          # 생김새를 적은 파일 → 메시와 장면 항목 (D-36)
 python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤 (D-37)
 python3 -m drawsmith gauge new.json --with gauge.json --sheet look.png   # 기준에 견주어 재고 앞·옆·뒤 회색 그림 (D-37)
+python3 -m drawsmith nails new.json --with nails.json -o plates.json   # 손끝을 찾아 손톱을 얹음. 장면에 object로 놓는다 (D-39)
 python3 -m drawsmith sketch body.json line.json --add drawing.json --paper   # 입체 몸 → 그림 선
 python3 -m drawsmith curve plan.json --add drawing.json   # 선 계획 → 선, 굽음 측정
 python3 -m drawsmith regress drawings/ --baselines baselines/   # 그림 폴더 회귀 검사

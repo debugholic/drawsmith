@@ -11,6 +11,7 @@
        {"make": "sheet", "material": "leaf", "path": [...], "size": [[0, 0, 0.1], [0.5, 4, 0.1], [1, 0, 0.1]], "cup": 0.4},  길을 따라 놓인 얇은 판
        {"make": "box", "material": "paper", "size": [14, 20, 3], "round": 0.2, "puff": [0, 0, 0.1]}]}                    모서리를 굴린 상자
 
+다른 명령이 이미 지은 겉은 {"make": "net", "material": ..., "rows": [[[x, y, z], ...], ...]}로 그대로 놓는다. 손으로 적는 것이 아니다.
 line과 path는 점을 부드럽게 잇는다. 같은 점을 두 번 적으면 거기서 꺾인다.
 size의 줄은 [길에서의 자리 0~1, 폭, 높이]다. 그 사이는 고르게 잇는다. 한 줄이면 굵기가 같다.
 모두에 쓸 수 있는 것:
@@ -35,8 +36,8 @@ from .shape import grid, unit
 FORMAT = "drawsmith.object/1"
 KEYS = {"format", "unit", "rest", "materials", "parts", "name", "note"}
 COMMON = {"make", "material", "at", "turn", "copies", "tint", "dent", "step", "seed", "note"}
-MAKES = {"turn": {"line", "ribs"}, "tube": {"path", "size", "ribs", "up"}, "sheet": {"path", "size", "cup", "up"}, "box": {"size", "round", "puff"}}
-NEED = {"turn": "line", "tube": "path", "sheet": "path", "box": "size"}
+MAKES = {"turn": {"line", "ribs"}, "tube": {"path", "size", "ribs", "up"}, "sheet": {"path", "size", "cup", "up"}, "box": {"size", "round", "puff"}, "net": {"rows"}}
+NEED = {"turn": "line", "tube": "path", "sheet": "path", "box": "size", "net": "rows"}
 MOST = 1400                                  # 한 방향의 면 수
 WAVES = 40                                   # 고르지 않은 무늬를 만드는 물결의 수
 
@@ -190,6 +191,13 @@ def box(part, step):
     return out, where
 
 
+def net(part, step):
+    p = np.asarray(part["rows"], float)
+    if p.ndim != 3 or p.shape[2] != 3 or min(p.shape[:2]) < 2:
+        raise ValueError("rows는 [x, y, z]가 가로세로로 늘어선 표입니다.")
+    return [p], [(far(p[:, p.shape[1] // 2]), far(p[p.shape[0] // 2]))]
+
+
 def facing(p: np.ndarray) -> np.ndarray:
     """늘어선 점마다 면의 방향. 겹쳐 적힌 점은 저마다 제 쪽 면만 따르고, 한 바퀴 돌아 만나는 자리는 하나로 잇는다."""
     q = grid(*p.shape[:2])
@@ -259,7 +267,7 @@ def built(part: dict, unit_: float, where: str) -> np.ndarray:
     rng = np.random.default_rng(part.get("seed", 0))
     try:
         rows = np.asarray(part["size"] if make == "box" else part[NEED[make]], float)
-        big = rows.max() if make == "box" else np.linalg.norm(np.diff(rows, axis=0), axis=1).sum()
+        big = rows.max() if make == "box" else np.ptp(rows.reshape(-1, 3), axis=0).max() if make == "net" else np.linalg.norm(np.diff(rows, axis=0), axis=1).sum()
         sides, places = globals()[make](part, part.get("step", big / 260))
         everything = np.concatenate([p.reshape(-1, 3) for p in sides])
         bounds, out = (everything.min(0), everything.max(0)), []
