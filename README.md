@@ -73,6 +73,33 @@ python3 -m drawsmith wear tee.json --on body.json --over jeans.npz -o tee.npz   
 - 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).
 - 몸을 뚫거나, 너무 당기거나, 바지통에 세로 주름이 서거나, 밑단에 천이 쌓이면 `주의:`로 알려 줍니다.
 
+## 사진에 맞추기
+
+사진에서 잰 선과 점에 3D 모델을 맞추고, 얼마나 어긋났는지 숫자로 봅니다 (D-33).
+
+```sh
+python3 -m drawsmith photo look 사진.png --box 500 600 760 900 -o look.png     # 원본 화소 눈금을 보며 선을 거칠게 적기
+python3 -m drawsmith photo measure sight-plan.json -o sight.json              # 거친 선을 사진의 경계에 붙이기
+python3 -m drawsmith photo fit fit-plan.json -o fitted.npz                    # 단계대로 맞추기
+python3 -m drawsmith photo check fit-plan.json fitted.npz -o check.jpg        # 어긋남 표와 여러 쪽에서 본 그림
+```
+
+```json
+{"format": "drawsmith.sight-plan/1", "photo": "사진.png",
+ "lines": {"rim": {"points": [[610, 700], [655, 742]], "reach": 8, "inside": [560, 760]}},
+ "points": {"a": [612, 719]}}
+```
+
+```json
+{"format": "drawsmith.fit-plan/1", "model": "model.npz", "sight": "sight.json", "limit": 1.5,
+ "targets": {"rim": {"line": "rim", "on": "outline"}, "marks": {"points": {"a": 1507}, "limit": 3}},
+ "steps": [{"name": "camera", "move": {"camera": {"yaw": [-80, 80], "scale": [8, 20], "x": 150, "y": 150}}, "to": ["marks"], "search": 40},
+           {"name": "shape", "move": {"camera": {"yaw": 10}, "shapes": [{"names": ["*"], "range": [-2, 2]}]}}]}
+```
+
+- 선의 짝(`on`)은 `outline`(바깥 윤곽), `edge`(안쪽에서 겹친 윤곽까지), 모델의 점 번호 줄 가운데 하나입니다.
+- 맞출 때 쓰지 않은 선을 하나 남겨 두면 `check`가 따로 표시합니다. 윤곽만으로는 각도가 정해지지 않으니 깊이가 다른 점을 여럿 적습니다.
+
 ## 문서
 
 - [스펙](docs/Specs-Drawsmith.md)

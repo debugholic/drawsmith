@@ -415,6 +415,17 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 짠 천은 빛 엔진의 재질 `woven`이다. 꼭짓점의 색 자리에 옷본의 자리와 물 빠짐이 들어간다.
 - 천·실·부속의 값(`fabric.py`)은 재질표처럼 고르는 바탕이라 도구가 갖는다. 옷 파일은 저장소 밖에 둔다.
 
+#### D-33 사진에서 재고, 맞추고, 검사하기 (2026-12-24 확정, 스펙 v3.2.0)
+사진 속 모양을 눈대중으로 밀면 부위마다 여러 번 고치게 된다. 재는 일, 맞추는 일, 판정하는 일을 명령 묶음 `photo`로 나누고 숫자로 잇는다. 어느 점이 무엇인지는 계획 파일이 적고, 도구는 부위 이름도 값도 모른다.
+
+- 재기(`measure`): 부르는 쪽은 선을 거칠게 적는다(`drawsmith.sight-plan/1`). 도구가 선에 수직으로 `reach`만큼 살펴 색이 가장 크게 바뀌는 길을 동적 계획법으로 찾는다. 점마다 믿음(0~1)을 매기고 흐린 자리는 `warnings`로 알린다. 가려진 곳은 `keep`으로 적은 대로 두고 짐작한 선으로 표시한다. `look`은 사진을 원본 화소 눈금과 함께 키워 보인다.
+- 맞추기(`fit`): 모델(NPZ의 `points`, `faces`, 모양 `shapes`, 무게 `weights`)을 잰 선과 점에 맞춘다. 계획(`drawsmith.fit-plan/1`)의 단계마다 풀어 둔 값만 움직인다. 값은 카메라, 손잡이(`turn`, `slide`, `grow`), 섞는 모양, 정해진 곳만 휘는 힘(`free`, 좌우 거울 가능)이다.
+- 순서는 크게 틀린 것부터다. 카메라 → 골격과 표정 → 부드러운 곳. `search`가 있는 단계는 세 곳에서 따로 찾아 가장 나은 곳에서 이어 찾는다(CMA-ES). 그다음 모델의 윤곽과 짝을 새로 지어 가며 최소제곱으로 좁힌다. 같은 입력이면 같은 답이다.
+- 열린 선에 `inside`(물체 쪽의 점 하나)를 적으면 반대편 윤곽에 붙는 오답을 막는다. 가늘고 겹친 모양에는 꼭 적는다.
+- 검사(`check`): 선과 점마다 어긋남(px)을 표로 내고, 사진·겹친 그림·같은 각도·정면·옆·뒤를 한 장에 놓는다. 기준을 넘은 것이 있으면 종료 코드 4다. 맞출 때 쓰지 않은 선을 하나 남겨 두면 답을 외운 것인지 가려진다.
+- 윤곽이 맞는다고 각도까지 맞는 것은 아니다. 같은 윤곽을 다른 각도와 다른 모양으로도 낼 수 있다. 깊이가 다른 점 쌍을 되도록 많이 적고, 값이 폭의 끝에 닿았다는 `warnings`와 정면·옆 그림을 함께 본다.
+- 화소 채우기만 C++(`raster.cpp`)이고 나머지는 numpy다. 사진, 모델, 계획 파일은 저장소 밖에 둔다. 시험은 값을 아는 덩어리를 그려 만든 사진으로 한다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -428,6 +439,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
 | light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 사진·그림·명암 마무리 (D-27, D-28, D-29, D-30, D-31) | geometry |
 | cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32) | light |
+| photo | 사진에서 재기, 모델 맞추기, 어긋남 검사 (D-33) | light |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
 
@@ -448,6 +460,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `shape.py`, `image.py`, `command.py` |
 | cloth | `drawsmith/cloth/` | 옷 입히기 (D-32) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `command.py` |
+| photo | `drawsmith/photo/` | 사진에서 재고 맞추고 검사하기 (D-33) | `line.py`, `sight.py`, `look.py`, `raster.cpp`, `raster.py`, `model.py`, `target.py`, `fit.py`, `check.py`, `files.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
 | data | `data/` | 번들 폰트 | `fonts/` |
@@ -471,6 +484,10 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith light <장면 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--as photo\|drawing\|tone\|shape] [--save-cells NPZ \| --cells NPZ] --json` | 빛을 계산한 그림 (D-27) |
 | `drawsmith skins <장면 파일> -o <그림> [--try 이름,…] [light와 같은 옵션] --json` | 살갗만 바꾼 그림을 한 줄로 (D-27) |
 | `drawsmith wear <옷 파일> --on <몸 파일> -o <NPZ> [--over NPZ]... [--size m] --json` | 옷 입히기와 자동 검사 (D-32) |
+| `drawsmith photo look <사진> [--box X0 Y0 X1 Y1] [--size PX] [--sight 잰파일] -o <그림>` | 사진을 눈금과 함께 키우기, 잰 선 겹쳐 보기 (D-33) |
+| `drawsmith photo measure <재기 계획> -o <잰 파일> --json` | 거친 선을 사진의 경계에 붙이기 (D-33) |
+| `drawsmith photo fit <맞추기 계획> -o <NPZ> --json` | 모델을 잰 선과 점에 맞추기 (D-33) |
+| `drawsmith photo check <맞추기 계획> <NPZ> [-o 그림] --json` | 어긋남 표와 여러 쪽에서 본 그림. 어긋나면 종료 코드 4 (D-33) |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
 | `drawsmith slice <폴리곤 파일> [--id ID...] (--y \| --x \| --every PX \| --line X1 Y1 X2 Y2) --json` | 폴리곤 단면, 폭 (D-17) |
@@ -673,6 +690,7 @@ graph TD
 | 2026-12-23 | 설계·개발 | D-31 몸의 명암과 근육 선 확정. 장면의 `drawing`에 `form`, `fold`, `fine` 추가 | 사용자 | 벗은 몸을 그리면 근육이 사라짐 |
 | 2026-12-23 | 개발 | D-31의 근육 선과 윤곽을 화소마다 정하지 않고 한 획으로 이어 긋도록 바꿈(`light/stroke.py`) | 사용자 | 선이 떨림 |
 | 2026-12-23 | 설계·개발 | D-32 옷 입히기 확정. 명령 `wear`, `drawsmith/cloth/`, 장면의 `garment`, 재질 `woven` 추가 | 사용자 | 옷마다 하나하나 고치지 않고 파일 하나와 명령 하나로 만든다 |
+| 2026-12-24 | 설계·개발 | D-33 사진에서 재고, 맞추고, 검사하기 확정. 명령 묶음 `photo`, `drawsmith/photo/` 추가 | 사용자 | 사진을 보고 모델링할 때 수정을 되풀이하지 않고 결과를 고르게 낸다 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 자세를 따라 켜지는 항목(`pose`)에 접힌 턱을 펴는 종류 추가. 항목에 `D` 대신 자리 지도 `M`을 주면, 마디 각을 따라 그 자리만 폄 (`its` 횟수, `keep` 1이면 부피 그대로·0이면 그냥 고름). | 총사령관 | 팔을 위로 들면 뒤 어깨 살이 등 위로 말려 층이 짐 |
 | 2026-12-21 | 개발 | tools/poseeditor 손 모양 틀: 주먹의 엄지(밖)를 끝과 끝 관절 두 점으로 맞춰 두 손가락을 가로질러 굽게 하고(`fitThumb`의 `goal2`, `THUMB_SIT` 0.9), 접은 손가락끼리 붙도록 벌림 값을 맞춤(`fitSpread`, `FIST_GAP` −0.08). | 총사령관 | 주먹 모양이 어색함: 엄지가 막대처럼 뻗고 손가락 사이가 벌어져 너클이 따로 놀음 |
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 뼈가 끌고 온 살을 펴는 단계(`skin`)에 점마다의 몫 `W`(0~1, 없으면 전부 1)를 받음. 몫이 0인 자리는 펴지 않고 뼈가 옮긴 그대로 둠. | 총사령관 | 굽힌 손가락이 납작해짐: 손가락처럼 가는 부위까지 넓게 펴서 굽힌 마디 두께가 25~40% 줄었음 |
