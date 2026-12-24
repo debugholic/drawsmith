@@ -70,6 +70,18 @@ function toeThick({I, U, main, end}, X) {   // 발가락마다 길이를 따라 
   I.forEach((i, n) => { const m = main[n]; if (m < 0 || U[n][m] < 0) return; const c = Math.min(TF_CUT - 1, Math.floor(U[n][m] / end[m] * TF_CUT)), y = X[3*i+1]; hi[m][c] = Math.max(hi[m][c], y); lo[m][c] = Math.min(lo[m][c], y); });
   return hi.map((a, m) => a.map((v, c) => v > lo[m][c] ? v - lo[m][c] : 0));
 }
+// 발볼 둘레에 한 번 더 나눈 점(soft.P: 두 끝, 메시의 맨 뒤): 옮겨 간 두 끝 사이에 놓되, 두 끝의 접평면 쪽으로 당겨 둥글게 이음
+function footFine(out) {
+  const So = MESH.soft, P = So && So.P; if (!P || !P.length) return; const n0 = So.from;
+  if (!So.at) { const own = new Set(P), I = MESH.I; So.at = Uint16Array.from(own); So.ring = new Uint16Array(I.length); let m = 0; for (let t = 0; t < I.length; t += 3) if (own.has(I[t]) || own.has(I[t+1]) || own.has(I[t+2]) || I[t] >= n0) { So.ring[m++] = I[t]; So.ring[m++] = I[t+1]; So.ring[m++] = I[t+2]; } So.ring = So.ring.slice(0, m); So.N = new Float32Array(3 * MESH.count); }
+  const {at, ring, N} = So, mid = pull => { for (let j = 0; j < P.length; j += 2) { const a = 3 * P[j], b = 3 * P[j+1], o = 3 * (n0 + j / 2); let x = (out[a] + out[b]) / 2, y = (out[a+1] + out[b+1]) / 2, z = (out[a+2] + out[b+2]) / 2;
+    if (pull) { let dx = 0, dy = 0, dz = 0; for (const i of [a, b]) { const h = 0.25 * ((out[i] - x) * N[i] + (out[i+1] - y) * N[i+1] + (out[i+2] - z) * N[i+2]); dx += h * N[i]; dy += h * N[i+1]; dz += h * N[i+2]; } x += dx; y += dy; z += dz; }
+    out[o] = x; out[o+1] = y; out[o+2] = z; } };
+  mid(false); for (const i of at) N[3*i] = N[3*i+1] = N[3*i+2] = 0;
+  for (let t = 0; t < ring.length; t += 3) { const a = 3 * ring[t], b = 3 * ring[t+1], c = 3 * ring[t+2], ux = out[b] - out[a], uy = out[b+1] - out[a+1], uz = out[b+2] - out[a+2], vx = out[c] - out[a], vy = out[c+1] - out[a+1], vz = out[c+2] - out[a+2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; for (const i of [a, b, c]) { N[i] += x; N[i+1] += y; N[i+2] += z; } }
+  for (const i of at) { const l = Math.hypot(N[3*i], N[3*i+1], N[3*i+2]) || 1; N[3*i] /= l; N[3*i+1] /= l; N[3*i+2] /= l; }
+  mid(true);
+}
 // 발가락을 젖힐 때: 관절 줄 하나에서 꺾지 않고, 발볼 뒤에서 발가락 뿌리까지 둥글게 휨 (발허리뼈 머리를 감아 도는 살). 발가락 줄마다 제 관절을 가운데로 봄
 const TB_FROM = -0.19, TB_TO = -0.06, TB_AX = -0.015, TB_TOP = 0.8, TB_CUT = 32;   // 휘기 시작하는 자리와 다 휜 자리 (발가락 뿌리에서 뒤로. 발허리뼈 머리는 물갈퀴보다 2~3cm 뒤), 축의 높이, 발등 쪽으로 넓어지는 몫
 const TB_PAD = [0.014, -0.13, 0.06];   // 발볼 살이 뒤아래로 도톰하게 밀리는 만큼, 가운데 자리, 너비 (까치발 사진에 맞춤)
@@ -101,6 +113,19 @@ function toeBend(out, V, off, T) {
       for (let j = 0; j < 3; j++) out[3*i+j] += (p[j] - out[3*i+j]) * k + move[j]; }); }
 }
 const X0 = (X, n) => { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = X[3*i+1]; return y; };
+// 몸무게를 실은 새끼발가락: 옆으로 조금 퍼지고, 뿌리 밑의 빈틈이 살로 메워져 바닥에 닿음 (까치발에서만)
+const LT_WIDE = 0.14, LT_FILL = 0.8, LT_SPAN = [-0.1, 0.045], LT_CUT = 14;
+function littleToe(z, out, base, s) {
+  const b0 = LT_SPAN[0], b1 = z.end[4], bin = u => Math.max(0, Math.min(LT_CUT - 1.001, (u - b0) / (b1 - b0) * LT_CUT - 0.5)), lo = Array(LT_CUT).fill(Infinity), hi = Array(LT_CUT).fill(-Infinity), cx = Array(LT_CUT).fill(0), cz = Array(LT_CUT).fill(0), cn = Array(LT_CUT).fill(0), side = [0, 0];
+  z.I.forEach((i, n) => { const u = z.U[n][4]; if (z.main[n] !== 4 || u < b0) return; const c = Math.round(bin(u)); lo[c] = Math.min(lo[c], out[3*i+1]); hi[c] = Math.max(hi[c], out[3*i+1]); cx[c] += out[3*i]; cz[c] += out[3*i+2]; cn[c]++; });
+  const ok = cn.map((n, c) => n > 3 ? c : -1).filter(c => c >= 0); if (ok.length < 4) return;
+  const fill = A => A.map((v, c) => cn[c] > 3 ? v : A[ok.reduce((p, q) => Math.abs(q - c) < Math.abs(p - c) ? q : p)]), soft = A => { let B = A; for (let k = 0; k < 2; k++) B = B.map((v, c) => (B[Math.max(0, c-1)] + 2 * v + B[Math.min(LT_CUT-1, c+1)]) / 4); return B; };
+  const L = soft(fill(lo)), H = soft(fill(hi)), X = soft(fill(cx.map((v, c) => v / cn[c]))), Z = soft(fill(cz.map((v, c) => v / cn[c])));
+  const a = ok[0], b = ok[ok.length-1], dx = X[b] - X[a], dz = Z[b] - Z[a], l = Math.hypot(dx, dz) || 1; side[0] = -dz / l; side[1] = dx / l;
+  z.I.forEach((i, n) => { const u = z.U[n][4], w = z.R[n][4]; if (!w || u <= b0) return; const g = Math.min(1, (u - b0) / (LT_SPAN[1] - b0)), k = s * w * g * g * (3 - 2 * g), t = bin(u), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), low = at(L), high = at(H), y = out[3*i+1];
+    const q = Math.max(0, Math.min(1, (high - y) / Math.max(1e-6, high - low))), p = ((out[3*i] - at(X)) * side[0] + (out[3*i+2] - at(Z)) * side[1]) * LT_WIDE * k;
+    out[3*i+1] = y - k * LT_FILL * Math.max(0, low - base) * q * q * (3 - 2 * q); if (z.wide) { out[3*i] += side[0] * p; out[3*i+2] += side[1] * p; } });
+}
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
   const Q = SIDES.map(sd => { const k = 'foot.' + sd + '.toes', v = (pose.values || {})[k] ?? AUTO[k] ?? 0; return {sd, on: Math.max(0, Math.min(1, (-v - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])))}; }); if (!Q.some(q => q.on)) return; const Z = toeRays(V);
   for (const q of Q) { q.z = Z[q.sd]; q.low = Infinity; if (q.z) for (const i of q.z.I) q.low = Math.min(q.low, out[3*i+1]); q.heel = S.P[IDX['heel.' + q.sd]] ? S.P[IDX['heel.' + q.sd]][1] : Infinity; }
@@ -116,7 +141,8 @@ function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V
     z.I.forEach((i, n) => { const h = out[3*i+1] - base, r = TF_PRESS; if (h < r && Math.max(...z.U[n]) > -0.2) out[3*i+1] = base + (h <= -r ? 0 : (h + r) * (h + r) / (4 * r)) * s + (1 - s) * h; });
     const now = toeThick(z, out), full = z.thick.map((a, m) => a.map((v, c) => v && now[m][c] ? Math.max(1, Math.min(TF_FULL, v / now[m][c])) : 1));   // 바닥에 맞추며 얇아진 발가락은 쉬는 발의 두께로
     z.I.forEach((i, n) => { let f = 0; for (let m = 0; m < 5; m++) { const u = z.U[n][m]; if (!z.R[n][m] || u <= 0) continue; const t = Math.max(0, Math.min(TF_CUT - 1, u / z.end[m] * TF_CUT - 0.5)), c = Math.min(TF_CUT - 2, Math.floor(t)), k = Math.min(1, u / (0.4 * z.pad[m])); f += z.R[n][m] * k * k * (3 - 2 * k) * (full[m][c] + (full[m][c+1] - full[m][c]) * (t - c) - 1); }
-      const h = out[3*i+1] - base; if (f && h > 0) out[3*i+1] = base + h * (1 + s * f); }); }
+      const h = out[3*i+1] - base; if (f && h > 0) out[3*i+1] = base + h * (1 + s * f); });
+    z.wide = !FN; littleToe(z, out, base, s); }
   if (FN) { const D = new Float32Array(MESH.total); for (let i = 0; i < n0; i++) D[i] = out[3*i+1] - was[i]; for (let j = 0; j < FN.n; j++) { const d = D[n0+j] = (D[FN.P[2*j]] + D[FN.P[2*j+1]]) / 2; if (d) out[3*(n0+j)+1] += d; } }   // 잘게 나눈 자리는 두 부모의 몫을 나눠 받음
 }
 function boneT() {
@@ -221,6 +247,7 @@ function skin(out) {
   toeBend(out, V, off, T);
   archSkin(out, V, off, headOf);
   if (FORM && MESH.soft) formSoft(out, V);
+  footFine(out);
   for (let i = 0; i < n; i++) {
     const s = 1 + kk * HW[i];
     out[3*i] = piv[0] + (out[3*i] - piv[0]) * s; out[3*i+1] = piv[1] + (out[3*i+1] - piv[1]) * s; out[3*i+2] = piv[2] + (out[3*i+2] - piv[2]) * s;
@@ -230,7 +257,7 @@ function skin(out) {
 // 몸 자료(mesh.json) 읽기
 function meshLoad(m) {
     MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), along: (m.along || []).map(z => ({b: z.b, I: b64(z.I, Uint16Array), B: b64(z.B, Float32Array), W: b64(z.W, Float32Array), RI: z.RI && b64(z.RI, Uint16Array), RF: z.RF && b64(z.RF, Float32Array)})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
-    if (m.soft) { const z = m.soft, u = k => b64(z[k], Uint16Array), E = u('E'), deg = new Float32Array(z.n); for (const i of E) deg[i]++; MESH.soft = {n: z.n, its: z.its, E, deg, Q: u('Q'), nb: u('nb'), W: b64(z.W, Float32Array)}; }   // 살 고르기 자료 (form.js formSoft)
+    if (m.soft) { const z = m.soft, u = k => b64(z[k], Uint16Array), E = u('E'), deg = new Float32Array(z.n); for (const i of E) deg[i]++; MESH.soft = {n: z.n, its: z.its, E, deg, Q: u('Q'), nb: u('nb'), W: b64(z.W, Float32Array), P: z.P ? u('P') : null, from: z.from}; }   // 살 고르기 자료 (form.js formSoft)
     MESH.extra = {lm: m.landmarks || {}, vid: m.vid ? b64(m.vid, Uint16Array) : null, unit: m.unit || 1};   // 당기기 붓: 표시 정점, 원래 정점 번호, 몸 단위
 }
 function meshFine() {   // 잘게 나눈 자리의 새 정점은 원래 정점 뒤에. 관절 번호는 첫 부모를 따름
