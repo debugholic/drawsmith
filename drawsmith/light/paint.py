@@ -412,7 +412,9 @@ def lines(q: dict, cells: np.ndarray, shares: np.ndarray, ways: list, level: np.
     inner = np.maximum(step * much("line"), part * solid)
     full = 1.5 + size
     inner = 1 - (1 - np.clip(blur(inner, size) * full * press, 0, 1)) * (1 - np.clip(blur(np.maximum(fold, valley), size * 0.7) * press, 0, 1))
-    rim = (around(on, np.maximum) - around(on, np.minimum)) * np.maximum(blur(much("line"), 2), around(much("line"), np.maximum))
+    body = max((min(v["line"], 1) for i, v in enumerate(ways) if not v["edge"] and shares[..., i].max() > 0.5), default=0)
+    outer = sum(shares[..., i] * (max(v["line"], body) if v["edge"] and not v["edge"]["out"] else v["line"]) for i, v in enumerate(ways)).astype("f4")     # 세필로 두른 부분이 다른 부분에 붙어 있으면 빈 종이와 맞닿은 곳에서도 그 윤곽이 이어진다
+    rim = (around(on, np.maximum) - around(on, np.minimum)) * np.maximum(blur(outer, 2), around(outer, np.maximum))
     return inner, np.clip(blur(np.clip(rim, 0, 1), size) * full * press, 0, 1)
 
 

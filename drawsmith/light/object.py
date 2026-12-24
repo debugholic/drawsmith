@@ -1,0 +1,330 @@
+"""사물 파일(`drawsmith.object/1`) → 빛 엔진의 모양 (ARCHITECTURE.md D-38).
+
+사물마다 코드를 쓰지 않는다. 짓는 법은 넷뿐이고, 무엇을 어떻게 조합해 무엇이 되는지는 파일이 정한다.
+
+    {"format": "drawsmith.object/1", "unit": 0.01,                     파일에 적는 길이의 단위(m). 0.01이면 cm
+     "rest": true,                                                     가장 낮은 곳이 바닥(높이 0)에 닿게 놓는다
+     "materials": {"glaze": {"color": [0.7, 0.68, 0.62], "rough": 0.25}},
+     "parts": [
+       {"make": "turn", "material": "glaze", "line": [[0, 0], [3.8, 0], [3.8, 0], [4, 9]]},           옆모습 선 [축에서 떨어진 거리, 높이]를 돌린다
+       {"make": "tube", "material": "glaze", "path": [[4, 0, 7], [6, 0, 5], [4, 0, 2]], "size": [[0, 1.2, 0.8]]},   길을 따라 굵어지고 가늘어지는 관
+       {"make": "sheet", "material": "leaf", "path": [...], "size": [[0, 0, 0.1], [0.5, 4, 0.1], [1, 0, 0.1]], "cup": 0.4},  길을 따라 놓인 얇은 판
+       {"make": "box", "material": "paper", "size": [14, 20, 3], "round": 0.2, "puff": [0, 0, 0.1]}]}                    모서리를 굴린 상자
+
+다른 명령이 이미 지은 겉은 {"make": "net", "material": ..., "rows": [[[x, y, z], ...], ...]}로 그대로 놓는다. 손으로 적는 것이 아니다.
+line과 path는 점을 부드럽게 잇는다. 같은 점을 두 번 적으면 거기서 꺾인다.
+size의 줄은 [길에서의 자리 0~1, 폭, 높이]다. 그 사이는 고르게 잇는다. 한 줄이면 굵기가 같다.
+모두에 쓸 수 있는 것:
+    at, turn       옮긴 자리와 x·y·z축으로 돌린 각(도). copies = [{"at": ..., "turn": ...}, ...]면 여러 개를 놓는다
+    ribs           [개수, 깊이, 날카로움 0~1]. 둘레를 따라 도는 봉우리. 깊이는 굵기에 대한 몫
+    tint           재질의 색에 곱할 색의 겹들. {"along": "length"|"around"|"x"|"y"|"z", "stops": [[0, [r, g, b]], ...], "repeat": 1, "wave": 0, "size": 1}
+                   또는 {"spots": 개수, "size": [작은, 큰], "color": [r, g, b], "long": 1}. wave는 경계를 흐트러뜨리는 폭
+    dent           [깊이, 크기]. 손으로 만든 것이나 자란 것의 고르지 않은 겉
+    step           면 하나의 크기. 무늬가 잘면 줄인다
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+from .engine import LightError
+from .shape import grid, unit
+
+FORMAT = "drawsmith.object/1"
+KEYS = {"format", "unit", "rest", "materials", "parts", "name", "note"}
+COMMON = {"make", "material", "at", "turn", "copies", "tint", "dent", "step", "seed", "note"}
+MAKES = {"turn": {"line", "ribs"}, "tube": {"path", "size", "ribs", "up"}, "sheet": {"path", "size", "cup", "up"}, "box": {"size", "round", "puff"}, "net": {"rows"}}
+NEED = {"turn": "line", "tube": "path", "sheet": "path", "box": "size", "net": "rows"}
+MOST = 1400                                  # 한 방향의 면 수
+WAVES = 40                                   # 고르지 않은 무늬를 만드는 물결의 수
+
+
+def smooth(points, step: float) -> np.ndarray:
+    """점들을 지나는 매끈한 선. 두 번 적힌 점에서는 꺾이고, 그 점은 결과에도 두 번 들어간다."""
+    p = np.asarray(points, float)
+    same = np.flatnonzero(np.linalg.norm(np.diff(p, axis=0), axis=1) < 1e-9)
+    out = []
+    for run in np.split(p, same + 1):
+        if len(run) < 2:
+            out.append(run)
+            continue
+        q = np.concatenate([[2 * run[0] - run[1]], run, [2 * run[-1] - run[-2]]])
+        k = np.r_[0, np.cumsum(np.sqrt(np.linalg.norm(np.diff(q, axis=0), axis=1)))]          # 점 사이가 고르지 않아도 고리가 지지 않는 간격
+        for i in range(1, len(q) - 2):
+            a, b, c, d = k[i - 1:i + 3]
+            n = max(int(np.ceil(np.linalg.norm(q[i + 1] - q[i]) / step)), 4)
+            t = np.linspace(b, c, n + 1)[:, None][: None if i == len(q) - 3 else -1]
+            mix = lambda u, v, x, y: ((v - t) * x + (t - u) * y) / (v - u)
+            one, two, three = mix(a, b, q[i - 1], q[i]), mix(b, c, q[i], q[i + 1]), mix(c, d, q[i + 1], q[i + 2])
+            out.append(mix(b, c, mix(a, c, one, two), mix(b, d, two, three)))
+    return np.concatenate(out)
+
+
+def far(p: np.ndarray) -> np.ndarray:
+    """선을 따라 간 거리, 0~1."""
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    return s / max(s[-1], 1e-12)
+
+
+def stops(rows, t: np.ndarray) -> np.ndarray:
+    """[자리, 값들]의 표를 t에서 읽는다. 자리 사이는 꺾임 없이 잇되 넘치지 않는다."""
+    r = np.array([[x[0], *(x[1] if isinstance(x[1], list) else x[1:])] for x in rows], float)
+    if len(r) == 1:
+        return np.repeat(r[:, 1:], np.size(t), 0).reshape(*np.shape(t), -1)
+    i = np.clip(np.searchsorted(r[:, 0], t, side="right") - 1, 0, len(r) - 2)
+    w = np.maximum(np.diff(r[:, 0]), 1e-9)
+    u = np.clip((t - r[i, 0]) / w[i], 0, 1)[..., None]
+    d = np.diff(r[:, 1:], axis=0) / w[:, None]
+    m = np.zeros_like(r[:, 1:])                                                             # 꼭대기와 바닥에서 눕는 기울기(프리치-칼슨)
+    a, b = d[:-1], d[1:]
+    m[1:-1] = np.where(a * b > 0, 2 * a * b / np.where(a * b > 0, a + b, 1), 0)
+    m[0], m[-1] = d[0], d[-1]
+    h, y = w[i][..., None], r[:, 1:]
+    return (2 * u**3 - 3 * u**2 + 1) * y[i] + (u**3 - 2 * u**2 + u) * h * m[i] + (3 * u**2 - 2 * u**3) * y[i + 1] + (u**3 - u**2) * h * m[i + 1]
+
+
+def rugged(p: np.ndarray, size: float, rng) -> np.ndarray:
+    """어디서나 이어지는 고르지 않은 무늬. 평균 0, 흩어짐 1쯤."""
+    way = unit(rng.normal(size=(WAVES, 3))) * (rng.uniform(0.5, 1.6, WAVES) * 2 * np.pi / size)[:, None]
+    out = np.zeros(p.shape[:-1])
+    for k, a in zip(way, rng.uniform(0, 2 * np.pi, WAVES)):
+        out += np.cos(p @ k + a)
+    return out / math.sqrt(WAVES / 2)
+
+
+def ribs(part: dict, angle: np.ndarray) -> np.ndarray:
+    """둘레의 각마다 굵기에 곱할 수."""
+    if "ribs" not in part:
+        return np.ones_like(angle)
+    n, deep, sharp = part["ribs"]
+    a = (angle * n / (2 * np.pi) + 0.5) % 1 - 0.5                                          # 봉우리에서 0
+    low = np.cos(np.pi / n)
+    flat = (low / np.cos((0.5 - np.abs(a)) * 2 * np.pi / n) - low) / (1 - low)               # 다각형의 변. 모서리에서 1, 변의 가운데에서 0
+    return (1 - deep) + deep * ((1 - sharp) * (0.5 + 0.5 * np.cos(a * 2 * np.pi)) + sharp * flat)
+
+
+def frames(p: np.ndarray, up) -> tuple[np.ndarray, np.ndarray]:
+    """길의 점마다 (옆, 위). 길이 굽어도 저 혼자 꼬이지 않는다."""
+    d = unit(np.gradient(p, axis=0))
+    still = np.linalg.norm(np.diff(p, axis=0), axis=1) < 1e-9
+    for i in np.flatnonzero(still):                                                         # 꺾인 자리는 앞뒤 토막의 쪽을 따로 따른다
+        d[i], d[i + 1] = unit(p[i] - p[i - 1]) if i else d[i], unit(p[i + 2] - p[i + 1]) if i + 2 < len(p) else d[i + 1]
+    u = np.array(up, float) - d[0] * (d[0] @ up)
+    if np.linalg.norm(u) < 1e-3:
+        u = np.cross(d[0], [1, 0, 0] if abs(d[0][0]) < 0.9 else [0, 1, 0])
+    ups = [unit(u)]
+    for a in d[1:]:
+        ups.append(unit(ups[-1] - a * (ups[-1] @ a)))
+    ups = np.array(ups)
+    return np.cross(d, ups), ups
+
+
+def turn(part, step):
+    line = smooth(part["line"], step)
+    if np.asarray(part["line"], float).shape[1] != 2 or line[:, 0].min() < -1e-6:
+        raise ValueError("line은 [축에서 떨어진 거리(0 이상), 높이]의 목록입니다.")
+    n = int(np.clip(2 * np.pi * line[:, 0].max() / step, 48, MOST))
+    a = np.linspace(0, 2 * np.pi, n + 1)
+    r = np.maximum(line[:, :1], 0) * ribs(part, a)
+    return [np.stack([r * np.cos(a), r * np.sin(a), np.repeat(line[:, 1:], n + 1, 1)], -1)], [(far(line), a / (2 * np.pi))]
+
+
+def tube(part, step):
+    p = smooth(part["path"], step)
+    t = far(p)
+    size = np.maximum(stops(part.get("size", [[0, 1, 1]]), t), 0) / 2
+    n = int(np.clip(2 * np.pi * size.max() / step, 24, MOST))
+    a = np.linspace(0, 2 * np.pi, n + 1)
+    side, up = frames(p, part.get("up", [0, 0, 1]))
+    r = ribs(part, a - np.pi / 2)[None, :, None]
+    ring = p[:, None] + r * (size[:, :1, None] * np.cos(a)[None, :, None] * side[:, None] + size[:, 1:, None] * np.sin(a)[None, :, None] * up[:, None])
+    ends = [np.repeat(p[i][None, None], n + 1, 1) for i in (0, -1)]                          # 막힌 끝. 끝의 굵기가 0이면 넓이가 없어 사라진다
+    return [np.concatenate([ends[0], ring[:1], ring, ring[-1:], ends[1]])], [(np.r_[0, 0, t, 1, 1], a / (2 * np.pi))]
+
+
+def sheet(part, step):
+    p = smooth(part["path"], step)
+    t = far(p)
+    size = np.maximum(stops(part.get("size", [[0, 1, 0.1]]), t), 0) / 2
+    side, up = frames(p, part.get("up", [0, 0, 1]))
+    n = int(np.clip(2 * size[:, 0].max() / step, 8, MOST))
+    x = np.linspace(-1, 1, n + 1)
+    lift = part.get("cup", 0) * x**2 * size[:, :1]
+    across = p[:, None] + (x * size[:, :1])[..., None] * side[:, None] + lift[..., None] * up[:, None]
+    thick = size[:, 1:, None] * up[:, None]
+    top, low = across + thick, (across - thick)[:, ::-1]
+    loop = np.concatenate([top, top[:, -1:], low[:, :1], low, low[:, -1:], top[:, :1]], 1)     # 두 번 적은 모서리에서 꺾인다
+    mid = p[:, None] + 0 * loop
+    u = (np.r_[x, 1, 1, x[::-1], -1, -1] + 1) / 2
+    return [np.concatenate([mid[:1], loop[:1], loop, loop[-1:], mid[-1:]])], [(np.r_[0, 0, t, 1, 1], u)]
+
+
+def box(part, step):
+    half = np.array(part["size"], float) / 2
+    if half.shape != (3,) or half.min() <= 0:
+        raise ValueError("size는 [가로, 깊이, 높이]입니다.")
+    r, puff = min(part.get("round", 0), half.min() * 0.999), np.array(part.get("puff", [0, 0, 0]), float)
+
+    def marks(h):
+        n = int(np.clip(2 * (h - r) / step, 2, MOST))
+        arc = np.tan(np.linspace(0, np.pi / 4, 8)) if r > 0 else np.zeros(1)
+        return np.concatenate([-(h - r) - r * arc[:0:-1], np.linspace(-(h - r), h - r, n + 1), (h - r) + r * arc[1:]])
+
+    out, where = [], []
+    for k in range(3):
+        i, j = (k + 1) % 3, (k + 2) % 3
+        a, b = marks(half[i]), marks(half[j])
+        for s in (-1, 1):
+            q = np.zeros((len(a), len(b), 3))
+            q[..., i], q[..., j], q[..., k] = a[:, None], b, s * half[k]
+            if r > 0:
+                c = np.clip(q, r - half, half - r)
+                q = c + r * unit(q - c)
+            for m in range(3):
+                n1, n2 = (m + 1) % 3, (m + 2) % 3
+                q[..., m] += np.sign(q[..., m]) * puff[m] * (1 - (q[..., n1] / half[n1])**2) * (1 - (q[..., n2] / half[n2])**2) * (np.abs(q[..., m]) / half[m])
+            out.append(q)
+            where.append(((a / half[i] + 1) / 2, (b / half[j] + 1) / 2))
+    return out, where
+
+
+def net(part, step):
+    p = np.asarray(part["rows"], float)
+    if p.ndim != 3 or p.shape[2] != 3 or min(p.shape[:2]) < 2:
+        raise ValueError("rows는 [x, y, z]가 가로세로로 늘어선 표입니다.")
+    return [p], [(far(p[:, p.shape[1] // 2]), far(p[p.shape[0] // 2]))]
+
+
+def facing(p: np.ndarray) -> np.ndarray:
+    """늘어선 점마다 면의 방향. 겹쳐 적힌 점은 저마다 제 쪽 면만 따르고, 한 바퀴 돌아 만나는 자리는 하나로 잇는다."""
+    q = grid(*p.shape[:2])
+    v = p.reshape(-1, 3)
+    n = np.zeros_like(v)
+    for t in (q[:, :3], q[:, [0, 2, 3]]):
+        c = np.repeat(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]), 3, 0)
+        n += np.stack([np.bincount(t.ravel(), c[:, k], len(v)) for k in range(3)], -1)
+    n = n.reshape(p.shape)
+    if np.abs(p[:, 0] - p[:, -1]).max() < 1e-9:
+        n[:, 0] = n[:, -1] = n[:, 0] + n[:, -1]
+    for row in (0, -1):                                                                     # 한 점으로 모인 끝
+        if np.ptp(p[row], axis=0).max() < 1e-9:
+            n[row] = n[row].sum(0)
+    return unit(n)
+
+
+def spotted(layer: dict, p: np.ndarray, rng) -> np.ndarray:
+    """겉에 흩어진 점들이 덮은 몫."""
+    flat, (low, high) = p.reshape(-1, 3), layer.get("size", [0.1, 0.3])
+    on = np.zeros(len(flat))
+    axis = np.eye(3)[np.ptp(flat, axis=0).argmax()]                                         # 길쭉한 점은 긴 쪽으로 눕는다
+    for c in flat[rng.integers(0, len(flat), int(layer["spots"]))]:
+        r = (low + (high - low) * rng.random()**2) / 2
+        near = np.flatnonzero(np.abs(flat - c).max(1) < r * 1.3 * max(layer.get("long", 1), 1))
+        d = flat[near] - c
+        d = d - np.outer(d @ axis, axis) * (1 - 1 / layer.get("long", 1))
+        on[near] = np.maximum(on[near], np.clip((1.25 - np.linalg.norm(d, axis=1) / r) / 0.5, 0, 1))
+    return on.reshape(p.shape[:-1])
+
+
+def tinted(part: dict, p: np.ndarray, t: np.ndarray, u: np.ndarray, rng, box) -> np.ndarray:
+    color = np.ones(p.shape)
+    for layer in part.get("tint", []):
+        if "spots" in layer:
+            on = spotted(layer, p, rng)[..., None]
+            color *= 1 - on + on * np.array(layer.get("color", [0.3, 0.2, 0.1]), float)
+            continue
+        along = layer.get("along", "length")
+        if along in ("x", "y", "z"):
+            k = "xyz".index(along)
+            x = (p[..., k] - box[0][k]) / max(box[1][k] - box[0][k], 1e-9)
+        else:
+            x = np.broadcast_to(t[:, None] if along == "length" else u, p.shape[:2])
+        if layer.get("wave"):
+            x = x + layer["wave"] * rugged(p, layer.get("size", 1), rng)
+        x = x * layer.get("repeat", 1)
+        color *= stops(layer["stops"], x % 1 if layer.get("repeat", 1) != 1 else np.clip(x, 0, 1))
+    return color
+
+
+def spin(deg) -> np.ndarray:
+    (cx, cy, cz), (sx, sy, sz) = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    return np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]) @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+
+
+def built(part: dict, unit_: float, where: str) -> np.ndarray:
+    """부분 하나 → 삼각형마다 (자리 9, 방향 9, 색 9). 단위 m."""
+    make = part.get("make")
+    if make not in MAKES:
+        raise LightError(f"make는 {', '.join(MAKES)} 가운데 하나여야 합니다.", where)
+    if lost := sorted(set(part) - COMMON - MAKES[make]):
+        raise LightError(f"{make}에 쓸 수 없는 항목: {', '.join(lost)}", where)
+    for k in (NEED[make], "material"):
+        if k not in part:
+            raise LightError("필요한 항목이 없습니다.", f"{where}.{k}")
+    rng = np.random.default_rng(part.get("seed", 0))
+    try:
+        rows = np.asarray(part["size"] if make == "box" else part[NEED[make]], float)
+        big = rows.max() if make == "box" else np.ptp(rows.reshape(-1, 3), axis=0).max() if make == "net" else np.linalg.norm(np.diff(rows, axis=0), axis=1).sum()
+        sides, places = globals()[make](part, part.get("step", big / 260))
+        everything = np.concatenate([p.reshape(-1, 3) for p in sides])
+        bounds, out = (everything.min(0), everything.max(0)), []
+        look = rng.bit_generator.state
+        for p, (t, u) in zip(sides, places):
+            rng.bit_generator.state = look                                                  # 상자의 여섯 면에 같은 무늬가 이어진다
+            color, n, q = tinted(part, p, t, u, rng, bounds), facing(p), grid(*p.shape[:2])
+            tri = np.concatenate([q[:, :3], q[:, [0, 2, 3]]])
+            a, b, c = (p.reshape(-1, 3)[tri] - everything.mean(0)).transpose(1, 0, 2)
+            if (a * np.cross(b, c)).sum() < 0:                                              # 방향은 늘 바깥을 본다
+                n, tri = -n, tri[:, ::-1]
+            if "dent" in part:
+                deep, wide = part["dent"]
+                p = p + n * (deep * rugged(p, wide, np.random.default_rng(part.get("seed", 0) + 1)))[..., None]
+                m = facing(p)
+                n = np.where((m * n).sum(-1, keepdims=True) < 0, -m, m)
+            f = [x.reshape(-1, 3)[tri] for x in (p, n, color)]
+            full = np.linalg.norm(np.cross(f[0][:, 1] - f[0][:, 0], f[0][:, 2] - f[0][:, 0]), axis=1) > 1e-12 * big**2
+            out.append(np.stack([x[full] for x in f], 1))
+    except (TypeError, ValueError, IndexError, KeyError) as exc:
+        raise LightError(f"{make}을(를) 지을 수 없습니다: {exc}", where) from None
+    f, whole = np.concatenate(out), []
+    r, at = spin(part.get("turn", [0, 0, 0])), np.array(part.get("at", [0, 0, 0]), float)
+    for c in part.get("copies", [{}]):
+        s, to = spin(c.get("turn", [0, 0, 0])), np.array(c.get("at", [0, 0, 0]), float)
+        whole.append(np.stack([((f[:, 0] @ r.T + at) @ s.T + to) * unit_, f[:, 1] @ r.T @ s.T, f[:, 2]], 1))
+    return np.concatenate(whole).reshape(-1, 27)
+
+
+def check(d, where: str) -> dict:
+    if not isinstance(d, dict) or d.get("format") != FORMAT:
+        raise LightError(f"format은 {FORMAT!r}이어야 합니다.", where)
+    if lost := sorted(set(d) - KEYS):
+        raise LightError(f"모르는 항목: {', '.join(lost)}", where)
+    if not isinstance(d.get("parts"), list) or not d["parts"]:
+        raise LightError("parts가 비어 있습니다.", where)
+    return d
+
+
+def shapes(d: dict, where: str) -> dict:
+    """사물 파일의 내용 → {재질: (삼각형, 면 값, 꼭짓점 방향과 색)}."""
+    groups = {}
+    for i, part in enumerate(d["parts"]):
+        f = built(part, d.get("unit", 0.01), f"{where}.parts[{i}]")
+        groups.setdefault(part["material"], []).append(f)
+    out, low = {}, min(f[:, 2:9:3].min() for fs in groups.values() for f in fs) if d.get("rest") else 0
+    for m, fs in groups.items():
+        f = np.concatenate(fs)
+        f[:, 2:9:3] -= low
+        out[m] = f[:, :9].reshape(-1, 3, 3), np.zeros((len(f), 4)), f[:, 9:]
+    return out
+
+
+def read(path: Path) -> dict:
+    try:
+        return check(json.loads(path.read_text(encoding="utf-8")), path.name)
+    except FileNotFoundError:
+        raise LightError("파일이 없습니다.", str(path)) from None
+    except json.JSONDecodeError as exc:
+        raise LightError(f"JSON이 아닙니다: {exc}", str(path)) from None
