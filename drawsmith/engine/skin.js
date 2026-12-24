@@ -70,6 +70,29 @@ function toeThick({I, U, main, end}, X) {   // 발가락마다 길이를 따라 
   I.forEach((i, n) => { const m = main[n]; if (m < 0 || U[n][m] < 0) return; const c = Math.min(TF_CUT - 1, Math.floor(U[n][m] / end[m] * TF_CUT)), y = X[3*i+1]; hi[m][c] = Math.max(hi[m][c], y); lo[m][c] = Math.min(lo[m][c], y); });
   return hi.map((a, m) => a.map((v, c) => v > lo[m][c] ? v - lo[m][c] : 0));
 }
+// 발가락을 젖힐 때: 관절 줄 하나에서 꺾지 않고, 발볼 뒤에서 발가락 뿌리까지 둥글게 휨 (발허리뼈 머리를 감아 도는 살). 발가락 줄마다 제 관절을 가운데로 봄
+const TB_FROM = -0.17, TB_TO = 0.3, TB_CUT = 32;   // 휘기 시작하는 자리 (발가락 뿌리 관절에서 뒤로)와 다 휜 자리 (관절에서 발끝까지의 몫)
+// 디딘 발의 발가락은 바닥과 나란히 눕는 각도까지 휨 (정한 값이 조금 모자라거나 넘쳐도). 공중의 발은 정한 값대로
+const toeOn = set => Math.max(0, Math.min(1, (set - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])));
+function toeDown(sd, set) {
+  const y = n => S.P[IDX[n]][1], ball = q => Math.min(y('ball_big.' + q), y('ball_small.' + q)), g = Math.min(...SIDES.map(q => Math.min(ball(q), y('heel.' + q))));
+  return toeOn(set) * Math.max(0, Math.min(1, (TF_AIR[1] - (ball(sd) - g)) / (TF_AIR[1] - TF_AIR[0])));
+}
+function toeFlat(sd, R) {   // 쉬는 발바닥이 바닥과 나란해지는 각도
+  const A = S.arch && S.arch[sd], u = mv(tr(A ? mm(axisAngle(A.ax, A.deg), R) : R), [0, 1, 0]); return Math.max(0, Math.min(TOE_BACK + 15, Math.atan2(-u[2], u[1]) * R2D));
+}
+function toeBend(out, V, off, T) {
+  for (const [sd, X] of [['left', 'L'], ['right', 'R']]) { const k = 'foot.' + sd + '.toes', set = -((pose.values || {})[k] ?? AUTO[k] ?? 0); if (!(set > 0.5)) continue;
+    const z = toeRays(MESH.V)[sd], foot = MESH.bones.findIndex(b => b.name === 'foot.' + X) + 1, F = T[foot]; if (!z) continue;
+    const deg = set + (toeFlat(sd, F.R) - set) * toeDown(sd, set);
+    const H = [1, 2, 3, 4, 5].map(j => restHead(MESH.bones.findIndex(b => b.name === 'toe' + j + '-1.' + X) + 1)), st = 1 / TB_CUT, C = [0], D = [0], th = t => { t = Math.max(0, Math.min(1, t)); return deg / R2D * t * t * (3 - 2 * t); };
+    for (let c = 0; c < TB_CUT; c++) { const a = th((c + 0.5) / TB_CUT); C.push(C[c] + Math.cos(a) * st); D.push(D[c] + Math.sin(a) * st); }
+    z.I.forEach((i, n) => { const r = z.R[n], w = r[0] + r[1] + r[2] + r[3] + r[4]; if (w < 0.5) return; let hy = 0, hz = 0, L = -TB_FROM; for (let m = 0; m < 5; m++) { hy += r[m] * H[m][1] / w; hz += r[m] * H[m][2] / w; L += r[m] * z.end[m] * TB_TO / w; }
+      const s = V[3*i+2] - hz, h = V[3*i+1] - hy; if (s <= TB_FROM) return; const q = (s - TB_FROM) / L, a = th(q); let c, d;
+      if (q >= 1) { c = C[TB_CUT] + (q - 1) * Math.cos(a); d = D[TB_CUT] + (q - 1) * Math.sin(a); } else { const x = q / st, e = Math.min(TB_CUT - 1, Math.floor(x)); c = C[e] + (C[e+1] - C[e]) * (x - e); d = D[e] + (D[e+1] - D[e]) * (x - e); }
+      c = TB_FROM + c * L; d *= L;
+      const p = add(mv(F.R, [V[3*i] + off[0], hy + d + h * Math.cos(a) + off[1], hz + c - h * Math.sin(a) + off[2]]), F.t); for (let j = 0; j < 3; j++) out[3*i+j] = p[j]; }); }
+}
 const X0 = (X, n) => { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = X[3*i+1]; return y; };
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
   const Q = SIDES.map(sd => { const k = 'foot.' + sd + '.toes', v = (pose.values || {})[k] ?? AUTO[k] ?? 0; return {sd, on: Math.max(0, Math.min(1, (-v - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])))}; }); if (!Q.some(q => q.on)) return; const Z = toeRays(V);
@@ -188,6 +211,7 @@ function skin(out) {
       }
     });
   }
+  toeBend(out, V, off, T);
   archSkin(out, V, off, headOf);
   if (FORM && MESH.soft) formSoft(out, V);
   for (let i = 0; i < n; i++) {
