@@ -494,6 +494,15 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - `gauge`의 재는 법은 넷이다. 둘레(`tape`), 두 점 사이(`apart`), 가운데에서 옆으로 벗어난 거리(`sway`), 능선의 기울기가 도로 누그러진 정도(`swell`). 벗어난 것이 있으면 종료 코드 4이고, 기준 파일의 `fix`에 적힌 고칠 곳을 함께 알린다.
 - `--sheet`는 `look`에 적은 방향마다 면을 채운 회색 그림을 뽑고 수직선을 긋는다. 수치가 놓치는 것은 이 그림으로 본다.
 
+#### D-38 사물은 네 가지 짓는 법의 조합 (2026-12-24)
+사물마다 코드를 쓰거나 모양을 등록하지 않는다. 사물 파일(`drawsmith.object/1`)이 부분마다 짓는 법 하나를 고르고, 장면이 `object`로 놓는다. 도구는 무엇을 짓는지 모른다.
+
+- 짓는 법: `turn`(축을 따라 돌린 옆모습), `tube`(길을 따라 폭과 높이가 변하는 관), `sheet`(길을 따라 놓인 얇은 판), `box`(모서리를 굴린 상자).
+- 선은 점을 지나는 매끈한 곡선이고, 같은 점을 두 번 적은 자리에서만 꺾인다. 꺾인 자리에서는 면의 방향도 나뉘어 모서리가 또렷하다.
+- 색은 재질의 색에 겹마다 곱한다(`tint`). 길이·둘레·축을 따라 바뀌는 색, 되풀이되는 줄, 흩어진 점이면 껍질, 종이의 단면, 반점이 나온다. 색은 꼭짓점에 실으므로 무늬가 잘면 `step`을 줄인다.
+- 사물 파일의 `materials`는 장면의 재질표에 더해지고, 장면에 같은 이름이 있으면 장면의 것이 이긴다.
+- 빛을 계산한 그림과 칠한 그림(D-35)이 같은 파일에서 나온다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -505,7 +514,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing, figure |
 | figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17), 생김새 풀기 (D-36), 치수 맞추기와 재기 (D-37) | core, geometry. 생김새의 `join`과 치수의 `follow`만 light의 가까운 점 찾기를 부른다 |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
-| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사진·그림·명암 마무리, 채색과 덧그리기 (D-27, D-28, D-29, D-30, D-31, D-33, D-35) | geometry |
+| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사물, 사진·그림·명암 마무리, 채색과 덧그리기 (D-27, D-28, D-29, D-30, D-31, D-33, D-35, D-38) | geometry |
 | cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32) | light |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
@@ -655,6 +664,7 @@ graph TD
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add`, 선 계획 `curves.add` (D-17) | drawing, figure.curves |
 | mass.py | `drawsmith/figure/` | 덩어리 파일 `drawsmith.masses/1` (D-17). 식 평가기, 관 덩어리(축 베지어, 단면표, 볼록), 타원체, 관절 이음 `joint`(D-21), 그룹 바깥선(`blend` 매끈한 합침, D-23), 관 `caps`, `fit`, `balance` | numpy, figure.outline, geometry.measure2d |
 | resize.py | `drawsmith/figure/` | 치수 맞추기 `drawsmith.resize/1`과 재기 `drawsmith.gauge/1` (D-37). 줄자 둘레, 관과 가운데 덩어리의 굵기, 능선, 회색 그림 |
+| object.py | `drawsmith/light/` | 사물 파일 `drawsmith.object/1`(D-38). 돌려 빚기, 관, 판, 상자를 메시로 짓고 재질별 삼각형으로 장면에 넘김 |
 | template.py | `drawsmith/figure/` | 부위 템플릿 `drawsmith.template/1` (D-22, t53). 부위 3D 틀(덩어리 파일 식), 타원체 겉면 점 보간, 투영, 등진 쪽 빼기 → 그림 선 | numpy, figure.mass |
 | bodymesh.py | `drawsmith/figure/` | 몸 파일 `drawsmith.bodymesh/1` (D-24, t57). OBJ·변형 목표·골격·가중치 읽기, 놓기, aim·roll, 선형 스키닝, 부위 배율 → `drawsmith.mesh/1` | numpy, figure.mass |
 | meshline.py | `drawsmith/figure/` | 메시 윤곽선 (D-24, t58). 면 번호 버퍼(깊이 순 칠하기), 앞·뒷면 경계 모서리 보임 판정, 꼭짓점 잇기, 겉·안 나누기, 실루엣 | numpy, Pillow, geometry.camera, figure.outline |
@@ -677,6 +687,7 @@ graph TD
 | stick.skeleton.json, stick.pose.json | `tests/fixtures/` | 형식 검사용 막대 골격과 자세 (t15). 체형 값이 아님 | — |
 | test_skeleton_solve.py | `tests/` | 골격 계산 검사 (t16, AC "동세 곡선", AC "시점별 단축"). 빈 자세는 기준 자세, 뼈 길이 유지, 곡선 바꾸면 관절이 새 곡선 위, 곡선 짧음·김 경고, 두 갈래 곡선, 곡선 관절은 twist만, IK 목표·pole 쪽·닿지 않음, overrides 축 하나만, 로컬 각도 왕복, CLI JSON·시점별 단축·scale/origin·오류 위치, 별도 프로세스 같은 출력 | unittest, numpy, cli, core.spline, skeleton |
 | test_skeleton_schema.py | `tests/` | 골격·자세 입력 검사 (t15). 고정 데이터 읽기, 기준 자세 위치, 관절 로컬 축 직교·기본값, 체형 파일의 나머지 키 무시, 골격·자세 오류 위치, 가동 범위 안 막음, 파일 읽기 오류 | unittest, numpy, io.files, skeleton.schema |
+| test_object.py | `tests/` | 사물 짓기 검사 (D-38). 네 가지 짓는 법의 치수와 닫힘, 겉을 보는 면, 되풀이 같은 결과, 잘못 적은 파일의 알림 |
 | test_m1_acceptance.py | `tests/` | 도구 M1 검수 (t26). 스펙 도구 검수 기준마다 테스트 하나, 명령을 거쳐 확인. 별도 프로세스 렌더 동일, 브러시 선의 접두어 빼기·넣기 후 `bbox` 밖 차이 0, 정면 왼발 화면 오른쪽, 시점 5개 길이·각도·단축 비율, 곡선만 바꾸면 척추 관절이 새 곡선 위, 출처·레이어·덮은 지우개, 필압 불규칙·ID별·재현, 지우개 지난 곳만 연해짐, 리포트 값·범위·판정·근거, 패키지 안 부위 이름·인체 수치 상수·데이터 파일 없음(폰트 제외)과 투영 기본값 중립 | unittest, numpy, Pillow, cli, core.spline, drawing, render |
 | test_determinism.py | `tests/` | 결정성 검사 (AC-1, t06). 2회 렌더 비트 동일, PYTHONHASHSEED 다른 별도 프로세스 동일, 선 ID 시드 고정값과 선별 난수 독립 | unittest, numpy, core.ids, render.raster |
 
@@ -783,3 +794,4 @@ graph TD
 | 2026-12-24 | 설계·개발 | D-35 채색과 덧그리기. 명령 `paint`, `touch`, 화풍 파일의 `paint` 추가 | 사용자 | 그림마다 채색 코드를 따로 짜지 않고, 사람과 사물을 같은 명령으로 칠한다 |
 | 2026-12-24 | 설계·개발 | D-36 생김새를 적으면 나오는 입체 모양. 명령 `blend` 추가 | 사용자 | 인물마다 코드를 새로 짜지 않고 파일 하나로 짓는다 |
 | 2026-12-24 | 설계·개발 | D-37 몸을 치수에 맞추고 기준에 견주어 잼. 명령 `resize`, `gauge` 추가 | 사용자 | 같은 흠을 사람이 매번 짚지 않게 한다 |
+| 2026-12-24 | 설계·개발 | D-38 사물은 네 가지 짓는 법의 조합. 장면에 `object`, 형식 `drawsmith.object/1` 추가 | 사용자 | 사물마다 코드를 쓰거나 등록하지 않고 파일 하나로 짓는다 |

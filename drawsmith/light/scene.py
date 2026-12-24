@@ -20,7 +20,7 @@ import numpy as np
 
 from drawsmith.geometry.camera import Camera
 
-from . import body, building, facade, image, shape, skin, sky, town, tree
+from . import body, building, facade, image, object as thing, shape, skin, sky, town, tree
 from .engine import KINDS, MAT, Light, LightError
 from .surface import MATERIALS
 
@@ -29,7 +29,7 @@ KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "phot
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
           "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth", "frame"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
-          "town": {"seed"}, "garment": {"file", "body", "skin", "between", "seed", "at", "turn"}}
+          "town": {"seed"}, "garment": {"file", "body", "skin", "between", "seed", "at", "turn"}, "object": {"file", "at", "turn"}}
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
 SKY = {"sun", "haze", "gain", "even"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
@@ -95,12 +95,12 @@ class Scene:
             if not isinstance(t, dict) or t.get("use") not in THINGS:
                 raise LightError(f"use는 {', '.join(THINGS)} 가운데 하나여야 합니다.", f"things[{i}]")
             known(t, THINGS[t["use"]] | {"use"}, f"things[{i}]")
-        self.d, self.meshes, self.worn, self.made = d, {}, {}, {}
+        self.d, self.meshes, self.worn, self.made, self.objects = d, {}, {}, {}, {}
         self.photo, self.drawing = {**PHOTO, **d.get("photo", {})}, {**DRAWING, **d.get("drawing", {})}
         if type(self.drawing["fine"]) is not int or not 1 <= self.drawing["fine"] <= 4:
             raise LightError("fine은 1부터 4까지의 정수여야 합니다.", "drawing.fine")
         self.without: list[str] = []                    # 화풍이 그리지 않는 털의 재질. 장면은 그대로 두고 넣지만 않는다
-        self.mats = layer(layer(MATERIALS, self._garments()), d.get("materials", {}))
+        self.mats = layer(layer(layer(MATERIALS, self._garments()), self._objects()), d.get("materials", {}))
         for name, m in self.mats.items():
             known(m, set(PLAIN), f"materials.{name}")
             if m.get("kind", "plain") not in KINDS:
@@ -137,6 +137,17 @@ class Scene:
                 solids, threads, mats, figure = load(self.path.parent / Path(t["file"]).expanduser())
                 self.worn[t["file"]] = {f"{name}.{k}": v for k, v in solids.items()}, {f"{name}.{k}": v for k, v in threads.items()}, figure
                 out |= {f"{name}.{k}": v for k, v in mats.items()}
+        return out
+
+    def _objects(self) -> dict:
+        """사물 파일을 읽고 그 재질표를 준다. 장면의 materials가 같은 이름을 덮는다."""
+        out = {}
+        for i, t in enumerate(self.d["things"]):
+            if t["use"] == "object":
+                if "file" not in t:
+                    raise LightError("필요한 항목이 없습니다.", f"things[{i}].file")
+                self.objects[t["file"]] = d = thing.read(self.path.parent / Path(t["file"]).expanduser())
+                out = layer(out, d.get("materials", {}))
         return out
 
     @property
@@ -323,6 +334,8 @@ class Scene:
                 figure = figure[(figure[:, 2:9:3].max(1) > low) & (figure[:, 2:9:3].min(1) < high)]
                 solids = {**solids, t["body"]: body.bare(figure, t.get("skin"), t.get("seed", 0))}
             shapes = [solids] + ([threads] if threads else [])
+        elif use == "object":
+            shapes = [thing.shapes(self.objects[t["file"]], t["file"])]
         elif use in ("boxes", "ground"):
             tri = shape.boxes(t["items"]) if use == "boxes" else shape.ground(*t["area"])
             shapes = [{t["material"]: (tri, np.zeros((len(tri), 4)), None)}]

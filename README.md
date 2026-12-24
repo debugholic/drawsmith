@@ -68,6 +68,20 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 - `"night": 0.85`를 적으면 창과 가로등에 불이 켜집니다. 해는 `"sun": [-4, 276]`처럼 지평선 아래에 둡니다.
 - 빛 그림은 같은 기계에서 같은 장면이면 픽셀이 같고, 칩이 다르면 조금 다를 수 있습니다.
 
+### 사물
+
+```json
+{"format": "drawsmith.object/1", "unit": 0.01, "rest": true,
+ "materials": {"glaze": {"color": [0.62, 0.6, 0.54], "rough": 0.22}},
+ "parts": [{"make": "turn", "material": "glaze", "line": [[0, 1], [3.7, 1.3], [3.9, 9.4], [4.2, 9.2], [4.1, 0.6], [0, 0.4]]},
+           {"make": "tube", "material": "glaze", "path": [[4, 0, 8], [7, 0, 6], [4, 0, 2.4]], "size": [[0, 1.6, 1.1]]}]}
+```
+
+- 장면의 `things`에 `{"use": "object", "file": "cup.json", "at": [0, 0, 0], "turn": 30}`으로 놓습니다(D-38).
+- 짓는 법은 넷입니다: `turn`(옆모습 선을 돌림), `tube`(굵기가 변하는 관), `sheet`(얇은 판), `box`(모서리를 굴린 상자). 부분마다 하나씩 골라 조합합니다.
+- 색의 바뀜은 `tint`, 봉우리는 `ribs`, 고르지 않은 겉은 `dent`로 더합니다. 항목의 뜻은 `drawsmith/light/object.py` 머리글에 있습니다.
+- `line`과 `path`에 같은 점을 두 번 적으면 거기서 꺾입니다.
+
 ### 머리카락
 
 ```json

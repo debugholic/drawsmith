@@ -1,0 +1,125 @@
+"""네 가지 짓는 법으로 만든 사물 (ARCHITECTURE.md D-38)."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from drawsmith.light import object as thing
+from drawsmith.light.engine import LightError
+from drawsmith.light.scene import Scene
+
+
+def made(part: dict, **more) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """부분 하나의 (꼭짓점, 방향, 색). 단위는 파일의 단위 그대로."""
+    d = thing.check({"format": thing.FORMAT, "unit": 1, "parts": [{"material": "clay", **part}], **more}, "시험")
+    tri, _, bend = thing.shapes(d, "시험")["clay"]
+    return tri, bend[:, :9].reshape(-1, 3, 3), bend[:, 9:].reshape(-1, 3, 3)
+
+
+def volume(tri: np.ndarray) -> float:
+    return float(np.einsum("ij,ij->", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])) / 6)
+
+
+CLOSED = {"turn": {"make": "turn", "line": [[0, 2], [0, 2], [1, 2], [1, 2], [1, 0], [1, 0], [0, 0]]},
+          "tube": {"make": "tube", "path": [[0, 0, 0], [0, 0, 1], [0, 0, 2]], "size": [[0, 2, 2]]},
+          "sheet": {"make": "sheet", "path": [[0, 0, 0], [1, 0, 0], [2, 0, 0]], "size": [[0, 3, 0.5]]},
+          "box": {"make": "box", "size": [1, 2, 3], "round": 0}}
+
+
+class Shapes(unittest.TestCase):
+    def test_volume(self):
+        for name, want in (("turn", 2 * np.pi), ("tube", 2 * np.pi), ("sheet", 3), ("box", 6)):
+            with self.subTest(name):
+                self.assertAlmostEqual(volume(made(CLOSED[name])[0]), want, delta=want * 0.01)      # 새는 곳 없이 막히고 면이 바깥을 본다
+
+    def test_normals_look_out(self):
+        for name, part in CLOSED.items():
+            with self.subTest(name):
+                tri, n, _ = made(part)
+                face = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+                self.assertGreater((n * face[:, None]).sum(-1).min(), 0)
+                self.assertLess(np.abs(np.linalg.norm(n, axis=-1) - 1).max(), 1e-6)
+
+    def test_corner_only_where_written_twice(self):
+        spread = lambda line: np.linalg.norm(np.diff(thing.smooth(line, 0.02), 2, axis=0), axis=1).max()
+        self.assertLess(spread([[0, 0], [1, 0], [1, 1]]), 0.01)
+        self.assertGreater(spread([[0, 0], [1, 0], [1, 0], [1, 1]]), 0.015)
+        _, n, _ = made(CLOSED["turn"])
+        flat = np.abs(n[..., 2])
+        self.assertTrue(((flat < 0.01) | (flat > 0.99)).all())                                    # 뚜껑과 옆면의 방향이 섞이지 않는다
+
+    def test_round_box_stays_inside(self):
+        tri, _, _ = made({"make": "box", "size": [2, 2, 2], "round": 0.5})
+        p = tri.reshape(-1, 3)
+        np.testing.assert_allclose([p.min(0), p.max(0)], [[-1] * 3, [1] * 3], atol=1e-6)
+        self.assertLess(np.linalg.norm(p, axis=1).max(), np.sqrt(3) * 0.5 + 0.5 + 1e-6)
+
+    def test_ribs(self):
+        tri, _, _ = made({**CLOSED["tube"], "ribs": [5, 0.2, 1]})
+        a = np.arctan2(tri[..., 1], tri[..., 0]).ravel()
+        r = np.hypot(tri[..., 0], tri[..., 1]).ravel()
+        side = r > 0.5
+        self.assertAlmostEqual(r.max(), 1, places=2)
+        self.assertAlmostEqual(r[side].min(), 0.8, places=2)
+        top = np.sort(np.unique(np.round(a[side & (r > 0.995)], 1)))
+        self.assertGreaterEqual((np.diff(top) > 0.8).sum(), 4)                                     # 봉우리 다섯
+
+    def test_place_copies_and_rest(self):
+        part = {"make": "box", "size": [1, 1, 1], "at": [0, 0, 5], "copies": [{}, {"at": [3, 0, 1]}]}
+        tri, _, _ = made(part, rest=True)
+        self.assertAlmostEqual(tri[..., 2].min(), 0)
+        self.assertAlmostEqual(tri[..., 2].max(), 2)
+        self.assertAlmostEqual(np.ptp(tri[..., 0]), 4)
+        tri, _, _ = made({"make": "box", "size": [4, 1, 1], "turn": [0, 0, 90]})
+        self.assertAlmostEqual(np.ptp(tri[..., 1]), 4)
+
+
+class Colors(unittest.TestCase):
+    def test_along(self):
+        tri, _, c = made({**CLOSED["box"], "tint": [{"along": "z", "stops": [[0, [1, 0, 0]], [1, [0, 0, 1]]]}]})
+        high = (tri[..., 2] + 1.5) / 3
+        np.testing.assert_allclose(c[..., 2], high, atol=0.01)
+
+    def test_spots(self):
+        part = {**CLOSED["tube"], "tint": [{"spots": 30, "size": [0.1, 0.4], "color": [0, 0, 0]}], "seed": 3}
+        c = made(part)[2]
+        self.assertTrue(0.01 < (c < 0.1).mean() < 0.5)
+        np.testing.assert_array_equal(c, made(part)[2])                                           # 같은 파일이면 같은 무늬
+
+    def test_stops_do_not_overshoot(self):
+        v = thing.stops([[0, 0], [0.4, 0], [0.5, 1], [1, 1]], np.linspace(0, 1, 200))
+        self.assertGreaterEqual(v.min(), 0)
+        self.assertLessEqual(v.max(), 1 + 1e-12)
+
+
+class Files(unittest.TestCase):
+    def test_errors_name_the_place(self):
+        for part, where in (({"make": "blob"}, "parts[0]"), ({"make": "turn"}, "parts[0].line"), ({"make": "box", "size": [1, 2]}, "parts[0]"),
+                            ({"make": "box", "size": [1, 1, 1], "cup": 1}, "parts[0]"), ({"make": "turn", "line": [[-1, 0], [1, 1]]}, "parts[0]")):
+            with self.subTest(part), self.assertRaises(LightError) as e:
+                made(part)
+            self.assertIn(where, e.exception.where)
+
+    def test_scene(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "a.json").write_text(json.dumps({"format": thing.FORMAT, "materials": {"glaze": {"color": [0.6, 0.6, 0.6]}, "rim": {"rough": 0.2}},
+                                                 "parts": [{"material": "glaze", **CLOSED["box"]}]}))
+            scene = {"format": "drawsmith.scene/1", "size": [40, 40], "camera": {"at": [0, -0.2, 0.05], "look": [0, 0, 0.01], "view": 20}, "sky": {"even": 1},
+                     "things": [{"use": "object", "file": "a.json"}], "materials": {"rim": {"rough": 0.9}}}
+            (d / "s.json").write_text(json.dumps(scene))
+            s = Scene(d / "s.json")
+            self.assertEqual(s.mats["rim"]["rough"], 0.9)                                          # 장면에 적은 것이 이긴다
+            w, h, camera = s.view(1, (0, 0, 1, 1))
+            s.load()
+            shares, names = s.shares(w, h, camera, 4)
+            self.assertEqual(names, ["glaze"])
+            self.assertGreater(shares[20, 20, 0], 0.99)
+
+
+if __name__ == "__main__":
+    unittest.main()
