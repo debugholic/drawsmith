@@ -81,3 +81,47 @@ const FILL = 0.9;
 const boneNow = () => FORM ? {T: formT().T, off: [0, 0, 0]} : {T: boneT().T, off: S.P[0]};   // 지금 뼈 놓임과 뼈 자리에 더할 값 (손가락 셈)
 const formHead = k => { const b = MESH.bones[k - 1], X = FORM.A0.T[k]; return b.bend ? b.head : add(mv(X.R, b.head), X.t); };   // 선 자세에서 뼈 머리의 자리
 const formTail = k => { const b = MESH.bones[k - 1], X = FORM.A0.T[k]; return b.bend ? b.tail : add(mv(X.R, b.tail), X.t); };
+// 살 고르기: 뼈가 끌고 온 살은 팔을 들거나 다리를 접은 관절 둘레에서 구겨지고 꺼짐. 넓게 편 면 위에 선 자세의 살결을 다시 얹어 폄 (muscle.js musMush와 같은 셈).
+// 잘게 나누기 전의 굵은 점(MESH.soft.n개, 메시의 앞쪽)에서 옮길 몫을 셈하고, 모서리·면의 점에는 그 몫을 나눠 줌. 선 자세에서는 옮길 몫이 0
+function softSmooth(X, its) {
+  const {E, n} = MESH.soft, S_ = new Float32Array(3 * n), deg = MESH.soft.deg;
+  for (let t = 0; t < its; t++) { S_.fill(0);
+    for (let e = 0; e < E.length; e += 2) { const a = 3 * E[e], b = 3 * E[e+1]; S_[a] += X[b]; S_[a+1] += X[b+1]; S_[a+2] += X[b+2]; S_[b] += X[a]; S_[b+1] += X[a+1]; S_[b+2] += X[a+2]; }
+    for (let i = 0; i < n; i++) { const d = deg[i] || 1; for (let k = 3 * i; k < 3 * i + 3; k++) X[k] = 0.5 * (X[k] + S_[k] / d); } }
+  return X;
+}
+function softFrames(B) {   // 편 면(B)의 점마다 옆·위·바깥 세 방향
+  const {Q, nb, n} = MESH.soft, N_ = new Float32Array(3 * n), F = new Float32Array(9 * n);
+  for (let q = 0; q < Q.length; q += 4) { const [a, b, c, d] = [3*Q[q], 3*Q[q+1], 3*Q[q+2], 3*Q[q+3]], ux = B[c]-B[a], uy = B[c+1]-B[a+1], uz = B[c+2]-B[a+2], vx = B[d]-B[b], vy = B[d+1]-B[b+1], vz = B[d+2]-B[b+2], x = uy*vz-uz*vy, y = uz*vx-ux*vz, z = ux*vy-uy*vx;
+    for (const p of [a, b, c, d]) { N_[p] += x; N_[p+1] += y; N_[p+2] += z; } }
+  for (let i = 0; i < n; i++) { const p = 3 * i, q = 3 * nb[i], l = Math.hypot(N_[p], N_[p+1], N_[p+2]) || 1, nx = N_[p] / l, ny = N_[p+1] / l, nz = N_[p+2] / l;
+    let tx = B[q] - B[p], ty = B[q+1] - B[p+1], tz = B[q+2] - B[p+2]; const dn = tx*nx + ty*ny + tz*nz; tx -= dn*nx; ty -= dn*ny; tz -= dn*nz; const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+    F.set([tx, ty, tz, ny*tz - nz*ty, nz*tx - nx*tz, nx*ty - ny*tx, nx, ny, nz], 9 * i); }
+  return F;
+}
+function softFold(V) {   // 팔꿈치·무릎은 접힌 만큼 덜 폄 (접힌 관이 둥글게 깎이지 않게). muscle.js musFoldW와 같은 값
+  const {W, n} = MESH.soft, out = Float32Array.from(W);
+  for (const [a, b, c] of [['shoulder', 'elbow', 'wrist'], ['hip', 'knee', 'ankle']]) for (const s of SIDES) {
+    const ia = IDX[a + '.' + s], ib = IDX[b + '.' + s], A = S.P[ia], B = S.P[ib], C = S.P[IDX[c + '.' + s]], u = sub(B, A), v = sub(C, B), g = Math.acos(Math.max(-1, Math.min(1, dot(u, v) / (norm(u) * norm(v) || 1)))) * R2D, t = Math.max(0, Math.min(1, (g - 20) / 70)), f = t * t * (3 - 2 * t), r = 0.8 * Math.min(norm(u), norm(v)); if (!f) continue;
+    for (let i = 0; i < n; i++) { if (MESH.PJ[i] !== ia && MESH.PJ[i] !== ib) continue; const q = Math.max(0, 1 - Math.hypot(V[3*i] - B[0], V[3*i+1] - B[1], V[3*i+2] - B[2]) / r); out[i] *= 1 - f * q * q * (3 - 2 * q); } }
+  return out;
+}
+const CREASE = [1.15, 1.9], CREASE_ITS = 30, CREASE_R = 0.75;
+function softCrease(out, rest, D) {   // 팔을 들면 어깨와 목 사이의 살이 눌려 겹침: 결 길이가 줄어든 만큼 그 둘레를 이웃 평균으로 펴서 둥글게 이음
+  const {E, n, deg} = MESH.soft, L0 = new Float32Array(n), L1 = new Float32Array(n), X = new Float32Array(3 * n); for (let i = 0; i < 3 * n; i++) X[i] = out[i] + D[i];
+  for (let e = 0; e < E.length; e += 2) { const i = E[e], j = E[e+1], a = 3 * i, b = 3 * j, l0 = Math.hypot(rest[a] - rest[b], rest[a+1] - rest[b+1], rest[a+2] - rest[b+2]), l1 = Math.hypot(X[a] - X[b], X[a+1] - X[b+1], X[a+2] - X[b+2]); L0[i] += l0; L0[j] += l0; L1[i] += l1; L1[j] += l1; }
+  const M = new Float32Array(3 * n), T_ = SIDES.map(s => S.P[IDX['shoulder.' + s]]); let on = false;
+  for (let i = 0; i < n; i++) { const r = Math.min(...T_.map(p => Math.hypot(X[3*i] - p[0], X[3*i+1] - p[1], X[3*i+2] - p[2]))) / CREASE_R; if (r >= 1) continue; const t = Math.max(0, Math.min(1, (L0[i] / (L1[i] || 1e-9) - CREASE[0]) / (CREASE[1] - CREASE[0]))), w = t * t * (3 - 2 * t) * Math.min(1, 3 * (1 - r)); if (w > 0) { on = true; M[3*i] = w; } }
+  if (!on) return; softSmooth(M, 4); const S_ = new Float32Array(3 * n), J = []; for (let i = 0; i < n; i++) if (M[3*i] > 1e-3) J.push(i);
+  for (let t = 0; t < CREASE_ITS; t++) { S_.fill(0); for (let e = 0; e < E.length; e += 2) { const i = E[e], j = E[e+1]; if (!(M[3*i] > 1e-3) && !(M[3*j] > 1e-3)) continue; for (let k = 0; k < 3; k++) { S_[3*i+k] += X[3*j+k]; S_[3*j+k] += X[3*i+k]; } }
+    for (const i of J) { const g = 0.5 * Math.min(1, 1.6 * M[3*i]); for (let k = 3 * i; k < 3 * i + 3; k++) X[k] += g * (S_[k] / deg[i] - X[k]); } }
+  for (const i of J) for (let k = 3 * i; k < 3 * i + 3; k++) D[k] = X[k] - out[k];
+}
+function formSoft(out, rest) {   // out: 뼈로 옮긴 살 (제자리에서 고침), rest: 옮기기 전의 살
+  const So = MESH.soft, n = So.n, B0 = softSmooth(rest.slice(0, 3 * n), So.its), F0 = softFrames(B0), B = softSmooth(out.slice(0, 3 * n), So.its), F = softFrames(B), W = softFold(out), D = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) { const p = 3 * i, q = 9 * i, x = rest[p] - B0[p], y = rest[p+1] - B0[p+1], z = rest[p+2] - B0[p+2], a = x*F0[q] + y*F0[q+1] + z*F0[q+2], b = x*F0[q+3] + y*F0[q+4] + z*F0[q+5], c = x*F0[q+6] + y*F0[q+7] + z*F0[q+8];
+    for (let k = 0; k < 3; k++) D[p+k] = W[i] * (B[p+k] + a * F[q+k] + b * F[q+3+k] + c * F[q+6+k] - out[p+k]); }
+  softCrease(out, rest, D);
+  const add3 = (i, L, s) => { for (let k = 0; k < 3; k++) { let v = 0; for (const j of L) v += D[3*j+k]; out[3*i+k] += v * s; } }, {E, Q} = So;
+  for (let i = 0; i < 3 * n; i++) out[i] += D[i]; for (let e = 0; e < E.length; e += 2) add3(n + e / 2, [E[e], E[e+1]], 0.5); for (let q = 0; q < Q.length; q += 4) add3(n + E.length / 2 + q / 4, [Q[q], Q[q+1], Q[q+2], Q[q+3]], 0.25);
+}

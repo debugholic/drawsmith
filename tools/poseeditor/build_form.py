@@ -37,6 +37,7 @@ shutil.copyfile(src / "mesh.json", out / "mesh.json")
 data = {k: v for k, v in pack.items() if k not in ("format", "skeleton", "files", "start", "head", "hair", "expr")}
 data["ranges"]["wrist"]["extension"] = max(96, data["ranges"]["wrist"]["extension"])   # 바닥을 짚고 몸무게를 실은 손목까지 (제힘으로 젖히는 70도보다 큼)
 data["ranges"]["hip"]["flexion"] = max(140, data["ranges"]["hip"]["flexion"])   # 무릎을 굽힌 엉덩이. CDC Joint Range of Motion Study: 20~44세 여성 평균 134도
+data["ranges"]["waist"] = {"flexion": 60, "extension": 80, "lateral_flexion": 35, "rotation": 15}   # 젖힘: 20~39세 여성의 허리만 평균 61.6도 (PMC2888885). 선 자세가 이미 -18~-20이라 그만큼 더함. 옆 기울기는 평균 26도, 편차 7도에서 유연한 쪽 (판단값)
 data.update(restY=pack.get("restY", REST_Y), presets=presets, forms=forms)
 page = (HERE / "page.html").read_text(encoding="utf-8").replace("<title>자세 편집기</title>", f"<title>{args.title}</title>").replace("<h1>자세 편집기</h1>", f"<h1>{args.title}</h1>")
 for key, (folder, names) in PARTS.items():

@@ -52,6 +52,14 @@ class FormTest(unittest.TestCase):
         self.assertGreater(full[0], -0.41)                # 둘레보다 더 부풀지 않음
         self.assertAlmostEqual(full[1], still[1], places=3)   # 앞쪽은 그대로
 
+    def test_soft_keeps_standing_and_irons_wrinkles(self):
+        got = self.js("""const SIDES = [], n = MESH.count, Q = [], E = [], W = new Float32Array(n).fill(1), nb = new Uint16Array(n), deg = new Float32Array(n), seen = {};
+          for (let r = 0; r < ROWS; r++) for (let a = 0; a < AROUND; a++) { const p = r * AROUND + a, q = r * AROUND + (a + 1) % AROUND; nb[p] = q; E.push(p, q); if (r) { E.push(p, p - AROUND); Q.push(p - AROUND, q - AROUND, q, p); } }
+          for (const i of E) deg[i]++; MESH.soft = {n, its: 16, E, Q, nb, W, deg}; const more = n + E.length / 2 + Q.length / 4, grow = X => { const Y = new Float32Array(3 * more); Y.set(X); return Y; };
+          globalThis.SIDES = SIDES; const rest = grow(MESH.V), a = rest.slice(), b = rest.slice(), k = 3 * (20 * AROUND) + 2; b[k] += 0.1; formSoft(a, rest); formSoft(b, rest); let e = 0; for (let i = 0; i < 3 * n; i++) e = Math.max(e, Math.abs(a[i] - rest[i])); return [e, b[k] - rest[k]];""")
+        self.assertLess(got[0], 1e-6)     # 선 자세는 그대로
+        self.assertLess(got[1], 0.04)     # 혼자 튀어나온 점은 둘레로 돌아감
+
 
 if __name__ == "__main__":
     unittest.main()
