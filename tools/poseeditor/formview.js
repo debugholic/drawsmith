@@ -49,15 +49,6 @@ vec2 suit() {
   float brief = ax < 14.6 ? min(y - low, high - y) : -9., side = ax >= 13.6 ? .4 - abs(y - 86.6) : -9.;
   return vOn > .6 ? vec2(max(cup, brief), max(max(band, neck), side)) : vec2(-9.);
 }`;
-// 발가락 마디의 살 주름: 격자(1mm)보다 가늘어 높이로 셈해 면의 방향만 기울임. vFold = (발톱 뿌리에서 뒤로, 옆 -1~1, 세기), 돌려주는 높이는 cm
-const FOLD = `
-varying vec3 vFold;
-float foldLine(float d, float at, float deep, float px) { float w = max(.026, px); return -deep * .026 / w * exp(-(d - at) * (d - at) / (w * w)); }
-float foldHigh() {
-  float p = vFold.y, d = vFold.x - .07 * p * p, px = fwidth(vFold.x) * .8, j = .016 * sin(5. * p + 1.) , k = .02 * sin(4. * p + 3.), l = smoothstep(.5, -.3, p), r = smoothstep(-.5, .3, p);   // l, r: 옆까지 이어지지 않는 골
-  float h = foldLine(d, .58 - j, .6 * r, px) + foldLine(d, 1.16 + k, .6 * l, px) + foldLine(d, 1.30 - j, 1., px) + foldLine(d, 1.45 - k, .7 * r, px) + foldLine(d, 1.60 + j, .5 * l, px);
-  return h * .011 * vFold.z;
-}`;
 function suitInit() {
   geo.setAttribute('suitAt', new THREE.BufferAttribute(FORMS.suit.at.slice(), 4)); geo.setAttribute('suitOn', new THREE.BufferAttribute(FORMS.suit.on.slice(), 1)); geo.setAttribute('nailAt', new THREE.BufferAttribute(FORMS.suit.nail ? FORMS.suit.nail.slice() : new Float32Array(FORMS.suit.on.length).fill(-1), 1)); geo.setAttribute('foldAt', new THREE.BufferAttribute(FORMS.suit.fold ? FORMS.suit.fold.slice() : new Float32Array(3 * FORMS.suit.on.length), 3));   // nailAt: 발톱 가장자리까지의 거리(cm), 안쪽이 +
   body.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, suitU);
@@ -65,9 +56,7 @@ function suitInit() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vNail;\n' + FOLD + SUIT).replace('#include <color_fragment>', `#include <color_fragment>
 { vec2 s = suit(); float e = max(s.x, s.y), w = max(fwidth(e), .02); diffuseColor.rgb *= e < 0. ? 1. - .2 * exp(-e * e * 8.) : 1.;
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.10, .17, .30), vec3(.80, .82, .85), max(smoothstep(-w, w, s.y), 1. - smoothstep(.4, .4 + w, s.x))), smoothstep(-w, w, e));
-  float n = max(fwidth(vNail), .01); diffuseColor.rgb *= mix(vec3(1.), vec3(1.16, 1.09, 1.09), smoothstep(-n, n, vNail)) * (1. - .22 * exp(-vNail * vNail * 500.)) * (1. + 9. * foldHigh()); }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ float g = max(.03, fwidth(vNail)), h = (foldHigh() - .012 * .03 / g * exp(-vNail * vNail / (g * g))) / 25.7; vec3 q = -vViewPosition, X = dFdx(q), Y = dFdy(q), a = cross(Y, normal), b = cross(normal, X); float D = dot(X, a) * faceDirection;
-  if (abs(vFold.z) + step(-.2, vNail) > 0.) normal = normalize(abs(D) * normal - sign(D) * (dFdx(h) * a + dFdy(h) * b)); }`); };
+}\n${NAIL_COLOR}`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + NAIL_NORMAL); };
   body.material.needsUpdate = true; suitShow();
 }
 function suitShow() { const s = FORMS && FORMS.suit; if (!s) return; suitU.suitC.value = s.crotch; suitU.suitT.value = s.top; suitU.suitP.value = s.peak;

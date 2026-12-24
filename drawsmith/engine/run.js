@@ -12,15 +12,15 @@ const N = D.names, PAR = D.parents, OFF = D.offsets, FR = D.frames, CH = D.chain
 ${src('solver.js')}
 const clone = o => JSON.parse(JSON.stringify(o));
 let pose = clone(job.pose), S = solve(pose); const SIDES = ['left', 'right'], locks = new Set();
-${['checks.js', 'skin.js', 'form.js', 'muscle.js', 'contact.js', 'shape.js', 'head.js'].map(src).join('\n')}
-const m = rd(F.mesh); meshLoad(m); MUS = musLoad(m.muscle);
+${['checks.js', 'skin.js', 'form.js', 'feet.js', 'muscle.js', 'contact.js', 'shape.js', 'head.js'].map(src).join('\n')}
+const m = rd(F.mesh); if (F.feet) m.feet = rd(F.feet); meshLoad(m); MUS = musLoad(m.muscle);
 const st = D.start || (MUS && MUS.start) || [1, 1]; MUSC = job.muscle ?? st[0]; FAT = job.fat ?? st[1];
-meshFine(); const X = new Float32Array(3 * MESH.total); let T = MUS && MUS.fine ? MUS.fine.T : MESH.I; const parts = [];
+meshFine(); if (MESH.feet) S = solve(pose); const X = new Float32Array(3 * MESH.all); let T = feetTris(MUS && MUS.fine ? MUS.fine.T : MESH.I); const parts = [];
 if (F.head) { headData(rd(F.head)); if (F.expr) exprData(rd(F.expr)); if (F.hair && job.hair !== false) hairData(rd(F.hair));
   if (job.face !== undefined && job.face !== null) { FACE = typeof job.face === 'number' ? job.face : HEAD.FC.findIndex(f => f.name === job.face); if (!HEAD.FC[FACE]) throw new Error('얼굴형이 없습니다: ' + job.face + ' (있는 것: ' + HEAD.FC.map(f => f.name).join(', ') + ')'); }
   T = headTris(T); }
 bodyShape(X); const skinC = [0.74, 0.72, 0.70], fill = (n, f) => { const c = new Float32Array(3 * n); for (let i = 0; i < n; i++) { const q = f(i); c[3*i] = q[0]; c[3*i+1] = q[1]; c[3*i+2] = q[2]; } return c; };
-parts.push({name: 'body', V: X, C: fill(MESH.total, () => skinC), J: MESH.PJ.slice(0, MESH.total), T: Uint32Array.from(T)});
+parts.push({name: 'body', V: X, C: fill(MESH.all, () => skinC), J: MESH.PJ.slice(0, MESH.all), T: Uint32Array.from(T)});
 if (HEAD) { const H = HEAD; headUpdate(X);
   parts.push({name: 'head', V: H.Y, C: fill(H.n, i => { if (!H.S[i]) return [H.C[3*i], H.C[3*i+1], H.C[3*i+2]]; const h = H.K ? H.K[i] : 0, a = H.A ? H.A[i] : 1; return skinC.map((v, k) => a * (v + h * ((H.kc ? H.kc[k] : v) - v))); }),
     J: Uint8Array.from({length: H.n}, (_, i) => MESH.PJ[H.I[3*i]]), T: Uint32Array.from(H.T)});

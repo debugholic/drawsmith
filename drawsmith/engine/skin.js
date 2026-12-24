@@ -45,8 +45,10 @@ function archSkin(out, V, off, headOf) {
 }
 // 까치발: 뒤꿈치를 들면 발볼 줄이 비스듬해 새끼발가락 쪽이 뜸. 발가락마다 발볼·발가락 배·발끝을 재서 뜬 만큼 내려, 앞꿈치와 다섯 발가락이 모두 바닥에 닿게 함 (뜬 높이는 발허리로 가며 스러짐)
 const TF_DEG = [8, 25], TF_AIR = [0.08, 0.2], TF_BACK = 0.34, TF_REACH = 0.62, TF_TIP = 0.82, TF_PRESS = 0.012, TF_CUT = 7, TF_FULL = 1.4;   // 발가락을 젖힌 각도에 따라 켜짐, 다른 발보다 이만큼 높으면 꺼짐, 발볼 뒤로 스러지는 길이, 발끝으로 보는 자리, 바닥에 눌리는 살(3mm), 발가락 두께를 재는 칸, 두께를 되살리는 한도
+// 발의 크기: 길이로 적은 발의 값들은 여성 몸의 발에서 잰 것이라, 다른 크기의 발(feet.js)에서는 이만큼 곱함
+const footSize = () => MESH.size || 1;
 function toeRays(V) {   // 쉬는 발에서 정점마다 발가락 줄의 몫(R)과 줄을 따라간 자리(U: 0 발볼, 1 발가락 배)
-  const Z = MESH.rays && MESH.rays.V === V ? MESH.rays : (MESH.rays = {V}); if (Z.left) return Z;
+  const Z = MESH.rays && MESH.rays.V === V ? MESH.rays : (MESH.rays = {V}), sz = footSize(); if (Z.left) return Z;
   for (const [sd, X] of [['left', 'L'], ['right', 'R']]) {
     const at = n => MESH.bones.findIndex(b => b.name === n + '.' + X) + 1, foot = at('foot'), K = MESH.K, I = [], R = [], U = [], main = [], ray = {}, last = {};
     MESH.bones.forEach((b, k) => { const m = /^toe(\d)-(\d)\.(.)$/.exec(b.name); if (m && m[3] === X) { ray[k + 1] = +m[1] - 1; last[m[1] - 1] = k + 1; } });
@@ -57,10 +59,10 @@ function toeRays(V) {   // 쉬는 발에서 정점마다 발가락 줄의 몫(R)
       const r = [0, 0, 0, 0, 0]; let w = 0, wf = 0; for (let k = K * i; k < K * i + K; k++) { const b = MESH.BI[k], q = MESH.BW[k]; if (!q) continue; if (b === foot) wf += q; else if (ray[b] !== undefined) { r[ray[b]] += q; w += q; } }
       if (w + wf < 0.02) continue; const x = V[3*i], y = V[3*i+1], z = V[3*i+2];
       if (wf) { const c = across(x, z) * sg; let j = 0; while (j < 3 && c > C[j+1] * sg) j++; const t = Math.max(0, Math.min(1, (c - C[j] * sg) / ((C[j+1] - C[j]) * sg))); r[j] += wf * (1 - t); r[j+1] += wf * t; }
-      const u = H.map(h => along(x, z, h)); if (Math.max(...u) < -TF_REACH) continue;
-      const m = r.indexOf(Math.max(...r)); if (w > 0.5) { far[m] = Math.max(far[m], u[m]); if (u[m] > 0.04 && y < low[m]) { let b = 0, q = 0; for (let k = K * i; k < K * i + K; k++) if (MESH.BW[k] > q) { q = MESH.BW[k]; b = MESH.BI[k]; } if (b === last[m]) { low[m] = y; pad[m] = u[m]; } } }
+      const u = H.map(h => along(x, z, h)); if (Math.max(...u) < -TF_REACH * sz) continue;
+      const m = r.indexOf(Math.max(...r)); if (w > 0.5) { far[m] = Math.max(far[m], u[m]); if (u[m] > 0.04 * sz && y < low[m]) { let b = 0, q = 0; for (let k = K * i; k < K * i + K; k++) if (MESH.BW[k] > q) { q = MESH.BW[k]; b = MESH.BI[k]; } if (b === last[m]) { low[m] = y; pad[m] = u[m]; } } }
       I.push(i); R.push(r); U.push(u); main.push(w + wf > 0.5 ? m : -1); }
-    const tip = pad.map((p, j) => Math.max(p + 0.02, p + (far[j] - p) * TF_TIP)), rise = Array(5).fill(Infinity); I.forEach((i, n) => { const m = main[n]; if (m >= 0 && U[n][m] >= tip[m]) rise[m] = Math.min(rise[m], V[3*i+1] - low[m]); });
+    const tip = pad.map((p, j) => Math.max(p + 0.02 * sz, p + (far[j] - p) * TF_TIP)), rise = Array(5).fill(Infinity); I.forEach((i, n) => { const m = main[n]; if (m >= 0 && U[n][m] >= tip[m]) rise[m] = Math.min(rise[m], V[3*i+1] - low[m]); });
     const end = far.map(v => v + 1e-3), thick = toeThick({I, U, main, end}, V);
     Z[sd] = {I, R, U, main, pad, tip, end, thick, rise: rise.map(v => v < Infinity ? Math.max(0, v) : 0)}; }
   return Z;
@@ -104,33 +106,33 @@ function toeFlat(sd, R) {   // 쉬는 발바닥이 바닥과 나란해지는 각
 }
 function toeBend(out, V, off, T) {
   for (const [sd, X] of [['left', 'L'], ['right', 'R']]) { const k = 'foot.' + sd + '.toes', set = -((pose.values || {})[k] ?? AUTO[k] ?? 0); if (!(set > 0.5)) continue;
-    const z = toeRays(MESH.V)[sd], foot = MESH.bones.findIndex(b => b.name === 'foot.' + X) + 1, F = T[foot]; if (!z) continue;
+    const z = toeRays(MESH.V)[sd], foot = MESH.bones.findIndex(b => b.name === 'foot.' + X) + 1, F = T[foot], sz = footSize(); if (!z) continue;
     const deg = set + (toeFlat(sd, F.R) - set) * toeDown(sd, set);
     const H = [1, 2, 3, 4, 5].map(j => restHead(MESH.bones.findIndex(b => b.name === 'toe' + j + '-1.' + X) + 1)), st = 1 / TB_CUT, C = [0], D = [0], th = t => { t = Math.max(0, Math.min(1, t)); return deg / R2D * t * t * (3 - 2 * t); };
     for (let c = 0; c < TB_CUT; c++) { const a = th((c + 0.5) / TB_CUT); C.push(C[c] + Math.cos(a) * st); D.push(D[c] + Math.sin(a) * st); }
     z.I.forEach((i, n) => { const r = z.R[n], w = r[0] + r[1] + r[2] + r[3] + r[4]; if (w < 0.5) return; let hy = 0, hz = 0; for (let m = 0; m < 5; m++) { hy += r[m] * H[m][1] / w; hz += r[m] * H[m][2] / w;  }
-      hy += TB_AX;
-      const s = V[3*i+2] - hz, e0 = (s - TB_PAD[1]) / TB_PAD[2], low = Math.max(0, Math.min(1, (hy - V[3*i+1]) / 0.05)), e1 = (s - TB_TUCK[1]) / TB_TUCK[2], pad = ((Math.abs(e0) > 3 ? 0 : TB_PAD[0] * Math.exp(-e0 * e0 / 2)) - (Math.abs(e1) > 3 ? 0 : TB_TUCK[0] * Math.exp(-e1 * e1 / 2))) * Math.min(1, deg / 50) * Math.min(1, (w - 0.5) / 0.3) * low * low * (3 - 2 * low), h = V[3*i+1] - hy - pad;
+      hy += TB_AX * sz;
+      const s = (V[3*i+2] - hz) / sz, e0 = (s - TB_PAD[1]) / TB_PAD[2], low = Math.max(0, Math.min(1, (hy - V[3*i+1]) / sz / 0.05)), e1 = (s - TB_TUCK[1]) / TB_TUCK[2], pad = ((Math.abs(e0) > 3 ? 0 : TB_PAD[0] * Math.exp(-e0 * e0 / 2)) - (Math.abs(e1) > 3 ? 0 : TB_TUCK[0] * Math.exp(-e1 * e1 / 2))) * Math.min(1, deg / 50) * Math.min(1, (w - 0.5) / 0.3) * low * low * (3 - 2 * low), h = (V[3*i+1] - hy) / sz - pad;
       const wide = TB_TOP * Math.max(0, Math.min(0.17, h)), from = TB_FROM - wide * TB_LEAN[0], L = TB_TO - from + wide * TB_LEAN[1];   // 발등 쪽 살은 더 길게 나누어 휘어 접힌 줄이 서지 않음
       const e = Math.max(0, Math.min(1, (s + 0.2) / 0.1)), k = e * e * (3 - 2 * e), p = add(mv(F.R, [V[3*i] + off[0], V[3*i+1] + off[1], V[3*i+2] + off[2]]), F.t), put = b => { const move = mv(F.R, b); for (let j = 0; j < 3; j++) out[3*i+j] += (p[j] - out[3*i+j]) * k + move[j]; };
-      if (s <= from) { put([0, -pad, 0]); return; }   // 휘기 시작하는 자리의 앞뒤가 같은 셈이어야 턱이 서지 않음
+      if (s <= from) { put([0, -pad * sz, 0]); return; }   // 휘기 시작하는 자리의 앞뒤가 같은 셈이어야 턱이 서지 않음
       const q = (s - from) / L, a = th(q); let c, d;
       if (q >= 1) { c = C[TB_CUT] + (q - 1) * Math.cos(a); d = D[TB_CUT] + (q - 1) * Math.sin(a); } else { const x = q / st, e = Math.min(TB_CUT - 1, Math.floor(x)); c = C[e] + (C[e+1] - C[e]) * (x - e); d = D[e] + (D[e+1] - D[e]) * (x - e); }
       c = from + c * L; d *= L;
       // 발등은 발목과 섞인 살 위에 휜 만큼만 더하고, 발가락 쪽은 발에 붙은 자리에서 새로 셈함 (발가락 뼈가 이미 돌려 놓은 살이라)
-      put([0, hy + d + h * Math.cos(a) - V[3*i+1], hz + c - h * Math.sin(a) - V[3*i+2]]); }); }
+      put([0, hy + sz * (d + h * Math.cos(a)) - V[3*i+1], hz + sz * (c - h * Math.sin(a)) - V[3*i+2]]); }); }
 }
 const X0 = (X, n) => { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = X[3*i+1]; return y; };
 // 몸무게를 실은 새끼발가락: 옆으로 조금 퍼지고, 뿌리 밑의 빈틈이 살로 메워져 바닥에 닿음 (까치발에서만)
 const LT_WIDE = 0.14, LT_FILL = 0.8, LT_SPAN = [-0.1, 0.045], LT_CUT = 14;
 function littleToe(z, out, base, s) {
-  const b0 = LT_SPAN[0], b1 = z.end[4], bin = u => Math.max(0, Math.min(LT_CUT - 1.001, (u - b0) / (b1 - b0) * LT_CUT - 0.5)), lo = Array(LT_CUT).fill(Infinity), hi = Array(LT_CUT).fill(-Infinity), cx = Array(LT_CUT).fill(0), cz = Array(LT_CUT).fill(0), cn = Array(LT_CUT).fill(0), side = [0, 0];
+  const b0 = LT_SPAN[0] * footSize(), b2 = LT_SPAN[1] * footSize(), b1 = z.end[4], bin = u => Math.max(0, Math.min(LT_CUT - 1.001, (u - b0) / (b1 - b0) * LT_CUT - 0.5)), lo = Array(LT_CUT).fill(Infinity), hi = Array(LT_CUT).fill(-Infinity), cx = Array(LT_CUT).fill(0), cz = Array(LT_CUT).fill(0), cn = Array(LT_CUT).fill(0), side = [0, 0];
   z.I.forEach((i, n) => { const u = z.U[n][4]; if (z.main[n] !== 4 || u < b0) return; const c = Math.round(bin(u)); lo[c] = Math.min(lo[c], out[3*i+1]); hi[c] = Math.max(hi[c], out[3*i+1]); cx[c] += out[3*i]; cz[c] += out[3*i+2]; cn[c]++; });
   const ok = cn.map((n, c) => n > 3 ? c : -1).filter(c => c >= 0); if (ok.length < 4) return;
   const fill = A => A.map((v, c) => cn[c] > 3 ? v : A[ok.reduce((p, q) => Math.abs(q - c) < Math.abs(p - c) ? q : p)]), soft = A => { let B = A; for (let k = 0; k < 2; k++) B = B.map((v, c) => (B[Math.max(0, c-1)] + 2 * v + B[Math.min(LT_CUT-1, c+1)]) / 4); return B; };
   const L = soft(fill(lo)), H = soft(fill(hi)), X = soft(fill(cx.map((v, c) => v / cn[c]))), Z = soft(fill(cz.map((v, c) => v / cn[c])));
   const a = ok[0], b = ok[ok.length-1], dx = X[b] - X[a], dz = Z[b] - Z[a], l = Math.hypot(dx, dz) || 1; side[0] = -dz / l; side[1] = dx / l;
-  z.I.forEach((i, n) => { const u = z.U[n][4], w = z.R[n][4]; if (!w || u <= b0) return; const g = Math.min(1, (u - b0) / (LT_SPAN[1] - b0)), k = s * w * g * g * (3 - 2 * g), t = bin(u), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), low = at(L), high = at(H), y = out[3*i+1];
+  z.I.forEach((i, n) => { const u = z.U[n][4], w = z.R[n][4]; if (!w || u <= b0) return; const g = Math.min(1, (u - b0) / (b2 - b0)), k = s * w * g * g * (3 - 2 * g), t = bin(u), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), low = at(L), high = at(H), y = out[3*i+1];
     const q = Math.max(0, Math.min(1, (high - y) / Math.max(1e-6, high - low))), p = ((out[3*i] - at(X)) * side[0] + (out[3*i+2] - at(Z)) * side[1]) * LT_WIDE * k;
     out[3*i+1] = y - k * LT_FILL * Math.max(0, low - base) * q * q * (3 - 2 * q); if (z.wide) { out[3*i] += side[0] * p; out[3*i+2] += side[1] * p; } });
 }
@@ -138,13 +140,14 @@ function littleToe(z, out, base, s) {
 const BT_RISE = [[1.9, 1.72], [2.5, 2.15], [3.1, 2.5], [3.9, 2.8], [4.4, 2.95], [4.8, 3.05]], BT_CM = 25.7, BT_CUT = 48, BT_END = 6.6;   // cm: 발끝에서 뒤로 간 거리, 바닥에서의 높이
 // 젖힌 엄지뿌리의 등에서 남는 살이 접힘: 꺾이는 자리에 깊은 골 하나, 발가락 쪽으로 갈수록 얕고 짧은 골. 골 사이의 살은 도톰하게 밀려 오름
 const BT_FOLD = [[5.20, 0.25, 1.9, 0.08], [4.50, 0.24, 1.7, -0.06], [3.90, 0.09, 1.2, 0.12]], BT_SLIT = 0.18;   // cm: 발끝에서 뒤로 간 자리, 깊이, 옆으로 뻗은 반너비, 기울기. 골의 반너비
+const footCm = () => BT_CM / footSize();   // 여성 발의 크기로 되돌린 cm
 function toeFold(z, out, along, across, s) {   // along, across: 점마다 발끝에서 뒤로, 옆으로 간 거리(cm). 살의 법선을 따라 옮겨야 골이 옆면까지 감김
   const So = MESH.soft; if (!So || !So.ring) return; const {ring, N} = So; for (const i of So.at) N[3*i] = N[3*i+1] = N[3*i+2] = 0;
   for (let t = 0; t < ring.length; t += 3) { const p = [0, 1, 2].map(k => [0, 1, 2].map(c => out[3*ring[t+k]+c])), n = cross(sub(p[1], p[0]), sub(p[2], p[0])); for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) N[3*ring[t+k]+c] += n[c]; }
   let mid = 0, c = 0; z.I.forEach((i, n) => { const o = along(i), l = Math.hypot(N[3*i], N[3*i+1], N[3*i+2]); if (z.R[n][0] > 0.75 && o > 3.8 && o < 5 && N[3*i+1] > 0.85 * l) { mid += across(i); c++; } }); mid /= c || 1;   // 등의 가운데
   const move = []; z.I.forEach((i, n) => { const r = z.R[n][0]; if (r < 0.05 || !So.link.has(i)) return; const o = along(i), x = across(i) - mid, l = Math.hypot(N[3*i], N[3*i+1], N[3*i+2]) || 1, up = Math.max(0, Math.min(1, (N[3*i+1] / l + 0.1) / 0.5));
     let h = 0; for (const [at, deep, half, lean] of BT_FOLD) { const u = (o - at - lean * x + 0.10 * x * x) / BT_SLIT; h += deep * Math.exp(-Math.pow(Math.abs(x) / half, 3)) * (0.45 * Math.exp(-u * u / 6) - Math.exp(-u * u)); }
-    if (Math.abs(h) > 1e-4) move.push([i, h * s * up * Math.min(1, r / 0.5) / BT_CM / l]); });
+    if (Math.abs(h) > 1e-4) move.push([i, h * s * up * Math.min(1, r / 0.5) / footCm() / l]); });
   for (const [i, d] of move) for (let k = 0; k < 3; k++) out[3*i+k] += d * N[3*i+k];
 }
 // 젖힌 엄지뿌리의 접힌 골에 빨래판처럼 서는 잔주름을 폄: 이웃한 점의 가운데로 조금씩 당김 (잘게 나눈 메시에서만)
@@ -158,34 +161,35 @@ function toeCalm(z, out, near, s) {
 // 젖힌 엄지를 당기는 긴엄지폄근의 힘줄은 관절의 오목한 데를 따라 눕지 않고, 엄지 등에서 발등으로 팽팽하게 건너가며 솟음
 const BT_BOW = [[3.1, 2.5], [3.9, 2.8], [4.4, 3.0], [4.8, 3.15], [5.2, 3.28]], BT_WIDE = 1.0;   // cm: 힘줄의 등 높이 (힘을 뺀 까치발이라 접힌 골 위로 살짝만), 반너비
 function bigToe(z, out, base, s) {
+  const sz = footSize(), cm = footCm();
   const mid = (a, b) => { const p = [0, 0]; let c = 0; z.I.forEach((i, n) => { const u = z.U[n][0]; if (z.main[n] === 0 && u >= a && u <= b) { p[0] += out[3*i]; p[1] += out[3*i+2]; c++; } }); return c ? [p[0] / c, p[1] / c] : null; };
-  const a = mid(-0.02, 0.04), b = mid(z.end[0] * 0.75, 1); if (!a || !b) return;
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], x = i => (out[3*i] * d[0] + out[3*i+2] * d[1]) * BT_CM;
-  let tip = -Infinity; z.I.forEach((i, n) => { if (z.main[n] === 0 && z.U[n][0] > 0.05) tip = Math.max(tip, x(i)); });
-  toeCalm(z, out, i => { const o = tip - x(i), g = (v, a, b) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }; return g(o, 2.9, 3.7) * g(o, 6.4, 5.4) * g((out[3*i+1] - base) * BT_CM, 1.3, 2.1); }, s);
+  const a = mid(-0.02 * sz, 0.04 * sz), b = mid(z.end[0] * 0.75, 1); if (!a || !b) return;
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], x = i => (out[3*i] * d[0] + out[3*i+2] * d[1]) * cm;
+  let tip = -Infinity; z.I.forEach((i, n) => { if (z.main[n] === 0 && z.U[n][0] > 0.05 * sz) tip = Math.max(tip, x(i)); });
+  toeCalm(z, out, i => { const o = tip - x(i), g = (v, a, b) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }; return g(o, 2.9, 3.7) * g(o, 6.4, 5.4) * g((out[3*i+1] - base) * cm, 1.3, 2.1); }, s);
   const top = Array(BT_CUT).fill(0), bin = o => o / BT_END * BT_CUT - 0.5;
-  z.I.forEach((i, n) => { if (z.R[n][0] < 0.75) return; const c = Math.round(bin(tip - x(i))); for (let k = c - 1; k <= c + 1; k++) if (k >= 0 && k < BT_CUT) top[k] = Math.max(top[k], (out[3*i+1] - base) * BT_CM); });
+  z.I.forEach((i, n) => { if (z.R[n][0] < 0.75) return; const c = Math.round(bin(tip - x(i))); for (let k = c - 1; k <= c + 1; k++) if (k >= 0 && k < BT_CUT) top[k] = Math.max(top[k], (out[3*i+1] - base) * cm); });
   const want = (R, o) => { if (o <= R[0][0]) return 0; for (let k = 1; k < R.length; k++) if (o <= R[k][0]) return R[k-1][1] + (R[k][1] - R[k-1][1]) * (o - R[k-1][0]) / (R[k][0] - R[k-1][0]); return R[R.length-1][1]; };
   const soft = (A, m = 6) => { for (let k = 0; k < m; k++) A = A.map((v, c) => (A[Math.max(0, c-1)] + 2 * v + A[Math.min(BT_CUT-1, c+1)]) / 4); return A; }, lack = R => soft(top.map((t, c) => Math.max(0, want(R, (c + 0.5) / BT_CUT * BT_END) - t)), 14);
   const up = lack(BT_RISE), bow = lack(BT_BOW).map((v, c) => Math.max(0, v - up[c]));
-  z.I.forEach((i, n) => { const r = z.R[n][0], o = tip - x(i); if (r < 0.05 || o < 0 || o > BT_END) return; const t = Math.max(0, Math.min(BT_CUT - 1.001, bin(o))), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), y = (out[3*i+1] - base) * BT_CM, q = Math.max(0, Math.min(1, (y / Math.max(0.5, at(top)) - 0.25) / 0.6));
-    const f = Math.min(1, (BT_END - o) / 1.8), e = f * f * (3 - 2 * f), side = (((out[3*i] - a[0]) * d[1] - (out[3*i+2] - a[1]) * d[0]) * BT_CM) / BT_WIDE;   // 발등 쪽 끝에서 스러지지 않으면 긴 발가락의 뿌리에 턱이 섬. side: 힘줄 줄에서 옆으로 떨어진 거리
-    out[3*i+1] += s * e * (at(up) * r * r * (3 - 2 * r) + at(bow) * Math.exp(-side * side) * Math.min(1, r / 0.5)) * q * q * (3 - 2 * q) / BT_CM; });
-  toeFold(z, out, i => tip - x(i), i => ((out[3*i] - a[0]) * d[1] - (out[3*i+2] - a[1]) * d[0]) * BT_CM, s);
+  z.I.forEach((i, n) => { const r = z.R[n][0], o = tip - x(i); if (r < 0.05 || o < 0 || o > BT_END) return; const t = Math.max(0, Math.min(BT_CUT - 1.001, bin(o))), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), y = (out[3*i+1] - base) * cm, q = Math.max(0, Math.min(1, (y / Math.max(0.5, at(top)) - 0.25) / 0.6));
+    const f = Math.min(1, (BT_END - o) / 1.8), e = f * f * (3 - 2 * f), side = (((out[3*i] - a[0]) * d[1] - (out[3*i+2] - a[1]) * d[0]) * cm) / BT_WIDE;   // 발등 쪽 끝에서 스러지지 않으면 긴 발가락의 뿌리에 턱이 섬. side: 힘줄 줄에서 옆으로 떨어진 거리
+    out[3*i+1] += s * e * (at(up) * r * r * (3 - 2 * r) + at(bow) * Math.exp(-side * side) * Math.min(1, r / 0.5)) * q * q * (3 - 2 * q) / cm; });
+  toeFold(z, out, i => tip - x(i), i => ((out[3*i] - a[0]) * d[1] - (out[3*i+2] - a[1]) * d[0]) * cm, s);
 }
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
   const Q = SIDES.map(sd => { const k = 'foot.' + sd + '.toes', v = (pose.values || {})[k] ?? AUTO[k] ?? 0; return {sd, on: Math.max(0, Math.min(1, (-v - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])))}; }); if (!Q.some(q => q.on)) return; const Z = toeRays(V);
   for (const q of Q) { q.z = Z[q.sd]; q.low = Infinity; if (q.z) for (const i of q.z.I) q.low = Math.min(q.low, out[3*i+1]); q.heel = S.P[IDX['heel.' + q.sd]] ? S.P[IDX['heel.' + q.sd]][1] : Infinity; }
-  const n0 = MESH.count, FN = MESH.total > n0 && MUS && MUS.fine, was = FN ? X0(out, n0) : null;
+  const sz = footSize(), n0 = MESH.count, FN = MESH.total > n0 && MUS && MUS.fine, was = FN ? X0(out, n0) : null;
   const g = Math.min(...Q.map(q => Math.min(q.low, q.heel - 0.03)));
   for (const {sd, on, z, low} of Q) { if (!on || !z) continue; const s = on * Math.max(0, Math.min(1, (TF_AIR[1] - (low - g)) / (TF_AIR[1] - TF_AIR[0]))); if (!s) continue;
     const ball = Array(5).fill(Infinity), pad = Array(5).fill(Infinity), tip = Array(5).fill(Infinity);
-    z.I.forEach((i, n) => { const m = z.main[n]; if (m < 0) return; const u = z.U[n][m], y = out[3*i+1]; if (u < 0.03 && u > -0.14) ball[m] = Math.min(ball[m], y); if (Math.abs(u - z.pad[m]) < 0.05) pad[m] = Math.min(pad[m], y); if (u >= z.tip[m]) tip[m] = Math.min(tip[m], y); });
+    z.I.forEach((i, n) => { const m = z.main[n]; if (m < 0) return; const u = z.U[n][m], y = out[3*i+1]; if (u < 0.03 * sz && u > -0.14 * sz) ball[m] = Math.min(ball[m], y); if (Math.abs(u - z.pad[m]) < 0.05 * sz) pad[m] = Math.min(pad[m], y); if (u >= z.tip[m]) tip[m] = Math.min(tip[m], y); });
     const d0 = ball.map(y => y < Infinity ? y - low : 0), d1 = pad.map((y, m) => y < Infinity ? y - low : d0[m]), d2 = tip.map((y, m) => y < Infinity ? Math.max(0, y - low - z.rise[m]) : d1[m]);
-    const drop = (m, u) => { if (u <= 0) { const t = Math.max(0, 1 + u / TF_BACK); return d0[m] * t * t * (3 - 2 * t); } if (u < z.pad[m]) { const t = u / z.pad[m]; return d0[m] + (d1[m] - d0[m]) * t * t * (3 - 2 * t); } return d1[m] + (d2[m] - d1[m]) * Math.min(1, (u - z.pad[m]) / (z.tip[m] - z.pad[m])); };
+    const drop = (m, u) => { if (u <= 0) { const t = Math.max(0, 1 + u / (TF_BACK * sz)); return d0[m] * t * t * (3 - 2 * t); } if (u < z.pad[m]) { const t = u / z.pad[m]; return d0[m] + (d1[m] - d0[m]) * t * t * (3 - 2 * t); } return d1[m] + (d2[m] - d1[m]) * Math.min(1, (u - z.pad[m]) / (z.tip[m] - z.pad[m])); };
     z.I.forEach((i, n) => { let d = 0; for (let m = 0; m < 5; m++) if (z.R[n][m]) d += z.R[n][m] * drop(m, z.U[n][m]); out[3*i+1] -= s * d; });
-    let base = Infinity; for (const i of z.I) base = Math.min(base, out[3*i+1]); base += TF_PRESS * s;   // 몸무게에 눌린 살: 바닥에 닿은 데가 납작해짐
-    z.I.forEach((i, n) => { const h = out[3*i+1] - base, r = TF_PRESS; if (h < r && Math.max(...z.U[n]) > -0.2) out[3*i+1] = base + (h <= -r ? 0 : (h + r) * (h + r) / (4 * r)) * s + (1 - s) * h; });
+    let base = Infinity; for (const i of z.I) base = Math.min(base, out[3*i+1]); base += TF_PRESS * sz * s;   // 몸무게에 눌린 살: 바닥에 닿은 데가 납작해짐
+    z.I.forEach((i, n) => { const h = out[3*i+1] - base, r = TF_PRESS * sz; if (h < r && Math.max(...z.U[n]) > -0.2 * sz) out[3*i+1] = base + (h <= -r ? 0 : (h + r) * (h + r) / (4 * r)) * s + (1 - s) * h; });
     const now = toeThick(z, out), full = z.thick.map((a, m) => a.map((v, c) => v && now[m][c] ? Math.max(1, Math.min(TF_FULL, v / now[m][c])) : 1));   // 바닥에 맞추며 얇아진 발가락은 쉬는 발의 두께로
     z.I.forEach((i, n) => { let f = 0; for (let m = 0; m < 5; m++) { const u = z.U[n][m]; if (!z.R[n][m] || u <= 0) continue; const t = Math.max(0, Math.min(TF_CUT - 1, u / z.end[m] * TF_CUT - 0.5)), c = Math.min(TF_CUT - 2, Math.floor(t)), k = Math.min(1, u / (0.4 * z.pad[m])); f += z.R[n][m] * k * k * (3 - 2 * k) * (full[m][c] + (full[m][c+1] - full[m][c]) * (t - c) - 1); }
       const h = out[3*i+1] - base; if (f && h > 0) out[3*i+1] = base + h * (1 + s * f); });
@@ -293,7 +297,8 @@ function skin(out) {
   }
   toeBend(out, V, off, T);
   archSkin(out, V, off, headOf);
-  if (FORM && MESH.soft) formSoft(out, V);
+  if ((FORM || MESH.size) && MESH.soft) formSoft(out, V);   // MESH.size: 다시 지은 발 (feet.js)
+  if (MESH.push) MESH.push(out);   // 다시 지은 발: 발목에서 몸의 살을 따름 (feet.js)
   footFine(out, V);
   for (let i = 0; i < n; i++) {
     const s = 1 + kk * HW[i];
@@ -301,20 +306,26 @@ function skin(out) {
   }
   return out;
 }
+// 살 고르기 자료 (form.js formSoft)
+function softLoad(z) {
+  const u = k => b64(z[k], Uint16Array), E = u('E'), deg = new Float32Array(z.n); for (const i of E) deg[i]++;
+  return {n: z.n, its: z.its, E, deg, Q: u('Q'), nb: u('nb'), W: b64(z.W, Float32Array), P: z.P ? u('P') : null, from: z.from};
+}
 // 몸 자료(mesh.json) 읽기
 function meshLoad(m) {
     MESH = {count: m.count, K: m.K || 6, bones: m.bones, scale: m.scale, keep: (m.keep || []).map(z => ({p: z.p, c: z.c, I: b64(z.I, Uint16Array), F: b64(z.F, Float32Array), M: z.M ? b64(z.M, Float32Array) : null, A: z.A || null})), along: (m.along || []).map(z => ({b: z.b, I: b64(z.I, Uint16Array), B: b64(z.B, Float32Array), W: b64(z.W, Float32Array), RI: z.RI && b64(z.RI, Uint16Array), RF: z.RF && b64(z.RF, Float32Array)})), correct: (m.correct || []).map(z => ({p: z.p, c: z.c, r: z.r, s: z.s, K: z.K.map(k => ({d: k.d, I: b64(k.I, Uint16Array), D: b64(k.D, Float32Array)}))})), V: b64(m.V, Float32Array), I: b64(m.I, Uint16Array), BI: b64(m.BI, Uint8Array), BW: b64(m.BW, Float32Array), HW: b64(m.HW, Float32Array), PJ: b64(m.PJ, Uint8Array)};
-    if (m.soft) { const z = m.soft, u = k => b64(z[k], Uint16Array), E = u('E'), deg = new Float32Array(z.n); for (const i of E) deg[i]++; MESH.soft = {n: z.n, its: z.its, E, deg, Q: u('Q'), nb: u('nb'), W: b64(z.W, Float32Array), P: z.P ? u('P') : null, from: z.from}; }   // 살 고르기 자료 (form.js formSoft)
+    if (m.soft) MESH.soft = softLoad(m.soft);
+    feetLoad(m.feet);
     MESH.extra = {lm: m.landmarks || {}, vid: m.vid ? b64(m.vid, Uint16Array) : null, unit: m.unit || 1};   // 당기기 붓: 표시 정점, 원래 정점 번호, 몸 단위
 }
 function meshFine() {   // 잘게 나눈 자리의 새 정점은 원래 정점 뒤에. 관절 번호는 첫 부모를 따름
-  const FN = MUS && MUS.fine ? MUS.fine : null, n = MESH.count; MESH.total = n + (FN ? FN.n : 0);
-  if (FN) { const PJ = new Uint8Array(MESH.total); PJ.set(MESH.PJ); for (let j = 0; j < FN.n; j++) PJ[n + j] = PJ[FN.P[2*j]]; MESH.PJ = PJ; }
+  const FN = MUS && MUS.fine ? MUS.fine : null, n = MESH.count; MESH.total = n + (FN ? FN.n : 0); MESH.all = MESH.total + (MESH.feet ? MESH.feet.count : 0);
+  if (FN || MESH.feet) { const PJ = new Uint8Array(MESH.all); PJ.set(MESH.PJ); for (let j = 0; FN && j < FN.n; j++) PJ[n + j] = PJ[FN.P[2*j]]; if (MESH.feet) PJ.set(MESH.feet.PJ, MESH.total); MESH.PJ = PJ; }
 }
 // 지금 자세(S)의 몸 살 전체를 X에: 뼈로 옮김 → 근육·체지방 → 맞닿음 → 잘게 나누기 → 겉모양 → 고르기. 편집기와 그림 도구가 함께 씀
 // 돌려줌: 살찐 몸에서 팔을 벌려 그린 뼈대 (없으면 null)
 function bodyShape(X) {
   let V = skin(X.subarray(0, 3 * MESH.count)); const B = MESH.base || (MESH.base = new Float32Array(3 * MESH.count)), S0 = S; B.set(V); V = muscleLayer(V);   // B: 뼈로만 옮긴 살 (근육·살을 얹기 전). 맞닿은 살이 물러날 자리
   const So = armsOut(V); if (So) { S = So; V = skin(X.subarray(0, 3 * MESH.count)); B.set(V); V = muscleLayer(V); }   // 살찐 몸에서 팔이 살에 묻히면, 팔을 그만큼 벌린 뼈대로 살만 다시 (자세 값은 그대로)
-  contact(V, B); musFine(X); scPost(X); musPolish(X); toeFloor(X, MESH.V); S = S0; return So;
+  contact(V, B); musFine(X); scPost(X); musPolish(X); toeFloor(X, MESH.V); feetShape(X); S = S0; return So;
 }

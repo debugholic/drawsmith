@@ -19,6 +19,7 @@ from drawsmith.figure import figure as fg
 ap = argparse.ArgumentParser()
 ap.add_argument("--body", required=True); ap.add_argument("--style"); ap.add_argument("--mesh-body", required=True)
 ap.add_argument("--preset", action="append", default=[]); ap.add_argument("--muscle", help="근육·지방 층 자료 (json, 몸 메시와 같은 정점 순서)"); ap.add_argument("--head", help="머리 메시 자료 (head.js가 읽는 json). 주면 몸 메시의 머리 대신 그림"); ap.add_argument("--start", help="처음 근육량,체지방 (예: 2.2,0.85). 없으면 근육 자료의 처음 값"); ap.add_argument("--expr", help="표정 자료 (--head와 함께)"); ap.add_argument("--hair", help="머리카락 자료 (--head와 함께)"); ap.add_argument("-o", "--out", required=True)
+ap.add_argument("--feet", help="다시 지은 발 자료 (json, engine/feet.js가 읽음)")
 ARGS = ap.parse_args()
 data = read_json(ARGS.body, "b")
 if ARGS.style: data, _ = st.apply(data, st.load(ARGS.style))
@@ -189,16 +190,17 @@ od = Path(ARGS.out); od.mkdir(parents=True, exist_ok=True)
 json.dump(mesh, open(od / "mesh.json", "w"))
 if ARGS.start: out["start"] = [float(x) for x in ARGS.start.split(",")]
 if ARGS.head: shutil.copyfile(ARGS.head, od / "head.json"); out["head"] = "head.json"
+if ARGS.feet: shutil.copyfile(ARGS.feet, od / "feet.json"); out["feet"] = "feet.json"
 if ARGS.head and ARGS.expr: shutil.copyfile(ARGS.expr, od / "expr.json"); out["expr"] = "expr.json"
 if ARGS.head and ARGS.hair: shutil.copyfile(ARGS.hair, od / "hair.json"); out["hair"] = "hair.json"
 page = (HERE / "page.html").read_text(encoding="utf-8")
 ENGINE = HERE.parent.parent / "drawsmith" / "engine"   # 몸 셈 엔진: 그림 도구(drawsmith figure)와 같은 파일을 씀
 js = lambda d, names: "\n".join((d / x).read_text(encoding="utf-8") for x in names)
-for key, text in (("__SOLVER__", js(ENGINE, ("solver.js",))), ("__CHECKS__", js(ENGINE, ("checks.js", "skin.js", "form.js", "muscle.js", "contact.js", "shape.js", "head.js"))),
+for key, text in (("__SOLVER__", js(ENGINE, ("solver.js",))), ("__CHECKS__", js(ENGINE, ("checks.js", "skin.js", "form.js", "feet.js", "muscle.js", "contact.js", "shape.js", "head.js"))),
                   ("__APP__", js(HERE, ("bodytex.js", "app.js", "headview.js", "sculpt.js", "formview.js")))):
     page = page.replace(key, text)
-# 그림 도구(drawsmith figure)가 읽는 몸 꾸러미: 이 폴더의 pack.json + mesh·head·hair·expr.json
-json.dump({"format": "drawsmith.figurepack/1", **{k: v for k, v in out.items() if k != "presets"}, "skeleton": data, "files": {k: f"{k}.json" for k in ("mesh", "head", "hair", "expr") if (od / f"{k}.json").exists() and (k == "mesh" or out.get(k))}}, open(od / "pack.json", "w"), ensure_ascii=False)
+# 그림 도구(drawsmith figure)가 읽는 몸 꾸러미: 이 폴더의 pack.json + mesh·feet·head·hair·expr.json
+json.dump({"format": "drawsmith.figurepack/1", **{k: v for k, v in out.items() if k != "presets"}, "skeleton": data, "files": {k: f"{k}.json" for k in ("mesh", "feet", "head", "hair", "expr") if (od / f"{k}.json").exists() and (k == "mesh" or out.get(k))}}, open(od / "pack.json", "w"), ensure_ascii=False)
 page = page.replace("__DATA__", json.dumps(out, ensure_ascii=False).replace("<", "\\u003c"))
 (od / "index.html").write_text(page, encoding="utf-8")
 print("→", od / "index.html", od / "mesh.json", file=sys.stderr)

@@ -62,7 +62,7 @@ let geo = null, body = null;
 const BASE = [0.74, 0.72, 0.70], SELC = [0.95, 0.62, 0.25], BADC = [0.86, 0.25, 0.16];
 function paint(bad) {
   if (!MESH) return; const c = geo.attributes.color.array, PJ = MESH.PJ, si = sel ? IDX[sel] : -1;
-  for (let i = 0; i < MESH.total; i++) { const j = PJ[i], col = bad.has(j) ? BADC : j === si ? SELC : BASE; c[3*i] = col[0]; c[3*i+1] = col[1]; c[3*i+2] = col[2]; }
+  for (let i = 0; i < MESH.all; i++) { const j = PJ[i], col = bad.has(j) ? BADC : j === si ? SELC : BASE; c[3*i] = col[0]; c[3*i+1] = col[1]; c[3*i+2] = col[2]; }
   geo.attributes.color.needsUpdate = true; headPaint(j => bad.has(j) ? BADC : j === si ? SELC : BASE);
 }
 (async () => {
@@ -70,7 +70,8 @@ function paint(bad) {
     const r = await fetch(new URLSearchParams(location.search).get('mesh') || 'mesh.json'); const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
-    meshLoad(m); if (D.forms) await formLoad(D.forms[0].key);
+    if (D.feet) m.feet = await (await fetch(new URLSearchParams(location.search).get('feet') || D.feet)).json();   // 다시 지은 발 (engine/feet.js)
+    meshLoad(m); if (MESH.feet) S = solve(pose); if (D.forms) await formLoad(D.forms[0].key);
     MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
     const st0 = D.start || (MUS && MUS.start); if (MUS && st0) { const em = $('mus_m'), ef = $('mus_f'); em.value = st0[0]; ef.value = st0[1]; MUSC = +em.value; FAT = +ef.value; $('mus_m_o').value = MUSC.toFixed(2); $('mus_f_o').value = FAT.toFixed(2); }   // 근육 자료가 준 처음 값
     if (MUS && MUS.fat.steps.length) {   // 근육 자료가 준 체지방 단계 (이름, 체지방 값): 단추로 바로 옮김
@@ -83,11 +84,11 @@ function paint(bad) {
       markMusBtns(); }
     const FN = MUS && MUS.fine ? MUS.fine : null; meshFine();
     geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * MESH.total), 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * MESH.total), 3));
-    geo.setIndex(new THREE.BufferAttribute(FN ? FN.T : MESH.I, 1));
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * MESH.all), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * MESH.all), 3));
+    geo.setIndex(new THREE.BufferAttribute(feetTris(FN ? FN.T : MESH.I), 1));
     body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0}));
-    if (D.forms) suitInit(); else musTexInit(geo, body.material, () => { need = true; }); scene.add(body); $('load').remove(); if (D.forms) reset(); else update();
+    if (D.forms) suitInit(); else { musTexInit(geo, body.material, () => { need = true; }); footSkinInit(geo, body.material); } scene.add(body); $('load').remove(); if (D.forms) reset(); else update();
     if (D.head) headLoad(new URLSearchParams(location.search).get('head') || D.head).then(() => D.hair && hairLoad(new URLSearchParams(location.search).get('hair') || D.hair)).then(() => D.expr && exprLoad(new URLSearchParams(location.search).get('expr') || D.expr)).then(() => { need = true; }).catch(e => setMsg('머리 메시를 못 불러와 몸 메시의 머리로 봅니다 (' + e.message + ')'));
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
 })();

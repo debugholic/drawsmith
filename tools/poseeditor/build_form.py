@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent.parent / "drawsmith" / "engine"
 PARTS = {"__SOLVER__": (ENGINE, ["solver.js"]),
-         "__CHECKS__": (ENGINE, ["checks.js", "skin.js", "form.js", "muscle.js", "contact.js", "shape.js", "head.js"]),
+         "__CHECKS__": (ENGINE, ["checks.js", "skin.js", "form.js", "feet.js", "muscle.js", "contact.js", "shape.js", "head.js"]),
          "__APP__": (HERE, ["bodytex.js", "app.js", "headview.js", "sculpt.js", "formview.js"])}
 REST_Y = [0, 0.4213, 0.9575, 2.0075, 2.5025, 3.2525]   # 뼈대의 몸통 관절 높이 (골반 0): 몸통 뼈를 다른 몸의 관절 사이로 옮기는 기준
 
