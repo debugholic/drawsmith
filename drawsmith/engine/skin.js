@@ -128,7 +128,7 @@ function littleToe(z, out, base, s) {
     out[3*i+1] = y - k * LT_FILL * Math.max(0, low - base) * q * q * (3 - 2 * q); if (z.wide) { out[3*i] += side[0] * p; out[3*i+2] += side[1] * p; } });
 }
 // 까치발의 엄지등: 발볼에서 휘며 뿌리에 접힌 골이 서면 엄지가 길고 납작해 보임. 발톱 뒤부터 발등까지 한 줄로 비스듬히 올라가게 채움 (까치발 사진에서 잰 높이)
-const BT_RISE = [[1.9, 1.72], [2.5, 2.15], [3.1, 2.55], [3.9, 3.08], [4.4, 3.45], [4.8, 3.8]], BT_CM = 25.7, BT_CUT = 40, BT_END = 5.4;   // cm: 발끝에서 뒤로 간 거리, 바닥에서의 높이
+const BT_RISE = [[1.9, 1.72], [2.5, 2.15], [3.1, 2.55], [3.9, 3.08], [4.4, 3.45], [4.8, 3.8]], BT_CM = 25.7, BT_CUT = 48, BT_END = 6.6;   // cm: 발끝에서 뒤로 간 거리, 바닥에서의 높이
 function bigToe(z, out, base, s) {
   const mid = (a, b) => { const p = [0, 0]; let c = 0; z.I.forEach((i, n) => { const u = z.U[n][0]; if (z.main[n] === 0 && u >= a && u <= b) { p[0] += out[3*i]; p[1] += out[3*i+2]; c++; } }); return c ? [p[0] / c, p[1] / c] : null; };
   const a = mid(-0.02, 0.04), b = mid(z.end[0] * 0.75, 1); if (!a || !b) return;
@@ -139,7 +139,8 @@ function bigToe(z, out, base, s) {
   const want = o => { const R = BT_RISE; if (o <= R[0][0]) return 0; for (let k = 1; k < R.length; k++) if (o <= R[k][0]) return R[k-1][1] + (R[k][1] - R[k-1][1]) * (o - R[k-1][0]) / (R[k][0] - R[k-1][0]); return R[R.length-1][1]; };
   let up = top.map((t, c) => Math.max(0, want((c + 0.5) / BT_CUT * BT_END) - t)); for (let k = 0; k < 6; k++) up = up.map((v, c) => (up[Math.max(0, c-1)] + 2 * v + up[Math.min(BT_CUT-1, c+1)]) / 4);
   z.I.forEach((i, n) => { const r = z.R[n][0], o = tip - x(i); if (r < 0.05 || o < 0 || o > BT_END) return; const t = Math.max(0, Math.min(BT_CUT - 1.001, bin(o))), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), y = (out[3*i+1] - base) * BT_CM, q = Math.max(0, Math.min(1, (y / Math.max(0.5, at(top)) - 0.25) / 0.6));
-    out[3*i+1] += s * at(up) * r * r * (3 - 2 * r) * q * q * (3 - 2 * q) / BT_CM; });
+    const f = Math.min(1, (BT_END - o) / 1.8);   // 발등 쪽 끝에서 스러지지 않으면 긴 발가락의 뿌리에 턱이 섬
+    out[3*i+1] += s * f * f * (3 - 2 * f) * at(up) * r * r * (3 - 2 * r) * q * q * (3 - 2 * q) / BT_CM; });
 }
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
   const Q = SIDES.map(sd => { const k = 'foot.' + sd + '.toes', v = (pose.values || {})[k] ?? AUTO[k] ?? 0; return {sd, on: Math.max(0, Math.min(1, (-v - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])))}; }); if (!Q.some(q => q.on)) return; const Z = toeRays(V);
