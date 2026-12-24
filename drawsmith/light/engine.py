@@ -110,6 +110,10 @@ class Light:
         """재질표를 넣는다. 앞서 넣은 모양과 자리는 모두 지워지므로 맨 먼저 부른다."""
         self.lib.set_materials(len(table), ptr(table))
 
+    def recolor(self, table: np.ndarray) -> None:
+        """넣어 둔 모양과 자리는 두고 재질표만 갈아 끼운다. 재질의 수와 차례가 같아야 한다."""
+        self.lib.change_materials(len(table), ptr(table))
+
     def mesh(self, tris, ids, values, round=None) -> int:
         """모양 하나를 넣고 번호를 받는다. values = 면마다 네 값(살갗이면 기름기, 모공, 잔금, 0),
         round = 면마다 꼭짓점 셋의 방향과 색(18칸). 둥근 몸에 쓴다."""

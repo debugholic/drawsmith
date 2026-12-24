@@ -52,6 +52,7 @@ python3 -m drawsmith light scene.json -o tone.png --as tone                  # �
 python3 -m drawsmith light scene.json -o art.png --as drawing                # 그림: 색을 모으고 빛을 끊고 선을 긋기
 # 벗은 몸을 그림으로: 장면 파일에 "drawing": {"form": 1, "fold": 1, "fine": 2} (D-31)
 python3 -m drawsmith paint scene.json --style style.json -o painted.png      # 채색: 색과 붓 굵기는 화풍 파일의 "paint" (D-35)
+python3 -m drawsmith paint scene.json --style style.json --zoom 2 -o big.png  # 두 배로 키운 종이에 가는 붓(pen, edge)의 획을 긋는다
 python3 -m drawsmith touch painted.png --with touch.json -o final.png        # 칠한 그림 위에 덧그리기
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```

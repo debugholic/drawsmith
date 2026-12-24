@@ -113,15 +113,15 @@ class Figure:
         out = []
         for v, t in self.parts.values():
             v = self.posed(v)
-            c, hide = v[t].mean(1), np.zeros(len(t), bool)
+            c, hide, n = v[t].mean(1), np.zeros(len(t), bool), normals(v, t)
             for x, f in clothes:
                 e = np.sort(np.stack([f, np.roll(f, -1, 1)], -1).reshape(-1, 2), 1)
                 k, count = np.unique(e[:, 0] * len(x) + e[:, 1], return_counts=True)
                 k = k[count == 1]
                 deep = Points(x[np.unique(np.r_[k // len(x), k % len(x)])]).near(x)[0] > 0.025     # 끝에서 떨어진 천
                 d, i = Points(x).near(c)
-                hide |= (d < 0.035) & deep[i]
-            n = normals(v, t)
+                over = (normals(x, f)[i] * n[t].mean(1)).sum(1) > 0       # 등을 돌리고 곁을 지나는 천은 살을 덮은 것이 아니다
+                hide |= (d < 0.035) & deep[i] & over
             t = t[~hide]
             out.append(np.concatenate([v[t].reshape(-1, 9), n[t].reshape(-1, 9)], 1))
         return np.concatenate(out).astype("f4")

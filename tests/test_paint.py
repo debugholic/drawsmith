@@ -100,10 +100,9 @@ class Paint(unittest.TestCase):
         color, shares = cells[..., 4:7] * 0.8, np.stack([1 - part, part], -1)
         style = lambda thin: {"paint": {"parts": {"b": {"by": "color", "line": 0, "brush": 0, "thin": thin}}}}
         bare = paint.paint(color, cells, shares, ["a", "b"], style(1))[30, 31].astype(int)
-        stained = paint.paint(color, cells, shares, ["a", "b"], style(0))
         clear = paint.paint(color, cells, shares, ["a", "b"], style(1))
         off = lambda img: np.abs(img.astype(int) - bare).max(-1)[15:45, 15:45].mean()
-        self.assertLess(off(clear), 0.6 * off(stained))
+        self.assertLess(off(clear), 1)
 
     def test_comb_smooths_along_the_way_only(self):
         """결 따라서는 알갱이가 고르게 되고, 결을 가로지르는 갈래는 남는다."""
@@ -128,6 +127,42 @@ class Paint(unittest.TestCase):
         img = paint.paint(cells[..., 4:7] * 0.8, cells, part[..., None], ["a"], look)
         self.assertGreater(img[8:14, 40].min(), 240)
         self.assertLess(img[30, 30].max(), 200)
+
+    def test_pen_draws_strands_along_the_way(self):
+        """획은 결을 따라 선다. 결과 나란한 쪽보다 가로지르는 쪽에서 밝기가 자주 바뀐다. 키운 종이에 그으면 그림도 커진다."""
+        n = 80
+        part = np.zeros((n, n), "f4")
+        part[15:65, 15:65] = 1
+        cells = np.zeros((n, n, 13), "f4")
+        cells[..., 3], cells[..., 8], cells[..., 11] = part, -part, 3 * part
+        cells[..., 4:7] = 0.2 * part[..., None]
+        way = np.stack([-part, 0 * part, part], -1)                               # 세로로 누운 올
+        look = {"paint": {"parts": {"a": {"by": "color", "line": 0, "brush": 0, "mass": 20, "pen": {"wide": 20, "ink": 1, "vary": 0}}}}}
+        draw = lambda z: paint.paint(cells[..., 4:7] * 0.8, cells, part[..., None], ["a"], look, None, way, z)
+        img = draw(1)[25:55, 25:55].astype(float).mean(-1)
+        self.assertGreater(np.abs(np.diff(img, axis=1)).mean(), 2 * np.abs(np.diff(img, axis=0)).mean())
+        big = draw(2)
+        self.assertEqual(big.shape, (160, 160, 3))
+        self.assertGreater(big[:16].min(), 240)                                   # 덩어리 밖의 종이에는 획이 없다
+        np.testing.assert_array_equal(big, draw(2))
+
+    def test_edge_is_heavy_above_and_light_below(self):
+        color, cells, share, _ = ball()
+        img = paint.paint(color, cells, share, ["ball"], style(line=0, edge={"wide": 60, "under": 0.2, "ink": [0, 0, 0]}), zoom=2).astype(int).sum(-1)
+        top, low = int(2 * SIDE * (0.5 - 0.38)), int(2 * SIDE * (0.5 + 0.38))
+        dark = lambda y: (img[y - 8:y + 8, SIDE] < 120).sum()
+        self.assertGreater(dark(top), 2)
+        self.assertLess(dark(low), dark(top))
+
+    def test_light_through_a_seam_is_not_a_part(self):
+        """한 화소에만 옅게 새어 든 뒤의 것은 메우고, 여러 화소에 걸친 것은 둔다."""
+        color, cells, share, _ = ball()
+        shares = np.concatenate([share, 0 * share], -1).astype("f4")
+        shares[60, 60], shares[70:73, 60] = (0.94, 0.06), (0.7, 0.3)
+        ways = [paint.way_of(paint.recipe(style()), "ball")] * 2
+        _, _, out = paint.sealed(color, cells, shares, ways)
+        np.testing.assert_allclose(out[60, 60], [1, 0], atol=1e-6)
+        np.testing.assert_allclose(out[71, 60], [0.7, 0.3], atol=1e-6)
 
     def test_sleek_leaves_what_strands_do_not_cover(self):
         from drawsmith.light import strands
@@ -247,6 +282,7 @@ class Commands(unittest.TestCase):
         across, upright = [[0, -0.5, z, 0, 0.5, z, 0.03, 0.03] for z in np.arange(0.1, 0.6, 0.05)], [[0, y, 0, 0, y, 1, 0.03, 0.03] for y in np.arange(-0.2, 0.2, 0.05)]
         for ends, want in ((across, 1), (upright, -1)):
             scene.put = lambda t, where: ([{"concrete": np.float32(ends)}], [(0, 0, 0, 0.7, np.pi / 2, 1, 0.5)], [])
+            scene.made.clear()
             way = scene.flow(*scene.view(1, [0, 0, 1, 1]))
             self.assertGreater((way[..., 0] * want).max(), 0.95)
             self.assertGreater((way[..., 0] * want).min(), -0.01)

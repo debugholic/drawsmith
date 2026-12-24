@@ -53,3 +53,36 @@ def sleek(color: np.ndarray, way: np.ndarray, p: dict) -> np.ndarray:
     tint = np.stack([comb(color[..., i] / light, hold, turn, reach) for i in range(3)], -1)
     k = smooth(0.35, 0.8, cover)[..., None]
     return (color * (1 - k) + tint * soft[..., None] * k).astype("f4")
+
+
+def trace(at: np.ndarray, way: np.ndarray, cover: np.ndarray, length: np.ndarray, over: float, seed: np.random.Generator, edge: float = 0.3, count: int = 7, rim: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """자리마다 결을 따라 앞뒤로 걸은 길 (획, 점, 2)과 점마다 붓이 눌린 정도(0~1). 덮은 곳(cover가 edge보다 큰 곳)을 벗어나면 마지막 쪽으로 over(획 길이의 몫)까지만 더 뻗고 가늘어진다. rim(화소마다 바깥으로 향한 쪽)을 주면 둘레를 비스듬히 스치는 획은 거기서 멈추고, 곧게 나가는 획만 뻗는다."""
+    h, w = cover.shape
+    turn = 0.5 * np.arctan2(way[..., 1], way[..., 0])
+    n, step = len(at), length / (2 * count)
+    halves = []
+    for side in (1, -1):
+        p, spare = at.copy(), over * length * seed.uniform(0.2, 1, n)
+        d, out, gone, out_ = None, [], np.zeros(n), np.zeros(n, bool)
+        for _ in range(count):
+            j, i = np.clip(np.rint(p[:, 1]).astype(int), 0, h - 1), np.clip(np.rint(p[:, 0]).astype(int), 0, w - 1)
+            inside, a = cover[j, i] > edge, turn[j, i]
+            new = np.stack([np.cos(a), np.sin(a)], 1)
+            if d is None:
+                d = new * side
+            else:
+                new *= np.where((new * d).sum(1) < 0, -1, 1)[:, None]
+                d = np.where(inside[:, None], new, d)
+            if rim is not None:
+                left = ~inside & (spare > 0) & ~out_
+                spare = np.where(left, spare * smooth(0.5, 0.9, (d * rim[j, i]).sum(1)), spare)
+                out_ |= ~inside
+            go = np.where(inside, step, np.minimum(step, np.maximum(spare, 0)))
+            spare = np.where(inside, spare, spare - go)
+            p = p + d * go[:, None]
+            gone = gone + go
+            out.append((p, gone))
+        halves.append(out)
+    path = np.stack([q for q, _ in halves[1][::-1]] + [at] + [q for q, _ in halves[0]], 1)
+    far = np.stack([g / np.maximum(halves[1][-1][1], 1e-3) for _, g in halves[1][::-1]] + [np.zeros(n)] + [g / np.maximum(halves[0][-1][1], 1e-3) for _, g in halves[0]], 1)
+    return path.astype("f4"), np.sqrt(np.clip(1 - far ** 2, 0, 1)).astype("f4")

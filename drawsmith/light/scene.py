@@ -94,7 +94,7 @@ class Scene:
             if not isinstance(t, dict) or t.get("use") not in THINGS:
                 raise LightError(f"use는 {', '.join(THINGS)} 가운데 하나여야 합니다.", f"things[{i}]")
             known(t, THINGS[t["use"]] | {"use"}, f"things[{i}]")
-        self.d, self.meshes, self.worn = d, {}, {}
+        self.d, self.meshes, self.worn, self.made = d, {}, {}, {}
         self.photo, self.drawing = {**PHOTO, **d.get("photo", {})}, {**DRAWING, **d.get("drawing", {})}
         if type(self.drawing["fine"]) is not int or not 1 <= self.drawing["fine"] <= 4:
             raise LightError("fine은 1부터 4까지의 정수여야 합니다.", "drawing.fine")
@@ -245,7 +245,11 @@ class Scene:
         """(화소마다 재질들이 차지한 몫 0~1, 재질 이름). 빨강·초록·파랑에 재질을 하나씩 맡겨 셋씩 뽑는다. load를 부른 뒤에 쓰며, 엔진에 든 장면은 지워진다."""
         names, out, c = list(self.used), [], self.d["camera"]
         for i in range(0, len(names), 3):
-            light = self.load({n: np.eye(3)[k] for k, n in enumerate(names[i:i + 3])})
+            marks = {n: np.eye(3)[k] for k, n in enumerate(names[i:i + 3])}
+            if i:
+                light.recolor(self.flat(marks))                          # 모양은 그대로이니 색만 바꾼다
+            else:
+                light = self.load(marks)
             out.append(light.render(camera, width, height, rays, 1, c.get("lens", 0), c.get("focus", 1))[..., 4:7])
         return np.clip(np.concatenate(out, -1)[..., :len(names)], 0, 1), names
 
@@ -316,11 +320,20 @@ class Scene:
             shapes = [{"building": building.building, "tree": tree.tree, "car": town.car}[use](**more)]
         return shapes, [(i, *t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for i in range(len(shapes))], lamps
 
+    def flat(self, marks: dict) -> np.ndarray:
+        """재질마다 무늬 없이 marks의 색만 칠한 재질표. 없는 것은 검정이다."""
+        table = np.zeros(len(self.used), MAT)
+        table["color"], table["dark"] = ([marks.get(m, (0, 0, 0)) for m in self.used] for _ in range(2))
+        table["paint"], table["rough"], table["octaves"] = -1, 1, 1
+        return table
+
     def load(self, marks: dict | None = None, ways: bool = False) -> Light:
         """장면을 엔진에 넣는다. marks = 재질마다 대신 칠할 색. 주면 무늬와 결 없이 그 색만 칠해, 화소마다 어느 재질인지 읽을 수 있다. ways = 올을 누운 쪽마다 다른 색으로 칠한다."""
         shapes, places, lamps = [], [], []
         for i, t in enumerate(self.d["things"]):
-            new, at, more = self.put(t, f"things[{i}]")
+            if i not in self.made:                                       # 부분과 결을 읽으려고 같은 장면을 거듭 넣는다
+                self.made[i] = self.put(t, f"things[{i}]")
+            new, at, more = self.made[i]
             places += [(p[0] + len(shapes), *p[1:]) for p in at]
             shapes += new
             lamps += more
@@ -338,9 +351,7 @@ class Scene:
         paints = facade.kept([k for k in building.KINDS if f"{k}-wall" in used]) if marks is None else {}
         light, table = Light(), self.table(used, list(paints))
         if marks is not None:
-            table = np.zeros(len(used), MAT)
-            table["color"], table["dark"] = ([marks.get(m, (0, 0, 0)) for m in used] for _ in range(2))
-            table["paint"], table["rough"], table["octaves"] = -1, 1, 1
+            table = self.flat(marks)
         if ways:
             turn, extra = np.arange(WAYS) / WAYS * 2 * np.pi, np.repeat(table[:1], WAYS)
             extra["color"] = extra["dark"] = np.stack([np.cos(turn) / 2 + 0.5, np.sin(turn) / 2 + 0.5, np.ones(WAYS)], 1)
