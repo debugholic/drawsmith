@@ -127,6 +127,20 @@ function littleToe(z, out, base, s) {
     const q = Math.max(0, Math.min(1, (high - y) / Math.max(1e-6, high - low))), p = ((out[3*i] - at(X)) * side[0] + (out[3*i+2] - at(Z)) * side[1]) * LT_WIDE * k;
     out[3*i+1] = y - k * LT_FILL * Math.max(0, low - base) * q * q * (3 - 2 * q); if (z.wide) { out[3*i] += side[0] * p; out[3*i+2] += side[1] * p; } });
 }
+// 까치발의 엄지등: 발볼에서 휘며 뿌리에 접힌 골이 서면 엄지가 길고 납작해 보임. 발톱 뒤부터 발등까지 한 줄로 비스듬히 올라가게 채움 (까치발 사진에서 잰 높이)
+const BT_RISE = [[1.9, 1.72], [2.5, 2.15], [3.1, 2.55], [3.9, 3.08], [4.4, 3.45], [4.8, 3.8]], BT_CM = 25.7, BT_CUT = 40, BT_END = 5.4;   // cm: 발끝에서 뒤로 간 거리, 바닥에서의 높이
+function bigToe(z, out, base, s) {
+  const mid = (a, b) => { const p = [0, 0]; let c = 0; z.I.forEach((i, n) => { const u = z.U[n][0]; if (z.main[n] === 0 && u >= a && u <= b) { p[0] += out[3*i]; p[1] += out[3*i+2]; c++; } }); return c ? [p[0] / c, p[1] / c] : null; };
+  const a = mid(-0.02, 0.04), b = mid(z.end[0] * 0.75, 1); if (!a || !b) return;
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], x = i => (out[3*i] * d[0] + out[3*i+2] * d[1]) * BT_CM;
+  let tip = -Infinity; z.I.forEach((i, n) => { if (z.main[n] === 0 && z.U[n][0] > 0.05) tip = Math.max(tip, x(i)); });
+  const top = Array(BT_CUT).fill(0), bin = o => o / BT_END * BT_CUT - 0.5;
+  z.I.forEach((i, n) => { if (z.R[n][0] < 0.75) return; const c = Math.round(bin(tip - x(i))); for (let k = c - 1; k <= c + 1; k++) if (k >= 0 && k < BT_CUT) top[k] = Math.max(top[k], (out[3*i+1] - base) * BT_CM); });
+  const want = o => { const R = BT_RISE; if (o <= R[0][0]) return 0; for (let k = 1; k < R.length; k++) if (o <= R[k][0]) return R[k-1][1] + (R[k][1] - R[k-1][1]) * (o - R[k-1][0]) / (R[k][0] - R[k-1][0]); return R[R.length-1][1]; };
+  let up = top.map((t, c) => Math.max(0, want((c + 0.5) / BT_CUT * BT_END) - t)); for (let k = 0; k < 6; k++) up = up.map((v, c) => (up[Math.max(0, c-1)] + 2 * v + up[Math.min(BT_CUT-1, c+1)]) / 4);
+  z.I.forEach((i, n) => { const r = z.R[n][0], o = tip - x(i); if (r < 0.05 || o < 0 || o > BT_END) return; const t = Math.max(0, Math.min(BT_CUT - 1.001, bin(o))), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), y = (out[3*i+1] - base) * BT_CM, q = Math.max(0, Math.min(1, (y / Math.max(0.5, at(top)) - 0.25) / 0.6));
+    out[3*i+1] += s * at(up) * r * r * (3 - 2 * r) * q * q * (3 - 2 * q) / BT_CM; });
+}
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
   const Q = SIDES.map(sd => { const k = 'foot.' + sd + '.toes', v = (pose.values || {})[k] ?? AUTO[k] ?? 0; return {sd, on: Math.max(0, Math.min(1, (-v - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])))}; }); if (!Q.some(q => q.on)) return; const Z = toeRays(V);
   for (const q of Q) { q.z = Z[q.sd]; q.low = Infinity; if (q.z) for (const i of q.z.I) q.low = Math.min(q.low, out[3*i+1]); q.heel = S.P[IDX['heel.' + q.sd]] ? S.P[IDX['heel.' + q.sd]][1] : Infinity; }
@@ -143,7 +157,7 @@ function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V
     const now = toeThick(z, out), full = z.thick.map((a, m) => a.map((v, c) => v && now[m][c] ? Math.max(1, Math.min(TF_FULL, v / now[m][c])) : 1));   // 바닥에 맞추며 얇아진 발가락은 쉬는 발의 두께로
     z.I.forEach((i, n) => { let f = 0; for (let m = 0; m < 5; m++) { const u = z.U[n][m]; if (!z.R[n][m] || u <= 0) continue; const t = Math.max(0, Math.min(TF_CUT - 1, u / z.end[m] * TF_CUT - 0.5)), c = Math.min(TF_CUT - 2, Math.floor(t)), k = Math.min(1, u / (0.4 * z.pad[m])); f += z.R[n][m] * k * k * (3 - 2 * k) * (full[m][c] + (full[m][c+1] - full[m][c]) * (t - c) - 1); }
       const h = out[3*i+1] - base; if (f && h > 0) out[3*i+1] = base + h * (1 + s * f); });
-    z.wide = !FN; littleToe(z, out, base, s); }
+    z.wide = !FN; littleToe(z, out, base, s); if (!FN) bigToe(z, out, base, s); }
   if (FN) { const D = new Float32Array(MESH.total); for (let i = 0; i < n0; i++) D[i] = out[3*i+1] - was[i]; for (let j = 0; j < FN.n; j++) { const d = D[n0+j] = (D[FN.P[2*j]] + D[FN.P[2*j+1]]) / 2; if (d) out[3*(n0+j)+1] += d; } }   // 잘게 나눈 자리는 두 부모의 몫을 나눠 받음
 }
 function boneT() {
