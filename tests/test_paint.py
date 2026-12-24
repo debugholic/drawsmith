@@ -160,6 +160,14 @@ class Paint(unittest.TestCase):
         way[..., 3] = 0                                                           # 뿌리 쪽이면 긋지 않는다
         np.testing.assert_array_equal(paint.tufts(white, cover, way, ink, ink, p, 40, 1), white)
 
+    def test_outline_goes_on_over_an_edged_part(self):
+        color, cells, share, _ = ball()
+        plate = share * (np.mgrid[0:SIDE, 0:SIDE][1][..., None] > SIDE * 0.7)                                          # 공의 오른쪽 끝에 붙은 조각
+        p = {"format": "drawsmith.style/1", "paint": {"parts": {"plate": {"line": 0, "edge": {"wide": 20, "under": 0, "strength": 0.01}}, "ball": {}}}}
+        img = paint.paint(color, cells, np.concatenate([plate, share - plate], -1), ["plate", "ball"], p).astype(int).sum(-1)
+        rim = int(SIDE * (0.5 + 0.38))
+        self.assertLess(img[60, rim - 2:rim + 2].min(), img[60, rim - 9] * 0.7)
+
     def test_edge_is_heavy_above_and_light_below(self):
         color, cells, share, _ = ball()
         img = paint.paint(color, cells, share, ["ball"], style(line=0, edge={"wide": 60, "under": 0.2, "ink": [0, 0, 0]}), zoom=2).astype(int).sum(-1)
