@@ -145,8 +145,30 @@ class Wear(unittest.TestCase):
         wide = lambda x: np.hypot(*x[np.abs(x[:, 2] - 1.22) < 0.05, :2].T).mean()
         self.assertGreater(wide(b), wide(a) + 0.002)
 
+    def test_worn_cloth_follows_the_body(self):
+        """몸을 통째로 돌리고 옮기면 옷도 그대로 따라간다. 점이 짝이 맞지 않는 몸은 거절한다."""
+        a = np.radians(20)
+        r, to = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]), np.array([0.1, 0, 0.2])
+        b = body()
+        b["vertices"] = (np.array(b["vertices"]) @ r.T + to).tolist()
+        b["joints"] = {k: (r @ np.array(v) + to).tolist() for k, v in b["joints"].items()}
+        (self.dir / "turned.json").write_text(json.dumps(b))
+        give = ["wear", str(self.dir / "vest.json"), "--on", str(self.dir / "turned.json"), "--from", str(self.dir / "vest.npz")]
+        code, out = run(*give, "--was", str(self.dir / "body.json"), "--still", "-o", str(self.dir / "moved.npz"))
+        self.assertEqual(code, 0, out)
+        z, w = np.load(self.dir / "vest.npz"), np.load(self.dir / "moved.npz")
+        m = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0.0]])
+        turn, shift = m @ r @ m.T, m @ to * UNIT
+        for k in ("drape_x", "tri:fabric"):
+            np.testing.assert_allclose(w[k].reshape(-1, 3), z[k].reshape(-1, 3) @ turn.T + shift, atol=1e-4)
+        np.testing.assert_allclose(w["round:fabric"][:, :3], z["round:fabric"][:, :3] @ turn.T, atol=0.02)
+        code, out = run(*give, "--was", str(self.dir / "body.json"), "-o", str(self.dir / "again.npz"))
+        self.assertEqual(code, 0, out)
+        code, out = run(*give, "-o", "x.npz", "--json")
+        self.assertEqual((code, json.loads(out)["where"]), (1, "--from"))
+
     def test_scene_draws_it(self):
-        s = {**SCENE, "camera": {"at": [0, -3, 1.3], "look": [0, 0, 1.2], "view": 14}, "things": [{"use": "garment", "file": "vest.npz", "body": "concrete"}],
+        s = {**SCENE, "camera": {"at": [0, -3, 1.3], "look": [0, 0, 1.2], "view": 14}, "things": [{"use": "garment", "file": "vest.npz", "body": "concrete", "skin": "tan", "between": [0.9, 1.45]}],
              "materials": {"vest.fabric": {"color": [0.5, 0.02, 0.02], "dark": [0.5, 0.02, 0.02]}}}
         (self.dir / "s.json").write_text(json.dumps(s))
         code, out = run("light", str(self.dir / "s.json"), "-o", str(self.dir / "s.png"))

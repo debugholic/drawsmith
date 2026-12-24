@@ -27,9 +27,9 @@ from .surface import MATERIALS
 FORMAT = "drawsmith.scene/1"
 KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
-          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth"},
+          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth", "frame"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
-          "town": {"seed"}, "garment": {"file", "body", "at", "turn"}}
+          "town": {"seed"}, "garment": {"file", "body", "skin", "between", "seed", "at", "turn"}}
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
 SKY = {"sun", "haze", "gain", "even"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
@@ -300,8 +300,10 @@ class Scene:
             shapes = [faces] + ([strands] if strands else [])
         elif use == "garment":
             solids, threads, figure = self.worn[t["file"]]
-            if "body" in t:                      # 옷과 같은 자세로 선 몸
-                solids = {**solids, t["body"]: (figure[:, :9], np.zeros((len(figure), 4)), np.c_[figure[:, 9:], np.ones((len(figure), 9))])}
+            if "body" in t:                      # 옷과 같은 자세로 선 몸. between = [아래, 위](m). 그 밖은 따로 놓은 머리나 신발의 몫이라 뺀다
+                low, high = t.get("between", [-np.inf, np.inf])
+                figure = figure[(figure[:, 2:9:3].max(1) > low) & (figure[:, 2:9:3].min(1) < high)]
+                solids = {**solids, t["body"]: body.bare(figure, t.get("skin"), t.get("seed", 0))}
             shapes = [solids] + ([threads] if threads else [])
         elif use in ("boxes", "ground"):
             tri = shape.boxes(t["items"]) if use == "boxes" else shape.ground(*t["area"])

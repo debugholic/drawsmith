@@ -90,6 +90,12 @@ python3 -m drawsmith wear jeans.json --on body.json -o jeans.npz
 python3 -m drawsmith wear tee.json --on body.json --over jeans.npz -o tee.npz      # 청바지 위에 겹쳐 입기
 ```
 
+자세를 바꾼 몸에는 선 몸에 입힌 옷을 옮겨 입힙니다. `--still`이면 옮기기만 하고, 없으면 옮긴 자리에서 천 셈을 이어 합니다.
+
+```
+python3 -m drawsmith wear tee.json --on posed.json --from tee.npz --was body.json --over jeans-posed.npz -o tee-posed.npz
+```
+
 장면에는 `{"use": "garment", "file": "jeans.npz"}`로 놓습니다. 맨 나중에 입힌 옷에 `"body": "재질 이름"`을 적으면 같은 자세의 몸도 함께 놓입니다. 재질은 `materials`에서 `"jeans.fabric"`처럼 이름을 붙여 바꿉니다.
 
 - 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).

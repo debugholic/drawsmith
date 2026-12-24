@@ -13,6 +13,9 @@ def add_parsers(sub) -> None:
     s.add_argument("-o", "--out", required=True, metavar="NPZ", help="장면 파일의 garment가 읽는 파일")
     s.add_argument("--size", type=float, metavar="m", help="천을 나누는 삼각형의 크기. 살필 때는 0.014")
     s.add_argument("--over", action="append", default=[], metavar="NPZ", help="먼저 입힌 옷. 그 위에 겹쳐 입는다")
+    s.add_argument("--from", dest="start", metavar="NPZ", help="다른 자세의 몸에 이미 입힌 이 옷. 살과 함께 옮긴 자리에서 천 셈을 이어 한다")
+    s.add_argument("--was", metavar="몸파일", help="--from의 옷을 입혔던 몸. --on의 몸과 점이 하나씩 짝이 맞아야 한다")
+    s.add_argument("--still", action="store_true", help="옮기기만 하고 천 셈은 다시 하지 않는다. 옷이 덮은 자리가 거의 움직이지 않은 자세에")
     s.add_argument("--json", action="store_true")
 
 
@@ -26,7 +29,7 @@ def run(args) -> int:
 
     t0 = time.perf_counter()
     try:
-        arrays, info = wear(args.garment, args.on, args.size, args.over)
+        arrays, info = wear(args.garment, args.on, args.size, args.over, args.start, args.was, args.still)
         np.savez(args.out, **arrays)
     except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
         message, where = getattr(exc, "message", f"값이 형식에 맞지 않습니다 ({type(exc).__name__}: {exc})"), getattr(exc, "where", "")
@@ -41,5 +44,6 @@ def run(args) -> int:
     else:
         for w in info["warnings"]:
             print("주의:", w, file=sys.stderr)
-        print(f"wear: 삼각형 {info['triangles']}, 실 {info['threads']}토막, 늘어남 {info['stretch'][2]}배 → {args.out} ({dt}초)")
+        pull = f", 늘어남 {info['stretch'][2]}배" if "stretch" in info else ", 옮기기만 함"
+        print(f"wear: 삼각형 {info['triangles']}, 실 {info['threads']}토막{pull} → {args.out} ({dt}초)")
     return 0
