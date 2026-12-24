@@ -1,0 +1,217 @@
+"""지은 얼굴의 기준점을 새 자리로 옮기고 나머지 살이 매끄럽게 따라오게 한다 (ARCHITECTURE.md D-41).
+
+얼굴을 잡아 늘리지 않는다. 기준점 68개와 눈꺼풀 가장자리의 새 자리를 정하고, 멀리 떨어진 살은 제자리에 묶은 채 그 사이를 고르게 푼다.
+어디를 얼마나 옮기는지는 모두 파일이 정한다. 길이의 단위는 두 눈알 가운데 사이의 거리라 크기가 다른 얼굴에도 같은 파일을 쓴다.
+
+얼굴 고침 파일. 좌표는 두 눈 한가운데에서 x 옆, y 위, z 앞:
+    {"format": "drawsmith.reface/1",
+     "eyes": {"scale": 1, "move": [0, -0.1, 0]},                       눈매의 모양을 지킨 채 크기와 자리만
+     "moves": [{"marks": [27, 36], "scale": [0.6, 0.7, 0.5], "about": [0, [27], [31, 35]], "move": [0, 0, 0]},   기준점 27~35.
+               {"marks": [0, 17], "each": [[0, 0, 0], ...]}],         about = 축마다 수, 또는 평균할 기준점들. 없으면 그 점들의 가운데
+     "push": [{"at": [0.66, -0.69], "move": [0.05, 0, 0.1]}],          기준점이 없는 살. 양쪽을 함께 민다
+     "calm": {"times": 30, "height": [-1.6, 0.2], "front": [-0.15, 0.07],   골을 고르는 횟수와 자리. 앞의 둘은 y의 범위, z는 여기서부터 차오른다
+              "spare": [{"marks": [[48, 68]], "far": [0.13, 0.27]}], "lids": [0.04, 0.14]},   기준점과 눈꺼풀에서 이만큼은 그대로 둔다
+     "skin": {...}, "hair": {...}}                                     장면 항목의 살갗과 털에서 바꿀 값
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from .figure import FigureError
+
+FORMAT = "drawsmith.reface/1"
+KEYS = {"format", "note", "eyes", "moves", "push", "calm", "skin", "hair", "far"}
+FAR = 0.63                    # 기준점에서 이보다 먼 살은 제자리에 묶는다
+BACK = -1.05                  # 이보다 뒤에 있는 살도 묶는다
+HOLD = 500                    # 묶을 점의 수
+LOOSE = 0.003                 # 기준점을 꼭 맞추지 않고 풀어 주는 몫. 0이면 가까운 점끼리 다투어 주름이 진다
+LID = 1.036                   # 눈꺼풀이 눈알 겉에서 뜨는 만큼(반지름의 배수)
+AROUND = 2.4                  # 눈알의 반지름의 이 배수 안을 눈 둘레로 본다
+
+
+def read(path: Path) -> dict:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise FigureError("파일이 없습니다.", str(path)) from None
+    except json.JSONDecodeError as exc:
+        raise FigureError(f"JSON이 아닙니다: {exc}", str(path)) from None
+
+
+def check(d, where: str) -> dict:
+    if not isinstance(d, dict) or d.get("format") != FORMAT:
+        raise FigureError(f"format은 {FORMAT!r}이어야 합니다.", where)
+    if lost := sorted(set(d) - KEYS):
+        raise FigureError(f"모르는 항목: {', '.join(lost)}", where)
+    return d
+
+
+def ease(x, a, b):
+    t = np.clip((np.asarray(x) - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def ramp(x, a, b):
+    return np.clip((np.asarray(x) - a) / (b - a), 0, 1)
+
+
+def nearest(p, q) -> np.ndarray:
+    return np.min(np.linalg.norm(p[:, None] - np.asarray(q)[None], axis=2), 1)
+
+
+class Face:
+    """두 눈 한가운데를 바탕으로 세운 얼굴. v = 꼭짓점, lm = 기준점, eyes = 눈알 [(가운데, 반지름)]."""
+
+    def __init__(self, mesh: dict, thing: dict):
+        if len(thing.get("eyes", [])) != 2:
+            raise FigureError("눈알(eyes)이 둘 적힌 얼굴이어야 합니다.", "things")
+        p, c = np.array(mesh["vertices"], float), np.array([e["center"] for e in thing["eyes"]], float)
+        self.size = float(np.linalg.norm(c[0] - c[1]))
+        x = (c[0] - c[1]) / self.size
+        z = np.cross(x, [0, 1, 0])
+        z /= np.linalg.norm(z)
+        self.axes, self.mid = np.stack([x, np.cross(z, x), z]), c.mean(0)
+        if (p[thing["marks"][30]] - self.mid) @ z < 0:                     # 눈이 거꾸로 적혔으면 옆과 앞을 함께 뒤집는다
+            self.axes *= [[-1], [1], [-1]]
+        self.v = self.enter(p)
+        self.marks = np.array(thing["marks"], int)
+        self.eyes = [(self.enter(a), e["radius"] / self.size) for a, e in zip(c, thing["eyes"])]
+        flesh = {i for i, b in enumerate(mesh.get("bones", [])) if b in thing.get("flesh", [])}
+        self.inner = np.array([b in flesh for b in mesh.get("vertex_bone", [0] * len(p))])
+        self.faces = mesh["faces"]
+        rim = set()
+        for f in self.faces:
+            f = np.array(f)
+            if self.inner[f].any() and not self.inner[f].all():
+                rim |= set(f[~self.inner[f]].tolist())
+        self.rim = np.array(sorted(rim), int)                               # 눈꺼풀 가장자리
+
+    def enter(self, p):
+        return (p - self.mid) @ self.axes.T / self.size
+
+    def leave(self, p):
+        return self.mid + p @ self.axes * self.size
+
+    def around(self, i: int) -> np.ndarray:
+        c, r = self.eyes[i]
+        return self.rim[np.linalg.norm(self.v[self.rim] - c, axis=1) < AROUND * r / 1.5]
+
+
+def targets(face: Face, d: dict) -> tuple[np.ndarray, np.ndarray, list]:
+    """(묶을 자리, 옮길 만큼, 새 눈알)."""
+    lm = face.v[face.marks]
+    new, at, to, eyes = lm.copy(), [], [], []
+    scale, move = d.get("eyes", {}).get("scale", 1), np.array(d.get("eyes", {}).get("move", [0, 0, 0]), float)
+    left, right = (int(np.argmin([np.linalg.norm(lm[a:a + 6].mean(0) - c) for a in (36, 42)])) for c, _ in face.eyes)
+    if left == right:
+        raise FigureError("두 눈알이 같은 눈 기준점에 붙어 있습니다.", "eyes")
+    for i, (c, r) in enumerate(face.eyes):
+        shift = move + [0, 0, r - r * scale]                                 # 커지면 앞이 아니라 뒤로 커진다
+        ids, near = np.arange(6) + 36 + 6 * (left, right)[i], face.around(i)
+        new[ids] = c + (lm[ids] - c) * scale + shift
+        at += list(face.v[near])
+        to += list(c + (face.v[near] - c) * scale + shift)
+        eyes.append((c + shift, r * scale))
+    for i, m in enumerate(d.get("moves", [])):
+        where = f"moves[{i}]"
+        a, b = m.get("marks", [0, 0])
+        if not 0 <= a < b <= len(lm):
+            raise FigureError("marks는 [처음, 끝 다음]입니다.", where)
+        ids = np.arange(a, b)
+        if len(np.intersect1d(ids, np.arange(36, 48))):
+            raise FigureError("눈의 기준점(36~47)은 eyes로 옮깁니다.", where)
+        about = [lm[ids, k].mean() if w is None else lm[w, k].mean() if isinstance(w, list) else w for k, w in enumerate(m.get("about", [None] * 3))]
+        each = np.array(m.get("each", [[0, 0, 0]] * len(ids)), float)
+        if each.shape != (len(ids), 3):
+            raise FigureError(f"each는 기준점마다 한 줄씩 {len(ids)}줄이어야 합니다.", where)
+        new[ids] += (lm[ids] - about) * (np.array(m.get("scale", [1, 1, 1]), float) - 1) + m.get("move", [0, 0, 0]) + each
+    front = np.where((face.v[:, 2] > lm[[0, 16], 2].mean()) & ~face.inner)[0]
+    for m in d.get("push", []):
+        for s in (1, -1):
+            q = face.v[front]
+            i = front[np.argmin(np.hypot(q[:, 0] - s * m["at"][0], q[:, 1] - m["at"][1]) - 0.05 * q[:, 2])]
+            at.append(face.v[i])
+            to.append(face.v[i] + np.array(m["move"], float) * [s, 1, 1])
+    far = np.where((nearest(face.v, lm) > d.get("far", FAR)) | (face.v[:, 2] < BACK))[0]
+    far = far[np.random.default_rng(0).permutation(len(far))[:HOLD]]
+    keep = np.r_[0:36, 48:68]                                               # 눈은 가장자리 전체가 이미 들어 있다
+    p = np.concatenate([np.array(at).reshape(-1, 3), lm[keep], face.v[far]])
+    q = np.concatenate([np.array(to).reshape(-1, 3), new[keep], face.v[far]])
+    _, one = np.unique(p.round(6), axis=0, return_index=True)
+    return p[one], (q - p)[one], eyes
+
+
+def follow(v: np.ndarray, p: np.ndarray, move: np.ndarray) -> np.ndarray:
+    """p가 move만큼 옮겨 갈 때 v가 매끄럽게 따라간 자리."""
+    line = np.c_[np.ones(len(p)), p]
+    m = np.block([[np.linalg.norm(p[:, None] - p[None], axis=2) - np.eye(len(p)) * LOOSE, line], [line.T, np.zeros((4, 4))]])
+    w = np.linalg.solve(m, np.r_[move, np.zeros((4, 3))])
+    return v + np.concatenate([np.linalg.norm(a[:, None] - p[None], axis=2) @ w[:-4] for a in np.array_split(v, 1 + len(v) // 5000)]) + np.c_[np.ones(len(v)), v] @ w[-4:]
+
+
+def calm(face: Face, q: np.ndarray, d: dict) -> np.ndarray:
+    """눈 밑과 볼의 골을 고른다. 어디를 볼지는 옮기기 전의 자리로 정한다."""
+    v, lm = face.v, face.v[face.marks]
+    (low, high), (a, b) = d.get("height", [-9, 9]), d.get("front", [-9, -8])
+    w = ramp(v[:, 2], a, b) * ramp(-v[:, 1], -high, -high + 0.15) * (v[:, 1] > low) * ~face.inner
+    if len(face.rim) and "lids" in d:
+        w = w * ramp(nearest(v, v[face.rim]), *d["lids"])
+    for s in d.get("spare", []):
+        w = w * ramp(nearest(v, np.concatenate([lm[i:j] for i, j in s["marks"]])), *s["far"])
+    side = {(i, j) for f in face.faces for i, j in zip(f, [*f[1:], f[0]]) if i != j}
+    side = np.array(sorted(side | {(j, i) for i, j in side}))
+    many = np.maximum(np.bincount(side[:, 0], minlength=len(v)), 1)[:, None]
+    for _ in range(d.get("times", 0)):
+        q = q + (np.stack([np.bincount(side[:, 0], q[side[:, 1], k], len(v)) for k in range(3)], 1) / many - q) * 0.5 * w[:, None]
+    return q
+
+
+def reface(mesh: dict, thing: dict, d: dict) -> tuple[dict, dict]:
+    """(새 메시, 새 장면 항목). 받은 것은 고치지 않는다."""
+    if "marks" not in thing or len(thing["marks"]) != 68:
+        raise FigureError("얼굴 기준점(marks) 68개가 적힌 항목이어야 합니다.", "things")
+    face = Face(mesh, thing)
+    p, move, eyes = targets(face, d)
+    q = follow(face.v, p, move)
+    if "calm" in d:
+        q = calm(face, q, d["calm"])
+    for (old, _), (c, r) in zip(face.eyes, eyes):                             # 눈알 속으로 파고든 눈꺼풀을 밀어낸다
+        out = q - c
+        far = np.linalg.norm(out, axis=1)
+        hit = (far < r * LID) & (out[:, 2] > -0.3 * r) & (np.linalg.norm(face.v - old, axis=1) < AROUND * r)
+        q[hit] = c + out[hit] / far[hit, None] * r * LID
+    thing = {**thing, "eyes": [{"center": face.leave(c).round(5).tolist(), "radius": round(r * face.size, 5)} for c, r in eyes]}
+    for k in ("skin", "hair"):
+        if k in d:
+            own = thing.get(k, {})
+            thing[k] = {**({"like": own} if isinstance(own, str) else own), **d[k]}
+    return {**mesh, "vertices": face.leave(q).round(5).tolist()}, thing
+
+
+def run(scene, spec, out) -> dict:
+    """장면의 얼굴을 고쳐 새 장면으로 남긴다. 새 메시는 곁의 .mesh.json이다."""
+    scene, out = Path(scene), Path(out)
+    s, d = read(scene), check(read(spec), str(spec))
+    rows = [i for i, t in enumerate(s.get("things", [])) if "marks" in t]
+    if len(rows) != 1:
+        raise FigureError(f"기준점(marks)이 적힌 얼굴이 하나여야 합니다: {len(rows)}개", "things")
+    t = s["things"][rows[0]]
+    mesh, thing = reface(read(scene.parent / Path(t["file"]).expanduser()), t, d)
+    side = out.with_suffix(".mesh.json")
+    side.write_text(json.dumps(mesh), encoding="utf-8")
+    s["things"][rows[0]] = {**thing, "file": side.name}
+
+    def moved(o, key):
+        if isinstance(o.get(key), str) and not Path(o[key]).expanduser().is_absolute():
+            o[key] = str((scene.parent / o[key]).resolve())
+    if scene.parent.resolve() != out.parent.resolve():                         # 다른 폴더로 남기면 곁의 파일을 찾을 수 있게 적는다
+        moved(s, "warp")
+        for i, o in enumerate(s["things"]):
+            moved(o, "locks")
+            if i != rows[0]:
+                moved(o, "file")
+    out.write_text(json.dumps(s, ensure_ascii=False), encoding="utf-8")
+    return {"out": str(out), "mesh": str(side), "vertices": len(mesh["vertices"])}
