@@ -82,6 +82,13 @@ class Paint(unittest.TestCase):
         gap = lambda **m: (lambda v: v[46:74, 46:74].mean() - v[spots].mean())(paint.paint(color, cells, share, ["ball"], style(brush=30, **m)).astype(float).mean(-1))
         self.assertGreater(gap(pattern=1), gap() + 3)
 
+    def test_spots_go_and_lines_stay(self):
+        v = np.ones((40, 40), "f4")
+        v[10:12, 10:12], v[25, 5:35] = 0, 0
+        out = paint.unspot(v, 6)
+        self.assertEqual(out[10, 10], 1)
+        self.assertEqual(out[25, 20], 0)
+
     def test_same_width_for_any_size(self):
         small, big = (paint.thickness(ball(s)[2][..., 0]) / s for s in (120, 240))
         self.assertAlmostEqual(small, big, delta=0.02)

@@ -110,6 +110,16 @@ def around(img: np.ndarray, how) -> np.ndarray:
     return img
 
 
+def unspot(img: np.ndarray, reach: int) -> np.ndarray:
+    """어느 쪽으로 재어도 reach(화소)보다 짧은 어두운 점을 둘레의 밝기로 메운다. 그보다 긴 선은 그 선이 뻗은 쪽에서 살아남는다."""
+    pad = [(reach, reach)] * 2 + [(0, 0)] * (img.ndim - 2)
+    wide_, kept = np.pad(img, pad, mode="edge"), []
+    for d in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        high = np.max([np.roll(wide_, (d[0] * k, d[1] * k), (0, 1)) for k in range(reach)], 0)
+        kept.append(np.min([np.roll(high, (-d[0] * k, -d[1] * k), (0, 1)) for k in range(reach)], 0))
+    return np.min(kept, 0)[reach:-reach, reach:-reach]
+
+
 def spread(img: np.ndarray, on: np.ndarray, sizes) -> np.ndarray:
     """on이 0인 자리를 가까운 칠의 색으로 메운다. 가장자리에서 바깥 색이 붓에 묻지 않게."""
     out, have = img.copy(), (on > 0.6).astype("f4")
@@ -229,7 +239,12 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
     if not tight.any():
         raise LightError("칠할 것이 그림 안에 없습니다.")
     level = middle(middle(np.clip(light / np.percentile(light[tight], 88), 0, 6) ** (1 / 2.2))).astype("f4")
-    plain, calm = broad(cells), level
+    plain, clean = broad(cells), much("even")
+    if clean.any():                                                      # 땀구멍의 그늘은 빛에도 바탕색에도 점으로 남는다
+        reach = max(int(max(thickness(shares[..., i]) for i, v in enumerate(ways) if v["even"]) / 25), 4)
+        level = level + (unspot(level, reach) - level) * clean
+        plain = plain + (unspot(plain, reach) - plain) * clean[..., None]
+    calm = level
     for _ in range(2):                                                   # 색과 면이 다른 곳의 빛은 섞지 않는다
         calm = gather(np.concatenate([np.minimum(calm, 1.5)[..., None] / 0.16, plain / 0.15, n / 0.25], -1), 4, 1.0, 3)[..., 0] * 0.16
 
