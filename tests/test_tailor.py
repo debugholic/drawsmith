@@ -159,6 +159,18 @@ class Tailor(unittest.TestCase):
         gain, top = w.arrays["round:fabric"][:, [11, 14, 17]] - before, press[:, :3]
         self.assertGreater(gain[top > .5].mean(), gain[top < .01].mean() + .1)                            # 접힌 등만 희어진다
 
+    def test_layered_cloth_does_not_fold(self):
+        arm, tall = Sleeve(), {"high": [[0, 1], [1, 1]]}
+        tube = {"panels": ["sleeve"], "along": ["shoulder", "elbow", "wrist"], "side": "left", "acts": [{"flex": [95]}]}
+        whole, patched = Worn(dict(arm.arrays)), Worn(dict(arm.arrays))
+        q = whole.corners("fabric")
+        lo, hi = q["sheet"].min() - .01, q["sheet"].max() + .01
+        crease(whole, {"tubes": [tube], "straight": .03}, arm)
+        crease(patched, {"tubes": [tube | {"layered": [{"panel": "sleeve", "inside": [[lo, .2], [hi, .2], [hi, .3], [lo, .3]]}]}], "straight": .03}, arm)
+        at = np.abs(q["height"] - .25) < .035                                # 덧댄 자리의 한가운데
+        self.assertGreater(np.abs(whole.arrays["press:fabric"][:, 3:][at]).max(), 1e-3)
+        self.assertLess(np.abs(patched.arrays["press:fabric"][:, 3:][at]).max(), 1e-3)
+
     def test_acts_name_every_joint(self):
         arm = Sleeve()
         with self.assertRaises(GarmentError) as e:

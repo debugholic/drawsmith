@@ -57,7 +57,7 @@ class Fader:
         n = lambda often, k: noise(q, often, self.seed + 60 + k)
         fine, long_ = n((1100, 60), 0), .55 * n((900, 14), 1) + .45 * n((420, 9), 2)
         self.worn += by * (.03 * fine + .016 * long_)
-        self.grain = np.clip(1 + by * (.10 * (fine + long_ + n((300, 300), 3)) + .08 * (n((420, 40), 4) + n((150, 40), 5)) + .14 * n((60, 46), 6)), .3, 1.8)
+        self.grain = np.clip(1 + by * (.10 * (fine + long_ + n((300, 300), 3)) + .08 * (n((420, 40), 4) + n((150, 40), 5)) + .04 * n((60, 46), 6)), .3, 1.8)
 
     def path(self, line, j: int) -> np.ndarray:
         return smooth(np.array(line, float) * [self.wide[j], 1])
@@ -83,16 +83,16 @@ class Fader:
         near_, i = Points(self.w.x).near(self.p.reshape(-1, 3), 4)
         k = 1 / (near_ + .0025) ** 2
         high = ((self.w.swell()[i] * k).sum(1) / k.sum(1)).reshape(-1, 3) / .0016
-        if "press:" + self.name in self.w.arrays:                             # crease가 셈한 접힘: 굴곡은 더하고, 꼭대기는 실 몇 올 폭으로 희어진다
+        if "press:" + self.name in self.w.arrays:                             # crease가 셈한 접힘: 등의 꼭대기만 희어진다. 굴곡의 옆면까지 밝히면 면이 뭉개져 보인다
             press = self.w.arrays["press:" + self.name]
-            high += press[:, 3:] / .0022
             q = np.stack([self.sheet, self.y], -1) + self.panel[:, None, None] * [3.1, .7]
             broken = np.clip(.72 + .55 * noise(q, (26, 34), self.seed + 77) + .25 * noise(q, (160, 150), self.seed + 78), .05, 1.35)
             line = press[:, :3] * broken * self.grain
+            side, deep = (.03, .16), (.02, .14)
         else:
-            line = 0
+            line, side, deep = 0, (.08, .36), (.025, .26)
         up, down, v = np.clip(high, 0, 1.3), np.clip(-high, 0, 1.3), self.worn
-        self.worn = v + table(d["high"], self.y) * (up * (.08 + .36 * np.clip(v, 0, .6)) - down * (.025 + .26 * np.clip(v, 0, .7)) + line * (.42 + .5 * np.clip(v, 0, .6)))
+        self.worn = v + table(d["high"], self.y) * (up * (side[0] + side[1] * np.clip(v, 0, .6)) - down * (deep[0] + deep[1] * np.clip(v, 0, .7)) + line * (.55 + .3 * np.clip(v, 0, .6)))
 
     def done(self) -> dict:
         self.worn = np.clip(self.worn, LOW, HIGH)

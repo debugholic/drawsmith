@@ -19,12 +19,12 @@ from .worn import Worn
 FORMAT = "drawsmith.tailor/1"
 STEPS = {"hang": {"held", "free", "girth", "extra", "gap", "cross", "down", "bend", "sharpen", "uneven", "seconds", "seed"},
          "fade": {"material", "keep", "base", "areas", "folds", "grain", "seed"},
-         "crease": {"material", "tubes", "stiff", "thick", "soft", "wide", "keep", "seed"},
+         "crease": {"material", "tubes", "stiff", "thick", "soft", "wide", "fold", "straight", "keep", "seed"},
          "collar": {"along", "stand", "leaf", "tip", "wide", "spread", "front", "lean", "thick", "stitch", "round", "snap", "material", "thread", "seconds", "seed"},
          "core": {"materials", "skin", "core", "worn", "bend", "scuffs", "look", "seed"}}
 NEED = {"hang": ("held", "free"), "fade": (), "crease": ("tubes",), "collar": ("along", "stand", "leaf"), "core": ("materials", "skin", "core")}
 PARTS = {("fade", "areas"): ({"panel", "side", "high", "across", "edge", "uneven"}, ("panel", "high")),
-         ("crease", "tubes"): ({"panels", "along", "side", "acts", "from", "to"}, ("panels", "along", "acts")),
+         ("crease", "tubes"): ({"panels", "along", "side", "acts", "from", "to", "layered"}, ("panels", "along", "acts")),
          ("core", "scuffs"): ({"material", "at", "size", "amount"}, ("at", "size"))}
 BODY = ("hang", "crease", "collar")                                                    # 몸에 부딪히는 일
 CLOTH = ("hang", "fade", "crease", "collar")                                           # 옷본의 자리를 알아야 하는 일

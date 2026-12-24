@@ -142,13 +142,13 @@ python3 -m drawsmith tailor jeans.npz --with worn.json --on body.json --over sho
 
 ```json
 {"format": "drawsmith.tailor/1", "rig": "rig.json", "steps": [
-  {"do": "crease", "tubes": [{"panels": ["front", "back"], "along": ["hip", "knee", "ankle"], "acts": [{"flex": [88, -85], "seated": true}, {"flex": [48, -60], "weight": 0.5}, {"flex": [7, -5], "bunch": 0.06}]}]},
+  {"do": "crease", "tubes": [{"panels": ["front", "back"], "along": ["hip", "knee", "ankle"], "acts": [{"flex": [88, -85], "seated": true}, {"flex": [48, -60], "weight": 0.5}, {"flex": [7, -5], "bunch": 0.06}]}], "stiff": 0.25, "thick": 0.0075, "fold": 0.019, "straight": 0.035, "wide": 0.0045},
   {"do": "hang", "held": 0.93, "free": 0.82, "girth": [[0.13, 0.49], [0.44, 0.52], [0.8, 0.69]], "extra": [[0.09, 0], [0.13, 0.03], [0.5, 0.045], [0.66, 0]]},
   {"do": "fade", "areas": [{"panel": "front", "high": [[0.3, 0], [0.5, 0.5], [0.7, 0.6], [0.8, 0]], "across": [[0, 0], [0.5, 1], [1, 0]]}], "folds": {"high": [[0.1, 0.5], [0.8, 1]]}}
 ]}
 ```
 
-- `crease`: 옷을 입고 움직인 자국입니다. 통(`tubes`)을 이루는 조각과 그 속의 관절(`along`)을 적고, `acts`에 굽힌 각을 적습니다. 앉고 걷고 선 자세에서 천이 접히는 자리를 셈해 남깁니다. 고양이수염을 손으로 긋지 않습니다.
+- `crease`: 옷을 입고 움직인 자국입니다. 통(`tubes`)을 이루는 조각과 그 속의 관절(`along`)을 적고, `acts`에 굽힌 각을 적습니다. 앉고 걷고 선 자세에서 천이 접히는 자리를 셈해 남깁니다. 고양이수염을 손으로 긋지 않습니다. 천이 두껍고 뻣뻣할수록 `stiff`, `thick`, `fold`, `straight`, `wide`를 키웁니다. 여러 겹이라 접히지 않는 자리는 `layered`에 적습니다.
 - `hang`: 붙든 높이(`held`) 아래를 제 무게로 다시 늘어뜨립니다. 얹힐 신발은 `--over`로 줍니다.
 - `fade`: 넓은 바램(`areas`), 접힌 등의 닳음(`folds`), 실마다 다른 결(`grain`)입니다. 자리는 조각의 (안쪽 0 ~ 바깥쪽 1, 높이 m)로 적습니다.
 - `collar`: 앞이 열린 목둘레(`along`)에 한 장으로 접히는 깃을 답니다. `stand`는 서는 높이, `leaf`는 접혀 내려오는 길이(m)입니다.

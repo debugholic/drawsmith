@@ -198,13 +198,32 @@ class Tube:
         out = np.outer((gone > SEAT[0]) & (gone < SEAT[1]), np.abs(turn - 270) < SPAN[1])
         return out | np.outer(np.abs(self.y - low - .005) < .012, np.abs(turn - 90) < SPAN[0])
 
+    def layered(self, items: list) -> np.ndarray:
+        """여러 겹이라 접히지 않는 자리(앞단추 덮개, 덧단)는 0, 나머지는 1. 옷본 위의 다각형으로 받는다."""
+        out = np.zeros((len(self.y), self.n))
+        t = np.arange(self.k) / self.k
+        for item in items:
+            line = np.array(item["inside"], float)
+            for i, j in enumerate(self.parts):
+                side = "right" if self.w.panels[j].endswith("~") else "left"
+                if j not in self.w.panel(item["panel"]) or item.get("side", side) != side:
+                    continue
+                a, b = self.edge[i]
+                x, y, on = a[:, None] + (b - a)[:, None] * (1 - t if i % 2 else t), self.y[:, None], False
+                for p, q in zip(line, np.roll(line, -1, 0)):
+                    if p[1] != q[1]:
+                        on = on ^ (((p[1] > y) != (q[1] > y)) & (x < p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1])))
+                out[:, i * self.k:(i + 1) * self.k] += on
+        return 1 - blur(np.minimum(out, 1), 1.2) if out.any() else 1 - out
+
     # ---------- 접힘 읽기
-    def read(self, shapes: list, acts: list, seed: int, soft: float, wide: float) -> None:
+    def read(self, shapes: list, acts: list, seed: int, soft: float, wide: float, straight: float = 0, fold: float = .0145, layered: list = ()) -> None:
         """(높이 high, 접힌 등의 꼭대기 crest, 골 deep)를 줄 × 칸으로 적어 둔다."""
         m, n, c = len(self.y), self.n, np.arange(self.n)
         c = np.minimum(c % self.k, self.k - c % self.k)
         i = np.arange(m)
         edge = np.clip((i - 5) / 8, 0, 1)[:, None] * np.clip((m - 6 - i) / 8, 0, 1)[:, None] * np.clip((c - 1) / 6, 0, 1)      # 솔기는 접히지 않는다
+        edge = edge * self.layered(layered)
         dy, dx = -ROW, float(self.round.mean() / n)
         high, crest = np.zeros((m, n)), np.zeros((m, n))
         more, total = [], np.sqrt(sum(a.get("weight", 1) ** 2 for a in acts))
@@ -214,8 +233,11 @@ class Tube:
             press = np.clip(1 + .55 * press / press.std(), .15, 2)            # 자리마다 눌린 세기가 다르다
             if act.get("seated"):                                             # 붙들린 칸의 테두리는 접힌 자국이 아니다
                 press = press * np.clip(1 - 1.6 * blur(self.seated().astype(float), 3), 0, 1)
-            a, h = np.clip(relief(x, 3.2), -.007, .007), blur(np.clip(relief(x, 2.2), -.007, .007), .6)
+            a, h = (np.clip(relief(x, k * fold / ROW), -.45 * fold, .45 * fold) for k in (1, .7))
+            h = blur(h, .6)
             press = press * across(a, dy, dx)
+            if straight:
+                a, h = (pulled(v, dy, dx, straight) for v in (a, h))
             high += by / total * a * press * edge
             more.append((h, by / max(a.get("weight", 1) for a in acts), press * edge))
         up = 4                                                                # 등의 꼭대기는 실 몇 올 폭이라 네 배 촘촘한 칸에서 찾는다
@@ -228,7 +250,7 @@ class Tube:
             l = (gxx + gyy) / 2 - np.sqrt(((gxx - gyy) / 2) ** 2 + gyx ** 2)
             th = .5 * np.arctan2(2 * gyx, gxx - gyy) + np.pi / 2
             off = np.abs(gx * np.cos(th) + gy * np.sin(th)) / np.maximum(-l, 1e-3)
-            line = np.exp(-(off / wide) ** 2) * np.clip((-l - 6) / 45, 0, 1) ** .7 * (l < 0) * np.clip(a / .0011 - .25, 0, 1)      # 얕은 떨림은 닳지 않는다
+            line = (.72 * np.exp(-(off / wide) ** 2) + .28 * np.exp(-(off / wide / 2.4) ** 2)) * np.clip((-l - 6) / 45, 0, 1) ** .7 * (l < 0) * np.clip(a / .0011 - .25, 0, 1)      # 얕은 떨림은 닳지 않는다
             fine = np.maximum(fine, by * line * np.clip(finer(press, up), 0, 1.3))
         self.high, self.crest = blur(high, soft), fine
         self.up = up
@@ -249,6 +271,22 @@ def across(a: np.ndarray, dy: float, dx: float) -> np.ndarray:
     gy, gx = slope(a, dy, dx)
     yy, xx = blur(gy * gy, 3.5), blur(gx * gx, 3.5)
     return ease(.30, .72, yy / (xx + yy + 1e-9))
+
+
+def pulled(a: np.ndarray, dy: float, dx: float, long_: float, ways: int = 36) -> np.ndarray:
+    """굽은 접힘을 곧게 편다. 뻣뻣한 천은 휘며 접히지 못하고 곧은 금으로 꺾인다. 자리마다 long_ m쯤을 곧게 훑어 가장 잘 맞는 쪽의 값을 쓴다."""
+    m, n = a.shape
+    pad = int(2.5 * long_ / abs(dy)) + 1
+    b = np.pad(a, ((pad, pad), (0, 0)))
+    y, x = np.fft.fftfreq(m + 2 * pad, abs(dy))[:, None] * 2 * np.pi, np.fft.fftfreq(n, dx)[None] * 2 * np.pi
+    f, best, out = np.fft.fft2(b), np.zeros(b.shape), np.zeros(b.shape)
+    for th in np.arange(ways) * np.pi / ways:
+        go, by = np.cos(th) * x + np.sin(th) * y, np.cos(th) * y - np.sin(th) * x
+        v = np.fft.ifft2(f * np.exp(-(go * long_) ** 2 / 2 - (by * .0016) ** 2 / 2)).real
+        on = np.abs(v) > best
+        best[on], out[on] = np.abs(v[on]), v[on]
+    out = blur(out[pad:-pad], .5)
+    return out * np.sqrt((a * a).mean() / max((out * out).mean(), 1e-18))    # 곧게 펴며 낮아진 만큼 되돌린다
 
 
 def finer(a: np.ndarray, up: int) -> np.ndarray:
@@ -286,7 +324,7 @@ def crease(w: Worn, step: dict, body) -> dict:
     keep = lambda y: table(step["keep"], y) if step.get("keep") else np.ones(np.shape(y))
     for tube, item, own in tubes:
         n = len(item["acts"])
-        tube.read(shapes[:n], item["acts"], own, step.get("soft", 1.2), step.get("wide", .0011))
+        tube.read(shapes[:n], item["acts"], own, step.get("soft", 1.2), step.get("wide", .0011), step.get("straight", .02), step.get("fold", .0145), item.get("layered", ()))
         shapes = shapes[n:]
         m = np.isin(c["panel"], tube.parts)
         x, y, p, e = q[m][..., 0], q[m][..., 1], part[m], .001
