@@ -453,6 +453,17 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 재질 `hair`는 빛이 올의 겉에서 튀는 몫, 뚫고 지나는 몫, 속에서 한 번 되튀는 몫을 따로 셈한다(Marschner 2003, Chiang 2016). 불투명한 막대로 셈하면 다발이 검은 덩어리가 된다. 빛을 먹지 않는 올은 받은 빛을 그대로 돌려준다(시험).
 - 덩어리를 빚어 그 속을 올로 채우는 방법은 특허(US 9177421)가 있어 쓰지 않는다.
 
+#### D-34 자세 (2026-12-24 확정, 스펙 v3.2.0)
+빛 엔진으로 그릴 몸과 얼굴을 같은 뼈로 함께 돌리고, 얼굴 둘레가 제 뼈에서 벗어나지 않았는지 재어 벗어나면 파일을 내지 않는다(`pose`). 뼈 파일(`drawsmith.bones/1`)은 뼈의 이음, 몸통을 높이로 나눌 자리, 뻗은 것의 관절, 얼굴이 붙는 뼈를 적고, 돌림 파일(`drawsmith.turns/1`)은 이번 자세의 각과 끝이 닿을 자리를 적는다. 도구는 부위 이름과 치수를 갖지 않는다.
+
+- 까닭: 얼굴을 따로 지어 몸에 붙이면 두 메시의 경계가 뼈의 경계와 어긋난다. 높이로만 몫을 나누면 고개를 돌릴 때 둘레의 낮은 앞쪽이 아래 뼈를 따라가, 좌우가 같은 얼굴도 한쪽이 튀어나온다. 눈으로는 자주 놓치므로 도구가 잰다.
+- 얼굴의 몫은 둘레에서 잰 높이로 나눈다(`parts`의 `ease`). 둘레는 낮은 앞점에서 뒤로 올라가는 비스듬한 면이다. 둘레까지는 제 뼈만 따르고, 비틀림은 그 밑에서만 생긴다.
+- 자동 검사: 자세를 잡은 얼굴을 제 뼈의 자리로 되돌려 지은 모양과 견준다. 둘레와 그 밑 살(`under`)이 `most` mm 넘게 벗어나거나 좌우 폭의 차이가 그만큼 늘면 종료 코드 1이고 파일을 남기지 않는다. 지은 얼굴이 처음부터 좌우가 다른 것은 잘못으로 치지 않는다.
+- 몸통의 몫은 위 뼈부터 남은 것을 나누어 가져 더하면 어디서나 1이다. 1이 아니면 띠가 겹치는 자리의 살이 부푼다.
+- 뻗은 것(`limbs`)은 끝이 닿을 자리(`at`)와 가운데가 향할 쪽(`pole`)으로 푼다. 몫은 메시 위에서 번지게 해 이음매를 부드럽게 하고, 몸마다 한 번만 셈해 `$DRAW_WORK`에 둔다.
+- 얼굴이 붙은 뼈를 돌리면서 얼굴 파일을 주지 않으면 재지 못했다고 알린다.
+- 근육이 자세에 따라 바뀌는 몸은 `figure`(D-25)가 맡는다. `pose`는 이미 지은 메시를 옮기기만 한다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -466,6 +477,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
 | light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사진·그림·명암 마무리 (D-27, D-28, D-29, D-30, D-31, D-33) | geometry |
 | cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32) | light |
+| pose | 뼈 파일, 몸과 얼굴을 함께 돌리기, 둘레 검사 (D-34) | light |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
 
@@ -487,6 +499,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `shape.py`, `image.py`, `command.py` |
 | cloth | `drawsmith/cloth/` | 옷 입히기 (D-32) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `command.py` |
+| pose | `drawsmith/pose/` | 자세와 둘레 검사 (D-34) | `bones.py`, `bend.py`, `figure.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
 | data | `data/` | 번들 폰트 | `fonts/` |
@@ -511,6 +524,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith light <장면 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--as photo\|drawing\|tone\|shape] [--save-cells NPZ \| --cells NPZ] --json` | 빛을 계산한 그림 (D-27) |
 | `drawsmith skins <장면 파일> -o <그림> [--try 이름,…] [light와 같은 옵션] --json` | 살갗만 바꾼 그림을 한 줄로 (D-27) |
+| `drawsmith pose <뼈 파일> <돌림 파일> --body <몸 파일> [--face <얼굴 파일>] -o <이름> --json` | 몸과 얼굴을 함께 돌리고 얼굴 둘레를 잰다 (D-34) |
 | `drawsmith wear <옷 파일> --on <몸 파일> -o <NPZ> [--over NPZ]... [--size m] --json` | 옷 입히기와 자동 검사 (D-32) |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
@@ -733,3 +747,4 @@ graph TD
 | 2026-12-22 | 개발 | tools/poseeditor `build.py --start 근육량,체지방`: 처음 뜨는 몸을 근육 자료를 고치지 않고 정함. | 총사령관 | 처음 뜨는 몸이 너무 평범해서 |
 | 2026-12-22 | 설계·개발 | D-25, D-26: 몸 셈을 편집기 화면 코드에서 떼어 `drawsmith/engine/` 하나로 두고, 그림 도구에 `figure`(입체 몸)와 `sketch`(선 뽑기) 명령을 더함. 편집기는 같은 엔진을 이어 붙여 씀. | 총사령관 | 그림 도구가 스스로 몸을 만들고 그것으로 그리게 하려고 |
 | 2026-12-24 | 개발 | 맥에만 있던 작업을 main에 모음. `sketch`에 열린 가장자리·박음선(`border`)과 덩어리 이음 자리의 법선 잇기, `figure`에서 곧게 편 팔다리의 굽힘 쪽을 굽힘 축에서 구함(`bend_side`), `muscle.js`가 줄인 형식(`Dq`)과 온몸에 거는 고르기(`all`)를 읽음. | 총사령관 | 그림 기능을 한 곳에 모으려고. 곧게 편 팔다리에서 반올림 찌꺼기를 따라 뿌리 관절이 통째로 돌아감 |
+| 2026-12-24 | 설계·개발 | D-34 자세 확정. 명령 `pose`, `drawsmith/pose/` 추가 | 사용자 | 얼굴 둘레가 아래 뼈를 따라가 한쪽 턱이 튀어나오던 잘못을 그리기 전에 막는다 |

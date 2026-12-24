@@ -78,6 +78,20 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 - 묶은 머리는 `"ties": [{"at": [180, 48, 1], "out": [180, 30], "tail": 38}]`로 매듭을 두고, 묶을 획에 `"tie": 1`(매듭의 차례)을 적습니다. `roll`(cm)을 적으면 꼬리를 말아 올리고, `wide`, `full`, `bend`는 조인 굵기, 꼬리의 굵기, 꺾이는 거리입니다.
 - `wind`는 바람이 부는 쪽과 세기(장면 좌표), `wet`은 젖은 정도(0~1), 획의 `curl`은 감기는 반지름(cm)입니다.
 
+## 자세
+
+몸과 따로 지은 얼굴을 같은 뼈로 함께 돌립니다. 돌린 뒤 얼굴 둘레가 지은 모양에서 벗어났으면 그림을 뽑기 전에 멈추고, 몇 mm 벗어났는지 알려 줍니다(D-34).
+
+```
+python3 -m drawsmith pose bones.json turns.json --body body.json --face face.json -o posed
+```
+
+`posed.json`·`posed.npz`(몸), `posed.face.json`·`posed.mesh.json`(얼굴)이 나옵니다. 몸은 `wear --on`에, 얼굴은 장면의 `things`에 그대로 씁니다.
+
+- 뼈 파일(`drawsmith.bones/1`): `bones`(이름, 부모, 도는 자리), `stack`(몸통을 높이로 나누는 자리), `limbs`(뻗은 것의 관절과 살의 번호), `parts`(얼굴이 붙는 뼈, 둘레의 낮은 점과 뒤쪽 점, `ease`, `check`).
+- 돌림 파일(`drawsmith.turns/1`): `turns`에 뼈마다 `yaw`, `pitch`, `roll`(도), `limbs`에 끝이 닿을 자리 `at`과 가운데가 향할 쪽 `pole`.
+- `둘레의 살이 뼈에서 … 벗어났습니다`가 나오면 `parts`의 `ease`를 더 아래로 내립니다.
+
 ## 옷
 
 옷 파일 하나로 옷본, 바느질, 물 빠짐까지 정하고 `wear`로 몸에 입힙니다. 몸 파일에는 관절 자리(`joints`)가 있어야 하고, 어느 관절에 두르는지는 옷 파일의 `rig`가 가리키는 두르기 파일이 정합니다.
