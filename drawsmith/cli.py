@@ -171,6 +171,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--with", dest="spec", required=True, metavar="손톱파일", help="drawsmith.nails/1")
     s.add_argument("-o", "--out", required=True, metavar="사물파일", help="장면에 object로 놓는다")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("reface", help="장면에 있는 얼굴의 기준점을 옮겨 새 얼굴로 고친다 (D-41)")
+    s.add_argument("scene", metavar="장면파일")
+    s.add_argument("--with", dest="spec", required=True, metavar="고침파일", help="drawsmith.reface/1")
+    s.add_argument("-o", "--out", required=True, metavar="새장면파일", help="새 메시는 곁의 .mesh.json에 남는다")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("gauge", help="몸을 기준에 견주어 잰다. 벗어난 것이 있으면 종료 코드 4 (D-37)")
     s.add_argument("body", metavar="몸파일")
     s.add_argument("--with", dest="spec", required=True, metavar="기준파일", help="drawsmith.gauge/1")
@@ -484,6 +489,22 @@ def _run_nails(args) -> int:
         for h in info["hands"]:
             print("손끝마디의 너비: " + ", ".join(f"{w:g}" for w in h["widths"]))
         print(f"nails: {info['count']}개 → {info['out']}")
+    return 0
+
+
+def _run_reface(args) -> int:
+    """장면의 얼굴을 고쳐 새 장면으로 (D-41). 성공하면 0, 파일·값 오류면 1."""
+    from drawsmith.figure import reface
+    from drawsmith.figure.figure import FigureError
+
+    try:
+        info = reface.run(args.scene, args.spec, args.out)
+    except FigureError as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "reface", **info}, ensure_ascii=False))
+    else:
+        print(f"reface: 정점 {info['vertices']}개 → {info['out']}, {info['mesh']}")
     return 0
 
 
@@ -1306,6 +1327,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_blend(args)
     if args.command == "nails":
         return _run_nails(args)
+    if args.command == "reface":
+        return _run_reface(args)
     if args.command in ("resize", "gauge"):
         return _run_resize(args)
     if args.command == "sketch":

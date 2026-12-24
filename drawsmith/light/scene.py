@@ -20,16 +20,17 @@ import numpy as np
 
 from drawsmith.geometry.camera import Camera
 
-from . import body, building, facade, image, object as thing, shape, skin, sky, town, tree
+from . import body, building, facade, image, object as thing, shape, skin, sky, town, tree, warp
 from .engine import KINDS, MAT, Light, LightError
 from .surface import MATERIALS
 
 FORMAT = "drawsmith.scene/1"
-KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times"}
+KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times", "warp"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
           "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth", "frame"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
           "town": {"seed"}, "garment": {"file", "body", "skin", "between", "seed", "at", "turn"}, "object": {"file", "at", "turn"}}
+WARPED = {"mesh", "garment", "object"}         # 장면의 warp를 따라 휘는 것. 항목에 "warp": false를 적으면 그대로 둔다
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
 SKY = {"sun", "haze", "gain", "even"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
@@ -94,11 +95,12 @@ class Scene:
         for i, t in enumerate(d["things"]):
             if not isinstance(t, dict) or t.get("use") not in THINGS:
                 raise LightError(f"use는 {', '.join(THINGS)} 가운데 하나여야 합니다.", f"things[{i}]")
-            known(t, THINGS[t["use"]] | {"use"}, f"things[{i}]")
+            known(t, THINGS[t["use"]] | {"use"} | ({"warp"} if t["use"] in WARPED else set()), f"things[{i}]")
         self.d, self.meshes, self.worn, self.made, self.objects = d, {}, {}, {}, {}
         self.photo, self.drawing = {**PHOTO, **d.get("photo", {})}, {**DRAWING, **d.get("drawing", {})}
         if type(self.drawing["fine"]) is not int or not 1 <= self.drawing["fine"] <= 4:
             raise LightError("fine은 1부터 4까지의 정수여야 합니다.", "drawing.fine")
+        self.warp = warp.Warp(self.path.parent / Path(d["warp"]).expanduser()) if "warp" in d else None      # 비례를 바꾸는 휨 (D-40)
         self.without: list[str] = []                    # 화풍이 그리지 않는 털의 재질. 장면은 그대로 두고 넣지만 않는다
         self.mats = layer(layer(layer(MATERIALS, self._garments()), self._objects()), d.get("materials", {}))
         for name, m in self.mats.items():
@@ -217,7 +219,10 @@ class Scene:
         boxes = []
         for t in (t for t in self.d["things"] if t["use"] == "mesh"):
             r, move = self.place(t)
-            p = body.turned(np.asarray(self.mesh(t["file"])["vertices"], float)) * t.get("unit", 0.24) @ r.T + move
+            p = body.turned(np.asarray(self.mesh(t["file"])["vertices"], float)) * t.get("unit", 0.24)
+            if self.warp and t.get("warp", True):
+                p = self.warp(t.get("material", "skin"), p)[:, :3]
+            p = p @ r.T + move
             boxes.append((p.min(0) + [-0.01, -0.01, 0.005], p.max(0) + 0.01))
         return spot, boxes
 
@@ -345,6 +350,8 @@ class Scene:
             shapes = [model.triangles()]
         else:
             shapes = [{"building": building.building, "tree": tree.tree, "car": town.car}[use](**more)]
+        if self.warp and use in WARPED and t.get("warp", True):
+            shapes = self.warp.shapes(shapes)
         return shapes, [(i, *t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for i in range(len(shapes))], lamps
 
     def flat(self, marks: dict) -> np.ndarray:
