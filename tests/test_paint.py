@@ -146,6 +146,20 @@ class Paint(unittest.TestCase):
         self.assertGreater(big[:16].min(), 240)                                   # 덩어리 밖의 종이에는 획이 없다
         np.testing.assert_array_equal(big, draw(2))
 
+    def test_tip_reaches_down_from_hanging_ends_only(self):
+        n = 100
+        cover = np.zeros((n, n), "f4")
+        cover[20:60, 30:70] = 1
+        way = np.stack([-cover, 0 * cover, cover, cover], -1)                     # 세로로 누웠고 모두 끝에 가깝다
+        white, ink = np.ones((n, n, 3), "f4"), np.zeros((n, n, 3), "f4")
+        p = {**paint.PEN, "tip": 500}
+        img = paint.tufts(white, cover, way, ink, ink, p, 40, 1)[..., 0]
+        self.assertLess(img[64:, :].min(), 0.2)                                   # 아래로 나간다
+        self.assertGreater(img[:18].min(), 0.95)                                  # 위와 옆으로는 나가지 않는다
+        self.assertGreater(img[25:50, :24].min(), 0.95)
+        way[..., 3] = 0                                                           # 뿌리 쪽이면 긋지 않는다
+        np.testing.assert_array_equal(paint.tufts(white, cover, way, ink, ink, p, 40, 1), white)
+
     def test_edge_is_heavy_above_and_light_below(self):
         color, cells, share, _ = ball()
         img = paint.paint(color, cells, share, ["ball"], style(line=0, edge={"wide": 60, "under": 0.2, "ink": [0, 0, 0]}), zoom=2).astype(int).sum(-1)
@@ -158,7 +172,7 @@ class Paint(unittest.TestCase):
         """한 화소에만 옅게 새어 든 뒤의 것은 메우고, 여러 화소에 걸친 것은 둔다."""
         color, cells, share, _ = ball()
         shares = np.concatenate([share, 0 * share], -1).astype("f4")
-        shares[60, 60], shares[70:73, 60] = (0.94, 0.06), (0.7, 0.3)
+        shares[60, 60], shares[66:78, 60] = (0.94, 0.06), (0.7, 0.3)
         ways = [paint.way_of(paint.recipe(style()), "ball")] * 2
         _, _, out = paint.sealed(color, cells, shares, ways)
         np.testing.assert_allclose(out[60, 60], [1, 0], atol=1e-6)
@@ -287,6 +301,14 @@ class Commands(unittest.TestCase):
             self.assertGreater((way[..., 0] * want).max(), 0.95)
             self.assertGreater((way[..., 0] * want).min(), -0.01)
             self.assertLess(np.abs(way[..., 1]).max(), 0.2)
+        chain = [[x / 10, 0, 0.5, (x + 1) / 10, 0, 0.5, 0.03, 0.03] for x in range(-5, 5)]                    # 왼쪽이 뿌리인 올 하나
+        scene.put = lambda t, where: ([{"concrete": np.float32(chain + chain)}], [(0, 0, 0, 0, 0, 1, 0)], [])
+        scene.made.clear()
+        way = scene.flow(*scene.view(1, [0, 0, 1, 1]))
+        late = np.where(way[..., 2] > 0.9, way[..., 3], np.nan)
+        col = np.nanmean(late[:, np.isfinite(late).any(0)], 0)
+        self.assertLess(col[:3].mean(), 0.2)
+        self.assertGreater(col[-3:].mean(), 0.8)
 
     def test_errors_say_where(self):
         code, info = self.run_cli("paint", "없음.npz", "--style", self.put("y.json", {"format": "drawsmith.style/1"}), "-o", str(self.dir / "a.png"))

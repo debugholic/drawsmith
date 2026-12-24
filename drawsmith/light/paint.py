@@ -23,25 +23,26 @@ from .finish import broad
 from .image import blur, middle, resize, wide
 from .strands import LUMA, comb, smooth, thickness, trace
 
-PART = {"cuts": [0.2, 0.42, 0.62, 0.82], "tones": [0.08, 0.3, 0.52, 0.76, 0.96], "soft": 0.03, "keep": 0.4, "by": "light", "thin": 0, "comb": 0, "strand": 0, "mass": 0, "pen": None, "edge": None, "range": [3, 88], "even": 0, "bright": 1.15,
+PART = {"cuts": [0.2, 0.42, 0.62, 0.82], "tones": [0.08, 0.3, 0.52, 0.76, 0.96], "soft": 0.03, "keep": 0.4, "by": "light", "thin": 0, "comb": 0, "strand": 0, "mass": 0, "pen": None, "edge": None, "range": [3, 88], "even": 0, "iron": 0, "bright": 1.15,
         "shade": [[0, [80, 80, 80]], [0.5, [175, 175, 175]], [1, [255, 255, 255]]],
         "vivid": 1.05, "brush": 6.5, "gloss": 0, "gloss_from": 1.15, "gloss_soft": 0, "gloss_rough": 0, "pattern": 0, "line": 1, "fold": 0, "valley": 0, "rim": 0}
 """부분 하나를 칠하는 법의 기본값.
 cuts = 명암을 끊는 자리(0 = 가장 어두운 곳, 1 = 밝은 곳), tones = 끊긴 단마다의 밝기(cuts보다 하나 많음), soft = 단 사이의 무름, keep = 본래의 부드러운 굴곡을 남기는 몫,
 by = 명암을 읽는 곳(light = 받은 빛, color = 바탕색까지 든 밝기. 털처럼 올 하나하나가 명암인 것에 쓴다), thin = 올 사이로 밑이 비치는 성긴 것(1). 밑의 부분에서 올의 색을 걷어 내고, 올 하나하나를 뭉개지 않고 얹는다, comb = 올의 밝기를 결 따라 고르는 길이(부분 두께의 천분율. by가 color일 때), strand = 고른 뒤에도 남길 낱올의 몫(0~1), mass = 튀는 올을 걷고 다발을 덩어리로 뭉치는 폭(부분 두께의 천분율. 0이면 올 그대로), pen = 그 위에 가는 붓으로 획을 긋는 법(PEN. 없으면 긋지 않는다), edge = 둘레를 가는 붓으로 긋는 법(EDGE. 없으면 line대로 긋는다),
-range = 가장 어두운 곳과 밝은 곳으로 볼 자리(그 부분의 화소를 밝기로 줄 세운 백분율), even = 바탕색의 잔무늬를 지우는 몫(0~1. 땀구멍처럼 그림에서는 얼룩이 되는 것), bright = 바탕색을 밝히는 배수(사진기의 노출처럼, 재질의 본디 색은 눈에 보이는 것보다 어둡다),
+range = 가장 어두운 곳과 밝은 곳으로 볼 자리(그 부분의 화소를 밝기로 줄 세운 백분율), iron = 바탕색의 잔물결을 고르는 폭(부분 두께의 천분율. 짜임이 화소와 어긋나 생긴 동심원 같은 것을 지운다), even = 바탕색의 잔무늬를 지우는 몫(0~1. 땀구멍처럼 그림에서는 얼룩이 되는 것), bright = 바탕색을 밝히는 배수(사진기의 노출처럼, 재질의 본디 색은 눈에 보이는 것보다 어둡다),
 shade = 밝기마다 바탕색에 곱하는 색(0~255), vivid = 색의 짙기, brush = 붓의 크기(부분 두께의 천분율), gloss·gloss_from = 반짝임의 세기와 시작하는 밝기, gloss_soft = 반짝임이 퍼지는 폭(부분 두께의 천분율. 0이면 거울처럼 또렷함),
 gloss_rough = 겉의 잔 굴곡이 반짝임을 깨는 정도(0~1), pattern = 점과 줄무늬처럼 붓질에 뭉개진 바탕무늬를 되살리는 몫(0~1),
 line = 겉과 경계의 선, fold = 접힌 자리의 선, valley = 어두운 골의 선, rim = 가장자리에 걸리는 뒷빛."""
-PEN = {"wide": 2.5, "long": 300, "full": 1, "vary": 0.2, "over": 0.15, "dark": 0.15, "light": 0.1, "strength": 0.8, "wash": 0.35, "ink": 0, "calm": 8}
+PEN = {"wide": 2.5, "long": 300, "full": 1, "vary": 0.2, "over": 0.15, "dark": 0.15, "light": 0.1, "strength": 0.8, "wash": 0.35, "ink": 0, "calm": 8, "tip": 0}
 """가는 붓. 올마다가 아니라 결을 따라 손으로 그은 획이다. 양 끝이 가늘고, 덩어리의 끝을 조금 넘어가 가장자리를 톱니 대신 붓끝으로 맺는다.
 wide = 획의 굵기(line의 width와 같은 단위), long = 획의 길이(그 부분 두께의 천분율. thin인 부분은 털 한 올이라 wide와 같은 단위), full = 획이 덮는 겹, vary = 획마다 밝기가 다른 정도, over = 끝을 넘어가는 몫(획 길이의 비),
 dark·light = 짙은 획과 밝은 획의 몫(0~1), strength = 물감의 짙기, wash = thin인 부분에서 획을 긋기 전에 엷게 깔아 두는 물감의 짙기,
-ink = 획의 색에서 그 부분의 가장 짙은 그늘색이 차지하는 몫(0이면 바닥의 색을 따라가고, 1이면 밝은 곳에서도 짙은 먹 한 가지), calm = 획의 방향과 둘레를 고르는 폭(wide와 같은 단위). 클수록 옆 가닥과 나란하고 윤곽이 매끈하다."""
-EDGE = {"wide": 8, "under": 0.3, "long": 12, "strength": 0.9, "ink": None, "calm": 6, "over": 0.1, "out": 0}
+ink = 획의 색에서 그 부분의 가장 짙은 그늘색이 차지하는 몫(0이면 바닥의 색을 따라가고, 1이면 밝은 곳에서도 짙은 먹 한 가지), calm = 획의 방향과 둘레를 고르는 폭(wide와 같은 단위). 클수록 옆 가닥과 나란하고 윤곽이 매끈하다,
+tip = 아래로 늘어진 끝에서 갈래를 뾰족하게 빼는 길이(그 덩어리 두께의 천분율. 0이면 뭉툭하게 둔다)."""
+EDGE = {"wide": 8, "under": 0.3, "long": 12, "strength": 0.9, "ink": None, "calm": 6, "over": 0.1, "out": 0, "fringe": 1}
 """부분의 둘레를 세필로 긋는 법. 경계마다 고르게 서는 line 대신, 둘레를 따라가며 겹쳐 그은 획이라 굵기가 자리마다 달라진다. 값이 같은 부분들은 한 덩어리로 보고 그 바깥 둘레만 긋는다.
 wide = 위쪽 둘레의 굵기(그 덩어리 두께의 천분율이라 멀리서 본 그림에서도 같은 비례로 가늘어진다), under = 아래쪽 둘레가 그것의 몇 배인지(1이면 고름), long = 획의 길이(wide의 배수), strength = 물감의 짙기, ink = 색(0~255. 없으면 그 부분의 가장 짙은 그늘색), calm = 둘레를 고르는 폭(wide와 같은 단위),
-over = 뾰족한 모서리에서 획이 넘어가는 몫, out = 1이면 빈 종이와 맞닿은 둘레만 긋는다."""
+over = 뾰족한 모서리에서 획이 넘어가는 몫, out = 1이면 빈 종이와 맞닿은 둘레만 긋는다, fringe = 이 부분에 바싹 난 성긴 올을 남기는 몫(0~1)."""
 LINE = {"width": 2.8, "strength": 0.86, "ink": [75, 75, 75], "press": 0.4}
 """선. width = 굵기(그림 속 덩어리 두께의 천분율), ink = 그 자리 색에 곱하는 색, press = 손의 힘이 달라지는 폭."""
 AIR = {"warm": 0, "warm_color": [255, 255, 255], "warm_at": [0.95, -0.02], "vignette": 0, "vivid": 1.0, "rim_from": [-0.9, 0.5], "rim_color": [255, 255, 255]}
@@ -137,10 +138,10 @@ def unspot(img: np.ndarray, reach: int) -> np.ndarray:
 
 
 def sealed(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, ways: list) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """면과 면의 이음매로 새어 든 빛줄기 한둘을 메운다. 둘레 아홉 칸에 같은 것이 없는 옅은 몫은 거기 있는 것이 아니라 뒤의 것이 비친 것이다."""
+    """면과 면의 이음매로 새어 든 빛줄기 한둘을 메운다. 한 칸이나 두 칸 밖의 둘레에 같은 것이 없는 옅은 몫은 거기 있는 것이 아니라 뒤의 것이 비친 것이다."""
     def lone(a):                                                         # 옅고, 둘레에는 없다
-        near = np.max([np.roll(a, (j, i), (0, 1)) for j in (-1, 0, 1) for i in (-1, 0, 1) if j or i], 0)
-        return (a > 0) & (a < 0.35) & (near < 0.01)
+        ring = lambda k: np.max([np.roll(a, (j, i), (0, 1)) for j in range(-k, k + 1) for i in range(-k, k + 1) if max(abs(j), abs(i)) == k], 0)
+        return (a > 0) & (a < 0.35) & (np.minimum(ring(1), ring(2)) < 0.01)
 
     shares, color, cells = shares.copy(), color.copy(), cells.copy()
     whole, seam = shares.sum(-1), np.zeros(cells.shape[:2], bool)
@@ -283,6 +284,48 @@ def drawn_out(a: np.ndarray, reach: int) -> np.ndarray:
     return a * smooth(0.35, 0.6, best / np.maximum(around(a, np.maximum), 0.05))
 
 
+def tufts(img: np.ndarray, cover: np.ndarray, way: np.ndarray, base: np.ndarray, look: np.ndarray, p: dict, thick: float, seed: int) -> np.ndarray:
+    """덩어리의 끝을 갈래마다 붓끝처럼 뺀다. 결이 둘레를 뚫고 아래로 나가는 자리에서만 긋고, 옆으로 스치는 둘레는 그대로 둔다. base = 덩어리의 색, look = 가는 획의 색."""
+    r, long, count = np.random.default_rng(seed), thickness(cover) * p["tip"] / 1000, 10
+    if long < 3:
+        return img
+    s = blur(cover.astype("f4"), max(thick * p["calm"] / 2000, 2.0))
+    gy, gx = np.gradient(s)
+    steep = np.maximum(np.hypot(gx, gy), 1e-6)
+    flow = blur(way[..., :2].astype("f4"), max(long / 12, 1.5))
+    turn = 0.5 * np.arctan2(flow[..., 1], flow[..., 0])
+    dx, dy = np.cos(turn), np.sin(turn)
+    down = np.where(dy < 0, -1, 1)
+    dx, dy = dx * down, dy * down
+    late = 1                                                             # 뿌리가 난 쪽의 둘레는 끝이 아니다
+    if way.shape[-1] > 3:
+        near = [wide(way[..., c:c + 1].astype("f4"), max(long / 8, 2))[..., 0] for c in (3, 2)]
+        late = near[0] / np.maximum(near[1], 1e-3)
+    out = -(dx * gx + dy * gy) / steep                                   # 1이면 곧게 뚫고 나간다
+    ys, xs = np.nonzero((np.abs(s - 0.5) < steep * 0.7) & (steep > 0.004) & (out > 0.45) & (dy > 0.5) & (late > 0.62))
+    n = int(len(xs) / max(long * 0.035, 1))
+    if n < 1:
+        return img
+    k = r.integers(0, len(xs), n)
+    j, i = ys[k], xs[k]
+    d, size = np.stack([dx[j, i], dy[j, i]], 1), long * r.uniform(0.35, 1, n) * smooth(0.4, 0.85, out[j, i])
+    bend = r.normal(0, 0.06, n)[:, None] * np.stack([-d[:, 1], d[:, 0]], 1)
+    t = np.linspace(0, 1, count)[None, :, None]
+    start = np.stack([i, j], 1) - d * (size * 0.8)[:, None]
+    path = start[:, None] + (d[:, None] * t + bend[:, None] * t * t) * (size * 1.8)[:, None, None]
+    half = (long * 0.05 * r.uniform(0.6, 1.2, n))[:, None] * (1 - t[..., 0]) ** 0.8 * smooth(0, 0.35, t[..., 0])
+    a, b = np.clip((start[:, 1]).astype(int), 0, s.shape[0] - 1), np.clip(start[:, 0].astype(int), 0, s.shape[1] - 1)
+    body = np.concatenate([np.clip(base[a, b] * np.exp(r.normal(0, 0.06, n))[:, None], 0, 1), np.full((n, 1), 1.0)], 1)
+    line = np.concatenate([look[a, b], np.full((n, 1), p["strength"])], 1)
+    thin = np.minimum(half, max(thick * p["wide"] / 2000, 0.4) * 0.8)
+    side = np.stack([-d[:, 1], d[:, 0]], 1)[:, None] * (half * r.uniform(-0.8, 0.8, (n, 1)))[..., None]
+    paths, widths, inks = np.stack([path, path + side], 1), np.stack([half, thin], 1), np.stack([body, line], 1)         # 갈래 하나마다 그 위에 가는 올 하나
+    paths, widths, inks = (np.ascontiguousarray(v.reshape(2 * n, *v.shape[2:]), "f4") for v in (paths, widths, inks))
+    img = np.ascontiguousarray(img, "f4").copy()
+    brushes().pen(img.shape[1], img.shape[0], ptr(img), 2 * n, count, ptr(paths), ptr(widths), ptr(inks))
+    return img
+
+
 def border(img: np.ndarray, share: np.ndarray, cover: np.ndarray, tone: np.ndarray, p: dict, thick: float, seed: int, way: np.ndarray | None = None) -> np.ndarray:
     """share(부분이 차지한 몫)의 둘레를 따라 가는 붓으로 긋는다. way = 올이 누운 쪽. 주면 올의 끝이 맺힌 둘레는 건너뛰고 올과 나란한 둘레만 긋는다."""
     r, half, count = np.random.default_rng(seed), max(thick * p["wide"] / 2000, 0.4), 9
@@ -404,6 +447,14 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
         reach = max(int(max(thickness(shares[..., i]) for i, v in enumerate(ways) if v["even"]) / 25), 4)
         level = level + (unspot(level, reach) - level) * clean
         plain = plain + (unspot(plain, reach) - plain) * clean[..., None]
+    for q, group in {q: [i for i, v in enumerate(ways) if v["iron"] == q] for q in {v["iron"] for v in ways} - {0}}.items():
+        here = mix[..., group].sum(-1) * tight
+        r = thickness(here) * q / 1000
+        if r > 0.7:                                                      # 다른 부분의 색은 섞지 않는다
+            deep = np.maximum(blur(here.astype("f4"), r), 1e-3)
+            flat_ = np.stack([blur((base[..., c] * here).astype("f4"), r) / deep for c in range(3)], -1)
+            base = base + (flat_ - base) * here[..., None]
+            plain = plain + (np.clip(flat_, 0, 1) ** (1 / 2.2) - plain) * here[..., None]
     fine = sum((mix[..., i] for i, v in enumerate(ways) if v["thin"] and not v["mass"]), np.zeros((h, w), "f4"))        # 올이 섞인 화소는 올의 색이 살과 천에 배어 있다
     if fine.max() > 0.02:
         bare = np.where((fine < 0.02) & tight, 1, 0).astype("f4")
@@ -517,6 +568,13 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
         h, w = h * zoom, w * zoom
         big = lambda a: resize(a.astype("f4"), w, h)
         img, drawn, way, cover, thick = np.clip(big(img), 0, 1), np.clip(big(drawn), 0, 1), None if way is None else big(way), big(cover), thick * zoom
+    for group in edged.values():
+        if ways[group[0]]["edge"]["fringe"] < 1:                         # 바싹 난 올을 솎는다
+            here = big(held[..., group].sum(-1)) if zoom > 1 else held[..., group].sum(-1)
+            near = np.clip(blur(here.astype("f4"), max(thickness(here) * 0.2, 1)) * 12, 0, 1)
+            fine_ = [i for i in stroked if ways[i]["thin"]]
+            drawn = drawn.copy()
+            drawn[..., fine_] *= (1 - near * (1 - ways[group[0]]["edge"]["fringe"]))[..., None]
     kinds = {}
     for i in stroked:                                                    # 색이 다른 올도 칠하는 법이 같으면 한 번에 긋는다
         kinds.setdefault(id(ways[i]), []).append(i)
@@ -529,7 +587,7 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
             look = np.clip(own ** (1 / 2.2) * v["bright"], 0, 1) * ramp(np.full((h, w), 0.3, "f4"), v["shade"])
         else:
             sure = big(held[..., group].sum(-1)) if zoom > 1 else held[..., group].sum(-1)
-            look = spread(img, (sure > 0.9).astype("f4"), (2, 6, 18))   # 물감은 덩어리 안쪽에서만 묻힌다
+            look = base = spread(img, (sure > 0.9).astype("f4"), (2, 6, 18))   # 물감은 덩어리 안쪽에서만 묻힌다
             own = sum(drawn[..., i:i + 1] * tint[i] for i in group) / np.maximum(veil, 1e-3)[..., None]
             dark = np.clip(own ** (1 / 2.2) * v["bright"], 0, 1) * ramp(np.full((h, w), 0.08, "f4"), v["shade"])
             look = look + (dark - look) * v["pen"]["ink"]
@@ -537,6 +595,8 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
         if v["thin"]:
             under = np.clip(blur(veil.astype("f4"), max(thick / 150, 1.5)), 0, 1)[..., None] * v["pen"]["wash"]
             img = img * (1 - under) + look * under
+        if v["pen"]["tip"] and not v["thin"]:
+            img = tufts(img, np.clip(veil, 0, 1), way, base, look, v["pen"], thick, 51 + j)
         img = pen(img, np.clip(veil, 0, 1), way, look, v["pen"], thick, 11 + j, bool(v["thin"]))
     for j, group in enumerate(edged.values()):
         v = ways[group[0]]

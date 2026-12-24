@@ -51,6 +51,7 @@ LAMP = np.array([1, 0.62, 0.28]) * 420
 SUN_SIZE = math.radians(0.266)
 FAR_EYE = 400.0              # 직교 투영을 흉내 낼 때 물러서는 거리(m). 이만큼 떨어지면 원근 차이가 1/400 아래다
 WAYS = 32                                    # 올이 누운 쪽을 나누는 칸 수
+AGES = 6                                     # 올의 뿌리에서 끝까지를 나누는 칸 수
 
 
 def layer(under: dict, over: dict) -> dict:
@@ -254,10 +255,15 @@ class Scene:
         return np.clip(np.concatenate(out, -1)[..., :len(names)], 0, 1), names
 
     def flow(self, width: int, height: int, camera: list, rays: int = 16) -> np.ndarray:
-        """화소마다 올이 그림 위에서 누운 쪽: (cos 2a x 덮은 몫, sin 2a x 덮은 몫, 덮은 몫). 올에는 앞뒤가 없어 각을 두 배로 한다. shares처럼 엔진에 든 장면은 지워진다."""
+        """화소마다 올이 그림 위에서 누운 쪽: (cos 2a x 덮은 몫, sin 2a x 덮은 몫, 덮은 몫, 끝에 가까운 정도 x 덮은 몫). 올에는 앞뒤가 없어 각을 두 배로 한다. shares처럼 엔진에 든 장면은 지워진다."""
         c = self.d["camera"]
-        seen = self.load({}, True).render(camera, width, height, rays, 1, c.get("lens", 0), c.get("focus", 1))[..., 4:7]
-        return np.concatenate([seen[..., :2] * 2 - seen[..., 2:], seen[..., 2:]], -1)
+        light = self.load({}, True)
+        look = lambda: light.render(camera, width, height, rays, 1, c.get("lens", 0), c.get("focus", 1))[..., 4:7]
+        seen, table = look(), self.flat({})
+        extra = np.repeat(table[:1], WAYS * AGES)
+        extra["color"] = extra["dark"] = np.repeat(np.linspace(0, 1, AGES), WAYS)[:, None]
+        light.recolor(np.concatenate([table, extra]))
+        return np.concatenate([seen[..., :2] * 2 - seen[..., 2:], seen[..., 2:], look()[..., :1]], -1)
 
     def lean(self, ends: np.ndarray, at: tuple) -> np.ndarray:
         """토막마다 그림 위에서 누운 쪽의 칸 번호(0~WAYS-1). at = 심은 자리(x, y, z, 각, 크기)."""
@@ -267,6 +273,14 @@ class Scene:
         spot = np.stack([u / far * self.size[0], v / far * self.size[1]], 1).reshape(-1, 2, 2)
         d = spot[:, 1] - spot[:, 0]
         return np.rint(np.arctan2(d[:, 1], d[:, 0]) / np.pi * WAYS).astype(int) % WAYS
+
+    def age(self, ends: np.ndarray) -> np.ndarray:
+        """토막마다 뿌리(0)에서 끝(AGES-1) 사이의 어디인지. 앞 토막의 끝에서 이어지는 토막은 같은 올이다."""
+        fresh = np.r_[True, np.abs(ends[1:, :3] - ends[:-1, 3:6]).max(1) > 1e-5]
+        first = np.flatnonzero(fresh)
+        long = np.diff(np.r_[first, len(ends)])
+        at = np.arange(len(ends)) - np.repeat(first, long)
+        return np.minimum(((at + 0.5) / np.repeat(long, long) * AGES).astype(int), AGES - 1)
 
     # ---------- 엔진에 넣기
     def table(self, names: list[str], paints: list[str]) -> np.ndarray:
@@ -353,8 +367,8 @@ class Scene:
         if marks is not None:
             table = self.flat(marks)
         if ways:
-            turn, extra = np.arange(WAYS) / WAYS * 2 * np.pi, np.repeat(table[:1], WAYS)
-            extra["color"] = extra["dark"] = np.stack([np.cos(turn) / 2 + 0.5, np.sin(turn) / 2 + 0.5, np.ones(WAYS)], 1)
+            turn, extra = np.tile(np.arange(WAYS), AGES) / WAYS * 2 * np.pi, np.repeat(table[:1], WAYS * AGES)
+            extra["color"] = extra["dark"] = np.stack([np.cos(turn) / 2 + 0.5, np.sin(turn) / 2 + 0.5, np.ones(len(turn))], 1)
             table = np.concatenate([table, extra])
         light.materials(table)
         for color, high, bounds in paints.values():
@@ -363,7 +377,7 @@ class Scene:
             if all(isinstance(v, np.ndarray) for v in s.values()):              # 털
                 ends = np.concatenate(list(s.values()))
                 if ways:
-                    light.strands(ends, len(used) + self.lean(ends, next((p[1:] for p in places if p[0] == i), (0, 0, 0, 0, 1))))
+                    light.strands(ends, len(used) + self.lean(ends, next((p[1:] for p in places if p[0] == i), (0, 0, 0, 0, 1))) + WAYS * self.age(ends))
                     continue
                 light.strands(ends, np.concatenate([np.full(len(v), used.index(m)) for m, v in s.items()]))
                 continue
