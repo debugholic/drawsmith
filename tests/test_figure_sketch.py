@@ -66,7 +66,7 @@ class SketchTest(unittest.TestCase):
 
     def test_hatch_only_on_the_dark_side(self):
         sc = sketch.Scene([ball()], CAM, CAM["size"])
-        opt = sketch.settings({"format": sketch.SKETCH_FORMAT, "contour": None, "crease": None, "tone": None, "hair": None,
+        opt = sketch.settings({"format": sketch.SKETCH_FORMAT, "contour": None, "crease": None, "tone": None, "hair": None, "border": None,
                                "hatch": {"layer": "hatch", "light": [-1, 0, 0], "levels": [{"below": 0.0, "angle": 90, "step": 6, "width": 1, "alpha": 0.5}]}})
         P = np.concatenate([np.array(s["points"]) for s in sketch.strokes(sc, opt)])
         self.assertGreater(P[:, 0].min(), 145)

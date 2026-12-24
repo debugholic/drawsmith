@@ -19,6 +19,7 @@ SKETCH_FORMAT = "drawsmith.sketch/1"
 DEFAULTS = {
     "contour": {"layer": "line", "width": [1.6, 4.2], "alpha": 0.95, "min_px": 14.0, "tol": 0.03, "smooth": 2.0, "outer": 1.35},
     "crease": {"layer": "line", "width": [0.8, 2.4], "alpha": 0.8, "min_px": 16.0, "sigma": 2.2, "low": 0.010, "high": 0.022, "parts": {}},   # parts: {덩어리 이름: 그 덩어리에서만 달리 쓸 값}
+    "border": {"layer": "line", "width": 2.4, "alpha": 0.95, "min_px": 14.0, "tol": 0.03, "smooth": 3.0, "seam": 0.5},   # 옷의 밑단·깃처럼 열린 가장자리 (덩어리에 rim이 있을 때)
     "hair": {"layer": "hair", "width": 1.5, "alpha": 0.8, "keep": {"top": 0.5, "side": 0.35, "brow": 1.0}},
     "tone": {"layer": "tone", "dark": 0.45, "step": 1.6, "width": 1.9, "alpha": 0.9},
     "hatch": None,   # {"layer", "light": [x, y, z], "follow": 살을 따라 휘는 몫 0~1, "levels": [{"below", "angle", "turn", "step", "width", "alpha"}]}
@@ -54,6 +55,31 @@ def vertex_normals(V, T):
     f = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
     n = np.stack([sum(np.bincount(T[:, k], f[:, c], len(V)) for k in range(3)) for c in range(3)], 1)
     return n / np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+
+
+def join_normals(n, v, t, Vs, Ns, reach=0.10, close=0.05):
+    """덩어리가 다른 덩어리 위에 얹혀 끝나는 자리: 열린 가장자리 둘레의 법선을 밑의 면과 이어지게 함 (이음선이 명암과 선에 드러나지 않게)."""
+    if not Vs or not len(t):
+        return n
+    e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1); key = e[:, 0] * len(v) + e[:, 1]
+    _, i, c = np.unique(key, return_index=True, return_counts=True); rim = np.unique(e[i[c == 1]])
+    if not len(rim):
+        return n
+    B, BN = np.concatenate(Vs), np.concatenate(Ns); o0 = v[rim].mean(0); v, B = v - o0, B - o0; lo, hi = v[rim].min(0) - 2 * reach, v[rim].max(0) + 2 * reach
+    k = np.nonzero(((B >= lo) & (B <= hi)).all(1))[0]
+    if not len(k):
+        return n
+    def nearest(q, P):
+        o, d = np.empty(len(q), int), np.empty(len(q))
+        for a in range(0, len(q), 800):
+            x = q[a:a + 800]; m = (x * x).sum(1)[:, None] - 2 * x @ P.T + (P * P).sum(1); o[a:a + 800] = m.argmin(1); d[a:a + 800] = np.sqrt(np.maximum(m.min(1), 0))
+        return o, d
+    _, d = nearest(v[rim], B[k]); rim = rim[d < close]          # 정말 다른 덩어리에 붙은 가장자리만 (눈·입의 가장자리는 그대로)
+    if not len(rim):
+        return n
+    j = np.nonzero(((v >= lo) & (v <= hi)).all(1))[0]; _, d = nearest(v[j], v[rim]); near = d < 2 * reach; j, d = j[near], d[near]
+    step = max(1, len(k) // 2500); o, _ = nearest(v[j], B[k][::step]); o = o * step; w = np.exp(-(d / reach) ** 2)[:, None]; out = n.copy(); out[j] = n[j] * (1 - w) + BN[k][o] * w
+    return out / np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
 
 
 def raster(px, near, T, size):
@@ -114,7 +140,7 @@ class Scene:
         off = 0
         for k, p in enumerate(self.solid):
             v = np.asarray(p["V"], float); t = np.asarray(p["T"], np.int64)
-            V.append(v); T.append(t + off); N.append(vertex_normals(v, t)); C.append(np.asarray(p["C"], float)); part.append(np.full(len(v), k)); off += len(v)
+            V.append(v); T.append(t + off); N.append(join_normals(vertex_normals(v, t), v, t, V[:-1], N)); C.append(np.asarray(p["C"], float)); part.append(np.full(len(v), k)); off += len(v)
         self.V, self.T, self.N, self.C, self.part = (np.concatenate(x) for x in (V, T, N, C, part))
         self.px, d = cam.to_pixels(self.V, float(camera["scale"]), camera["origin"]); self.near = -d
         self.g = self.N @ self.tocam
@@ -218,6 +244,42 @@ def contours(sc: Scene, opt: dict) -> list[dict]:
     for o in out:
         p = o["points"]; x = np.clip(p[:, 0].astype(int), 3, W - 4); y = np.clip(p[:, 1].astype(int), 3, H - 4)
         o["outer"] = np.mean([empty[y + dy, x + dx] for dy, dx in ((-3, 0), (3, 0), (0, -3), (0, 3))], 0) > 0
+    return out
+
+
+def borders(sc: Scene, opt: dict) -> list[dict]:
+    """열린 가장자리: 덩어리의 rim(정점 번호 짝)을 이어 보이는 데만."""
+    out, off = [], 0
+    for p in sc.solid:
+        n = len(p["V"])
+        if p.get("rim") is not None and len(p["rim"]):
+            nb: dict = {}
+            for a, b in np.asarray(p["rim"], int).tolist():
+                nb.setdefault(a, []).append(b); nb.setdefault(b, []).append(a)
+            seen = set()
+            for st in sorted(nb):
+                if st in seen:
+                    continue
+                ch = [st]; seen.add(st)
+                while True:
+                    nx = [q for q in nb[ch[-1]] if q not in seen]
+                    if not nx:
+                        break
+                    ch.append(nx[0]); seen.add(nx[0])
+                if len(ch) < 4:
+                    continue
+                if st in nb[ch[-1]]:
+                    ch.append(st)
+                i = np.array(ch) + off; P, Z = sc.px[i], sc.near[i]; vis = sc.visible(P, Z, opt["tol"], sc.zall, 1)
+                for a, b in runs(vis, 2):
+                    if b - a >= 3 and length(P[a:b]) >= opt["min_px"]:
+                        out.append({"kind": "border", "points": smooth_line(P[a:b], opt["smooth"])})
+        for L in p.get("lines", []):       # 박음선 같은 3차원 폴리선
+            P, d = sc.cam.to_pixels(np.asarray(L, float), sc.scale, sc.origin); vis = sc.visible(P, -d, opt["tol"], sc.zall, 1)
+            for a, b in runs(vis, 2):
+                if b - a >= 3 and length(P[a:b]) >= opt["min_px"]:
+                    out.append({"kind": "seam", "points": smooth_line(P[a:b], opt["smooth"])})
+        off += n
     return out
 
 
@@ -392,7 +454,7 @@ def strokes(sc: Scene, opt: dict) -> list[dict]:
         o = opt["tone"]; lum = sc.color.mean(-1); own = sc.mask
         dark = sc.mask & (lum < o["dark"]) & ~sc.hairmask & ~hair_shade(sc)
         for P in scan_lines(dark, o["step"], o.get("angle", 20.0), 2):
-            x, y = int(P[1, 0]), int(P[1, 1]); q = float(np.clip((o["dark"] - lum[y, x]) / o["dark"], 0, 1)) if 0 <= x < sc.size[0] and 0 <= y < sc.size[1] else 0.5
+            x, y = int(P[1, 0]), int(P[1, 1]); q = float(np.clip(o.get("gain", 1.0) * (o["dark"] - lum[y, x]) / o["dark"], 0, 1)) if 0 <= x < sc.size[0] and 0 <= y < sc.size[1] else 0.5
             add(o["layer"], "tone", P, o["width"], o["alpha"] * (0.35 + 0.65 * q), None)
     if opt["hatch"]:
         o = opt["hatch"]; L = np.asarray(o["light"], float); L = L / np.linalg.norm(L); w3 = L[0] * sc.cam.right + L[1] * sc.cam.up + L[2] * sc.tocam
@@ -406,6 +468,10 @@ def strokes(sc: Scene, opt: dict) -> list[dict]:
         o = opt["crease"]
         for c in creases(sc, o):
             s = c["strength"]; add(o["layer"], "crease", c["points"], o["width"][0] + (o["width"][1] - o["width"][0]) * s, o["alpha"] * (0.45 + 0.55 * s), {"taper": [0.25, 0.3], "jitter": br.get("jitter", 0)})
+    if opt["border"]:
+        o = opt["border"]
+        for c in borders(sc, o):
+            k = o["seam"] if c["kind"] == "seam" else 1.0; add(o["layer"], c["kind"], c["points"], o["width"] * k, o["alpha"])
     if opt["hair"]:
         o = opt["hair"]
         for c in hair_lines(sc, o):
@@ -426,7 +492,7 @@ def hair_shade(sc: Scene):
 def layers(opt: dict) -> list[str]:
     """쓸 레이어들 (아래부터)."""
     out = []
-    for k in ("tone", "hatch", "crease", "contour", "hair"):
+    for k in ("tone", "hatch", "crease", "contour", "border", "hair"):
         if opt[k] and opt[k]["layer"] not in out:
             out.append(opt[k]["layer"])
     return out

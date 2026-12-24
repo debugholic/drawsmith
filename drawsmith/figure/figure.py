@@ -35,12 +35,21 @@ def rot_about(W1, W0, d) -> float:
     return math.degrees(math.atan2((R[2, 1] - R[1, 2]) * d[0] + (R[0, 2] - R[2, 0]) * d[1] + (R[1, 0] - R[0, 1]) * d[2], np.trace(R) - 1))
 
 
+def bend_side(P, W, frames, r, m, e, straight: float = 0.02) -> np.ndarray:
+    """사슬 가운데 관절이 튀어나온 쪽. 곧게 펴져 자리만으로 알 수 없으면(어긋남의 sin < straight) 굽힘 축에서 구함 (반올림 찌꺼기를 따라가면 뿌리가 통째로 돌아감)."""
+    side, u = P[m] - P[r], P[e] - P[r]
+    u = u / np.linalg.norm(u)
+    if np.linalg.norm(side - side @ u * u) >= straight * np.linalg.norm(side):
+        return side
+    return np.cross(u, W[r] @ frames[m][:, 0])
+
+
 def editor_pose(src: dict, sk, label: str = "") -> dict:
     """자세 파일 → 엔진 자세: 팔다리는 손·발 목표와 굽힘 평면(ik, 경첩), 척추는 곡선으로. 이미 그 꼴이면 그대로인 셈."""
     N = sk.names
     s0 = solve(sk, parse_pose(src, sk))
     P0, W0 = s0.positions, s0.rotations
-    ik = {c: {"target": P0[e].round(5).tolist(), "pole": (P0[m] - P0[r]).round(5).tolist(), "hinge": True} for c, (r, m, e) in sk.chains.items()}
+    ik = {c: {"target": P0[e].round(5).tolist(), "pole": bend_side(P0, W0, sk.frames, r, m, e).round(5).tolist(), "hinge": True} for c, (r, m, e) in sk.chains.items()}
     rots = {}
     curve_j = {j for cv in src.get("curves", []) for j in cv["joints"]}
     ikj = {N[i] for ch in sk.chains.values() for i in ch[:2]}
