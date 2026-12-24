@@ -160,6 +160,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("person", metavar="생김새파일", help="drawsmith.blend/1")
     s.add_argument("-o", "--out", required=True, metavar="메시파일", help="장면에 놓을 항목은 곁의 .thing.json에 남는다")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("resize", help="입체 몸의 사본을 적어 둔 치수에 맞춘다 (D-37)")
+    s.add_argument("body", metavar="몸파일")
+    s.add_argument("--to", required=True, metavar="치수파일", help="drawsmith.resize/1")
+    s.add_argument("--face", metavar="항목파일", help="몸을 따라 함께 옮길 얼굴의 장면 항목")
+    s.add_argument("-o", "--out", required=True, metavar="새몸파일", help="얼굴은 곁의 .mesh.json과 .face.json에 남는다")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("gauge", help="몸을 기준에 견주어 잰다. 벗어난 것이 있으면 종료 코드 4 (D-37)")
+    s.add_argument("body", metavar="몸파일")
+    s.add_argument("--with", dest="spec", required=True, metavar="기준파일", help="drawsmith.gauge/1")
+    s.add_argument("--face", metavar="항목파일")
+    s.add_argument("--sheet", metavar="그림파일", help="둘러본 회색 그림. 가운데에 수직선을 긋는다")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("sketch", help="입체 몸(figure) → 윤곽·골·가닥·그늘 선 (D-26)")
     s.add_argument("figure", metavar="몸파일")
     s.add_argument("spec", nargs="?", metavar="설정파일", help="drawsmith.sketch/1 (없으면 기본값)")
@@ -448,6 +460,29 @@ def _run_blend(args) -> int:
         for k, (want, got) in info["missed"].items():
             print(f"주의: {k}는 {want:g}을 바랐으나 {got:g}까지 갔습니다.", file=sys.stderr)
     return 0
+
+
+def _run_resize(args) -> int:
+    """몸을 치수에 맞추거나(resize) 기준에 견주어 잰다(gauge) (D-37). 기준을 벗어나면 4, 파일·값 오류면 1."""
+    from drawsmith.figure import resize
+    from drawsmith.figure.figure import FigureError
+
+    try:
+        info = (resize.run_resize(args.body, args.to, args.out, args.face) if args.command == "resize"
+                else resize.run_gauge(args.body, args.spec, args.face, args.sheet))
+    except FigureError as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.json:
+        print(json.dumps({"ok": not info.get("failed"), "command": args.command, **info}, ensure_ascii=False))
+    elif args.command == "resize":
+        for k, (want, got) in info["tapes"].items():
+            print(f"{k}: {got:g} (바란 값 {want:g})")
+        print(f"resize: → {info['out']}")
+    else:
+        for r in info["tests"]:
+            span = " ~ ".join(f"{r[k]:g}" if k in r else "" for k in ("min", "max"))
+            print(f"{'통과' if r['ok'] else '벗어남'}  {r['name']}: {r['value']} (기준 {span})" + (f" → {r['fix']}" if not r["ok"] and "fix" in r else ""))
+    return RULE_FAILED if info.get("failed") else 0
 
 
 def _run_figure(args) -> int:
@@ -1244,6 +1279,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_figure(args)
     if args.command == "blend":
         return _run_blend(args)
+    if args.command in ("resize", "gauge"):
+        return _run_resize(args)
     if args.command == "sketch":
         return _run_sketch(args)
     if args.command == "sheet":

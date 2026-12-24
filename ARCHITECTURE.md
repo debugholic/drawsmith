@@ -484,6 +484,16 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 아래 끝은 `join`이 다른 몸의 겉으로 옮겨 잇는다.
 - 메시와 함께 장면에 그대로 놓을 항목(기준점, 눈알 자리, 살갗과 털)을 곁의 `.thing.json`에 남긴다.
 
+#### D-37 몸을 치수에 맞추고 기준에 견주어 잰다 (2026-12-24)
+몸의 굵기를 눈으로 고치면 고칠 때마다 다른 곳이 어긋난다. 그래서 바라는 둘레를 적은 치수 파일(`drawsmith.resize/1`)로 사본을 맞추고(`resize`), 통과 기준을 적은 기준 파일(`drawsmith.gauge/1`)로 잰다(`gauge`). 치수와 기준은 모두 파일 몫이고 도구는 어느 값이 알맞은지 모른다.
+
+- 둘레는 면을 평면으로 자른 고리의 볼록 껍질, 곧 줄자를 두른 길이다. 자른 면에 여러 고리가 걸려도 재려는 관의 고리만 고른다.
+- `rows`는 마디가 이어진 관, `middle`은 가운데 덩어리다. 자리마다 배수나 바라는 둘레(`tape`)를 적고, 둘레가 맞을 때까지 배수를 고쳐 셈한다. 자리 사이는 꺾임 없이 잇는다. 꺾이면 겉에 가로띠가 보인다.
+- `soften`은 자잘한 굴곡을 던다. `still`에 적은 부위와 높이는 건드리지 않는다. `slope`는 옆으로 흐르는 능선을 낮추고, `stretch`는 정한 높이 사이를 늘인다. `follow`는 곁의 메시(`--face`)가 몸을 따라가는 범위다.
+- 원래 몸 파일은 고치지 않고 늘 새 파일로 쓴다. 관절 자리도 함께 옮긴다.
+- `gauge`의 재는 법은 넷이다. 둘레(`tape`), 두 점 사이(`apart`), 가운데에서 옆으로 벗어난 거리(`sway`), 능선의 기울기가 도로 누그러진 정도(`swell`). 벗어난 것이 있으면 종료 코드 4이고, 기준 파일의 `fix`에 적힌 고칠 곳을 함께 알린다.
+- `--sheet`는 `look`에 적은 방향마다 면을 채운 회색 그림을 뽑고 수직선을 긋는다. 수치가 놓치는 것은 이 그림으로 본다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -493,7 +503,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | drawing | 그림 파일 형식, 선·지우개 획·기준점·레이어 편집, 출처 | core |
 | render | 래스터라이저, 브러시, 지우개 적용, 종이, 레이어 합성, 라벨, 시트 배치 | core, drawing |
 | check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing, figure |
-| figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17), 생김새 풀기 (D-36) | core, geometry. 생김새의 `join`만 light의 가까운 점 찾기를 부른다 |
+| figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17), 생김새 풀기 (D-36), 치수 맞추기와 재기 (D-37) | core, geometry. 생김새의 `join`과 치수의 `follow`만 light의 가까운 점 찾기를 부른다 |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
 | light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사진·그림·명암 마무리, 채색과 덧그리기 (D-27, D-28, D-29, D-30, D-31, D-33, D-35) | geometry |
 | cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32) | light |
@@ -513,7 +523,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
-| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24), 입체 몸 (D-25), 몸에서 선 뽑기 (D-26) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py`, `figure.py`, `sketch.py` |
+| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24), 입체 몸 (D-25), 몸에서 선 뽑기 (D-26), 치수 맞추기와 재기 (D-37) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py`, `figure.py`, `sketch.py` |
 | engine | `drawsmith/engine/` | 몸 셈 (편집기와 함께 씀, JavaScript) (D-25) | `run.js`, `solver.js`, `checks.js`, `skin.js`, `muscle.js`, `contact.js`, `shape.js`, `head.js` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `paint.cpp`, `paint.py`, `touch.py`, `shape.py`, `image.py`, `command.py` |
@@ -538,6 +548,8 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith body <체형 파일> <자세 파일> <몸 파일> [--view] [--scale] [--origin \| --fit W H] [--style] -o <메시 파일> --json` | 몸 메시 자세 (D-24) |
 | `drawsmith figure <꾸러미 폴더> <자세 파일> [--muscle] [--fat] [--face] [--no-hair] [--view \| --yaw] [--pitch] [--look 관절] [--shift X Y] [--scale] [--size W H] -o <몸 파일> --json` | 근육·얼굴·표정·머리카락까지 얹은 입체 몸 (D-25) |
 | `drawsmith blend <생김새 파일> -o <메시 파일> --json` | 생김새 → 메시와 장면 항목 (D-36) |
+| `drawsmith resize <몸> --to <치수 파일> [--face <항목 파일>] -o <새 몸> --json` | 몸의 사본을 적어 둔 치수에 맞춤 (D-37) |
+| `drawsmith gauge <몸> --with <기준 파일> [--face <항목 파일>] [--sheet <그림>] --json` | 몸을 기준에 견주어 잼. 벗어나면 종료 코드 4 (D-37) |
 | `drawsmith sketch <몸 파일> [설정 파일] --add <그림 파일> [--paper] --json` | 입체 몸 → 윤곽·골·머리카락·그늘 선 (D-26) |
 | `drawsmith outline <메시 파일> [--tol H] [--min-px PX] -o <폴리곤 파일> --json` | 메시 보이는 윤곽 폴리선과 실루엣 (D-24) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
@@ -642,6 +654,7 @@ graph TD
 | edit.py | `drawsmith/drawing/` | 선 넣기(`order` 매김, ID 중복 오류)·빼기, 지우개 획 넣기(`add_erasers`), ID·접두어로 선·지우개 획 빼기(`erase_items`), 기준점, 레이어 더하기·보임 설정. 바뀐 ID와 바운딩 박스를 돌려줌 | drawing.document |
 | batch.py | `drawsmith/io/` | 명령 묶음 `drawsmith.commands/1` (D-16). 사본에 모두 적용한 뒤에만 저장. 지우개 명령 `erase.ids`·`erase.prefix`·`erase.add`, 선 계획 `curves.add` (D-17) | drawing, figure.curves |
 | mass.py | `drawsmith/figure/` | 덩어리 파일 `drawsmith.masses/1` (D-17). 식 평가기, 관 덩어리(축 베지어, 단면표, 볼록), 타원체, 관절 이음 `joint`(D-21), 그룹 바깥선(`blend` 매끈한 합침, D-23), 관 `caps`, `fit`, `balance` | numpy, figure.outline, geometry.measure2d |
+| resize.py | `drawsmith/figure/` | 치수 맞추기 `drawsmith.resize/1`과 재기 `drawsmith.gauge/1` (D-37). 줄자 둘레, 관과 가운데 덩어리의 굵기, 능선, 회색 그림 |
 | template.py | `drawsmith/figure/` | 부위 템플릿 `drawsmith.template/1` (D-22, t53). 부위 3D 틀(덩어리 파일 식), 타원체 겉면 점 보간, 투영, 등진 쪽 빼기 → 그림 선 | numpy, figure.mass |
 | bodymesh.py | `drawsmith/figure/` | 몸 파일 `drawsmith.bodymesh/1` (D-24, t57). OBJ·변형 목표·골격·가중치 읽기, 놓기, aim·roll, 선형 스키닝, 부위 배율 → `drawsmith.mesh/1` | numpy, figure.mass |
 | meshline.py | `drawsmith/figure/` | 메시 윤곽선 (D-24, t58). 면 번호 버퍼(깊이 순 칠하기), 앞·뒷면 경계 모서리 보임 판정, 꼭짓점 잇기, 겉·안 나누기, 실루엣 | numpy, Pillow, geometry.camera, figure.outline |
@@ -769,3 +782,4 @@ graph TD
 | 2026-12-24 | 개발 | 맥에만 있던 작업을 main에 모음. `sketch`에 열린 가장자리·박음선(`border`)과 덩어리 이음 자리의 법선 잇기, `figure`에서 곧게 편 팔다리의 굽힘 쪽을 굽힘 축에서 구함(`bend_side`), `muscle.js`가 줄인 형식(`Dq`)과 온몸에 거는 고르기(`all`)를 읽음. | 총사령관 | 그림 기능을 한 곳에 모으려고. 곧게 편 팔다리에서 반올림 찌꺼기를 따라 뿌리 관절이 통째로 돌아감 |
 | 2026-12-24 | 설계·개발 | D-35 채색과 덧그리기. 명령 `paint`, `touch`, 화풍 파일의 `paint` 추가 | 사용자 | 그림마다 채색 코드를 따로 짜지 않고, 사람과 사물을 같은 명령으로 칠한다 |
 | 2026-12-24 | 설계·개발 | D-36 생김새를 적으면 나오는 입체 모양. 명령 `blend` 추가 | 사용자 | 인물마다 코드를 새로 짜지 않고 파일 하나로 짓는다 |
+| 2026-12-24 | 설계·개발 | D-37 몸을 치수에 맞추고 기준에 견주어 잼. 명령 `resize`, `gauge` 추가 | 사용자 | 같은 흠을 사람이 매번 짚지 않게 한다 |
