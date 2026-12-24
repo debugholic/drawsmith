@@ -156,6 +156,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-o", "--out", required=True, metavar="몸파일", help="카메라와 덩어리 목록 (json). 정점은 옆에 .npz로")
     s.add_argument("--json", action="store_true")
 
+    s = sub.add_parser("blend", help="생김새를 적은 파일 → 바탕에서 풀어 낸 입체 모양 (D-36)")
+    s.add_argument("person", metavar="생김새파일", help="drawsmith.blend/1")
+    s.add_argument("-o", "--out", required=True, metavar="메시파일", help="장면에 놓을 항목은 곁의 .thing.json에 남는다")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("sketch", help="입체 몸(figure) → 윤곽·골·가닥·그늘 선 (D-26)")
     s.add_argument("figure", metavar="몸파일")
     s.add_argument("spec", nargs="?", metavar="설정파일", help="drawsmith.sketch/1 (없으면 기본값)")
@@ -426,6 +430,23 @@ def _run_body(args) -> int:
         i = res["info"]
         print(f"body: 정점 {len(out['vertices'])}개, 면 {i['faces']}개, 맞춘 뼈 {i['aimed']}개, "
               f"변형 목표 {i['targets']}개 → {args.out} ({dt:.2f}초)")
+    return 0
+
+
+def _run_blend(args) -> int:
+    """생김새 파일 → 메시 (D-36). 성공하면 0, 파일·값 오류면 1."""
+    from drawsmith.figure import blend
+
+    try:
+        info = blend.run(args.person, args.out)
+    except blend.BlendError as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "blend", **info}, ensure_ascii=False))
+    else:
+        print(f"blend: 정점 {info['vertices']}개, 면 {info['faces']}개 → {info['out']}, {info['thing']}")
+        for k, (want, got) in info["missed"].items():
+            print(f"주의: {k}는 {want:g}을 바랐으나 {got:g}까지 갔습니다.", file=sys.stderr)
     return 0
 
 
@@ -1221,6 +1242,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_outline(args)
     if args.command == "figure":
         return _run_figure(args)
+    if args.command == "blend":
+        return _run_blend(args)
     if args.command == "sketch":
         return _run_sketch(args)
     if args.command == "sheet":
