@@ -25,18 +25,21 @@ from .image import blur, middle, resize, wide
 LUMA = np.float32([0.2126, 0.7152, 0.0722])
 PART = {"cuts": [0.2, 0.42, 0.62, 0.82], "tones": [0.08, 0.3, 0.52, 0.76, 0.96], "soft": 0.03, "keep": 0.4, "by": "light", "range": [3, 88], "even": 0, "bright": 1.15,
         "shade": [[0, [80, 80, 80]], [0.5, [175, 175, 175]], [1, [255, 255, 255]]],
-        "vivid": 1.05, "brush": 6.5, "gloss": 0, "gloss_from": 1.15, "line": 1, "fold": 0, "valley": 0, "rim": 0}
+        "vivid": 1.05, "brush": 6.5, "gloss": 0, "gloss_from": 1.15, "gloss_soft": 0, "gloss_rough": 0, "pattern": 0, "line": 1, "fold": 0, "valley": 0, "rim": 0}
 """부분 하나를 칠하는 법의 기본값.
 cuts = 명암을 끊는 자리(0 = 가장 어두운 곳, 1 = 밝은 곳), tones = 끊긴 단마다의 밝기(cuts보다 하나 많음), soft = 단 사이의 무름, keep = 본래의 부드러운 굴곡을 남기는 몫,
 by = 명암을 읽는 곳(light = 받은 빛, color = 바탕색까지 든 밝기. 머리카락처럼 올 하나하나가 명암인 것에 쓴다),
 range = 가장 어두운 곳과 밝은 곳으로 볼 자리(그 부분의 화소를 밝기로 줄 세운 백분율), even = 바탕색의 잔무늬를 지우는 몫(0~1. 땀구멍처럼 그림에서는 얼룩이 되는 것), bright = 바탕색을 밝히는 배수(사진기의 노출처럼, 재질의 본디 색은 눈에 보이는 것보다 어둡다),
-shade = 밝기마다 바탕색에 곱하는 색(0~255), vivid = 색의 짙기, brush = 붓의 크기(부분 두께의 천분율), gloss·gloss_from = 반짝임의 세기와 시작하는 밝기,
+shade = 밝기마다 바탕색에 곱하는 색(0~255), vivid = 색의 짙기, brush = 붓의 크기(부분 두께의 천분율), gloss·gloss_from = 반짝임의 세기와 시작하는 밝기, gloss_soft = 반짝임이 퍼지는 폭(부분 두께의 천분율. 0이면 거울처럼 또렷함),
+gloss_rough = 겉의 잔 굴곡이 반짝임을 깨는 정도(0~1), pattern = 점과 줄무늬처럼 붓질에 뭉개진 바탕무늬를 되살리는 몫(0~1),
 line = 겉과 경계의 선, fold = 접힌 자리의 선, valley = 어두운 골의 선, rim = 가장자리에 걸리는 뒷빛."""
 LINE = {"width": 2.8, "strength": 0.86, "ink": [75, 75, 75], "press": 0.4}
 """선. width = 굵기(그림 속 덩어리 두께의 천분율), ink = 그 자리 색에 곱하는 색, press = 손의 힘이 달라지는 폭."""
 AIR = {"warm": 0, "warm_color": [255, 255, 255], "warm_at": [0.95, -0.02], "vignette": 0, "vivid": 1.0, "rim_from": [-0.9, 0.5], "rim_color": [255, 255, 255]}
 """공기. warm = 한쪽에서 번지는 따뜻한 빛과 그 자리, vignette = 네 귀퉁이를 누르는 정도, rim_from = 뒷빛이 오는 쪽(오른쪽, 위)."""
-KEYS = {"parts", "line", "air", "paper", "contrast"}
+WALL = {"colors": [[0, [150, 150, 150]], [1, [235, 235, 235]]], "lit_at": [0.3, 0.12], "mottle": 0.07}
+"""뒷벽(back). colors = 밝기마다의 색, lit_at = 빛이 번지는 자리, mottle = 얼룩의 세기. 적지 않으면 paper 한 가지 색."""
+KEYS = {"parts", "line", "air", "paper", "back", "contrast"}
 MIDDLE = 0.55                                 # 대비를 올릴 때 그대로 두는 밝기. 이보다 어두우면 더 어둡게, 밝으면 더 밝게
 DIM = 0.5                                     # 한 부분이 통째로 그늘에 들었으면 온 그림의 밝은 곳에 견주어 이보다 어둡게 남긴다
 
@@ -66,7 +69,8 @@ def recipe(style: dict) -> dict:
         if v["by"] not in ("light", "color"):
             raise LightError("by는 light나 color여야 합니다.", f"paint.parts.{k}.by")
     return {"parts": parts, "*": rest, "line": fill(LINE, p.get("line", {}), "paint.line"), "air": fill(AIR, p.get("air", {}), "paint.air"),
-            "paper": p.get("paper", [255, 255, 255]), "contrast": p.get("contrast", 1)}
+            "paper": p.get("paper", [255, 255, 255]), "contrast": p.get("contrast", 1),
+            "back": fill(WALL, p["back"], "paint.back") if "back" in p else None}
 
 
 def way_of(p: dict, name: str) -> dict:
@@ -123,6 +127,42 @@ def thickness(share: np.ndarray) -> float:
     return 4 * float(share.sum()) / max(float(np.hypot(gx, gy).sum()), 1.0)
 
 
+def grain(h: int, w: int, size: float, seed: int) -> np.ndarray:
+    """size(화소)마다 고르게 바뀌는 무작위 값(평균 0, 폭 약 1)."""
+    v = np.random.default_rng(seed).normal(0, 1, (int(h / size) + 3, int(w / size) + 3))
+    return resize(v, int(np.ceil((v.shape[1]) * size)), int(np.ceil(v.shape[0] * size)))[:h, :w]
+
+
+def glare(shine: np.ndarray, on: np.ndarray, v: dict) -> np.ndarray:
+    """따로 받은 튄 빛을, 가장 센 곳의 절반이 반짝임이 시작하는 밝기가 되게 맞춘다."""
+    bright = shine @ LUMA
+    return bright / max(float(np.percentile(bright[on], 99.3)) if on.any() else 1.0, 1e-6) * v["gloss_from"] * 2
+
+
+def sheen(level: np.ndarray, v: dict, size: float, on: np.ndarray) -> np.ndarray:
+    """반짝임(0~1). 매끈한 겉은 또렷하게 비치고, 잔 굴곡이 있는 겉은 퍼지고 군데군데 끊긴다."""
+    if not v["gloss"]:
+        return np.zeros_like(level)
+    a = v["gloss_from"]
+    shine = smooth(a, a * 1.35, blur(level, 1.0)) * on
+    if v["gloss_soft"]:
+        k = size * v["gloss_soft"] / 1000
+        shine = wide(shine[..., None].astype("f4"), k)[..., 0] * 0.7 + wide(shine[..., None].astype("f4"), 2.5 * k)[..., 0] * 0.5
+    if v["gloss_rough"]:
+        rough = grain(*level.shape, max(size / 220, 1.2), 5) * 0.5 + grain(*level.shape, max(size / 25, 3), 6) * 0.4
+        shine = shine * np.clip(1 + v["gloss_rough"] * rough, 0.3, 1.5)
+    return np.clip(shine, 0, 1)
+
+
+def wall(p: dict, h: int, w: int) -> np.ndarray:
+    """뒷벽. 한쪽에서 번지는 빛과 얼룩을 큰 붓으로 칠한다."""
+    y, x = np.mgrid[0:h, 0:w].astype("f4") / np.float32([h, w])[:, None, None]
+    side = max(h, w)
+    v = 0.4 + 0.34 * np.exp(-((x - p["lit_at"][0]) / 0.42) ** 2 - ((y - p["lit_at"][1]) / 0.42) ** 2) - 0.22 * x
+    v = v + p["mottle"] * (grain(h, w, side / 7.5, 1) * 0.6 + grain(h, w, side / 20, 2) * 0.4)
+    return brush(ramp(np.clip(v, 0, 1), p["colors"]), np.full((h, w), side * 0.012), side / 700)
+
+
 def brush(img: np.ndarray, size: np.ndarray, fine: float) -> np.ndarray:
     """결을 따라 붓질한다. size = 화소마다 붓의 반지름, fine = 결을 읽는 폭(화소)."""
     global _LIB
@@ -166,8 +206,8 @@ def lines(q: dict, cells: np.ndarray, shares: np.ndarray, ways: list, level: np.
     return inner, np.clip(blur(np.clip(rim, 0, 1), size) * full * press, 0, 1)
 
 
-def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[str], style: dict) -> np.ndarray:
-    """color = 점을 지운 색, cells = 화소마다의 값, shares = 화소마다 부분들이 차지한 몫(0~1, 이름의 차례대로). 칠한 그림을 준다."""
+def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[str], style: dict, shine: np.ndarray | None = None) -> np.ndarray:
+    """color = 점을 지운 색, cells = 화소마다의 값, shares = 화소마다 부분들이 차지한 몫(0~1, 이름의 차례대로), shine = 겉에서 튄 빛의 색(color에 든 몫). 주면 명암에서 빼고 반짝임으로만 쓴다. 칠한 그림을 준다."""
     p = recipe(style)
     ways, (h, w) = [way_of(p, n) for n in names], color.shape[:2]
     shares = shares.astype("f4")
@@ -178,6 +218,9 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
     base = np.clip(cells[..., 4:7] / np.maximum(on[..., None], 1e-3), 0, 1)
     n = blur(cells[..., 7:10].astype("f4"), 0.8)
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
+
+    if shine is not None:
+        color = np.clip(color - shine, 0, None)
 
     # 1. 명암: 바탕색을 뺀 빛만 읽어 알갱이를 고른다
     air = np.clip(cells[..., 12] / np.maximum(on, 1e-3), 0, 0.95)          # 공기가 가린 몫을 되돌린다
@@ -191,7 +234,7 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
         calm = gather(np.concatenate([np.minimum(calm, 1.5)[..., None] / 0.16, plain / 0.15, n / 0.25], -1), 4, 1.0, 3)[..., 0] * 0.16
 
     # 2. 부분마다 색을 입힌다
-    out, glint = np.zeros((h, w, 3), "f4"), np.zeros((h, w), "f4")
+    out, marks, glint = np.zeros((h, w, 3), "f4"), np.zeros((h, w, 3), "f4"), np.zeros((h, w), "f4")
     sizes = [thickness(shares[..., i]) for i in range(len(names))]
     for i, v in enumerate(ways):
         here = mix[..., i:i + 1]
@@ -203,7 +246,8 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
         b = max(b, DIM ** (1 / 2.2))
         a = min(a, b * 0.6)
         tone = np.clip((calm - a) / (b - a), 0, 1.05)
-        glint += here[..., 0] * v["gloss"] * smooth(v["gloss_from"], v["gloss_from"] * 1.35, blur((level - a) / (b - a), 1.0))
+        glint += here[..., 0] * v["gloss"] * sheen(glare(shine, sure, v) if shine is not None else (level - a) / (b - a), v, sizes[i], sure)
+        marks += here * v["pattern"] * (own ** (1 / 2.2) - wide((own ** (1 / 2.2)).astype("f4"), max(sizes[i] / 110, 1.5)))
         if v["by"] == "color":                                           # 올마다의 밝기가 곧 명암이다. 바탕색은 한 가지로 모은다
             bright = brush(np.clip(color, 0, 1) ** (1 / 2.2), here[..., 0] * sizes[i] * v["brush"] / 1000, max(sizes[i] / 400, 0.8)) @ LUMA
             a, b = np.percentile(bright[sure], [2, 98]) if sure.any() else (0, 1)
@@ -220,6 +264,7 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
     fill = spread(out, on, (2, 6, 18))
     size = blur(sum(mix[..., i] * sizes[i] * v["brush"] / 1000 for i, v in enumerate(ways)).astype("f4"), 1.0)
     img = brush(fill, np.where(on > 0.01, size, 0), max(thick / 600, 0.8))
+    img = np.clip(img + marks * (img.mean(2, keepdims=True) * 1.2 + 0.2) * tight[..., None], 0, 1)
 
     # 4. 선
     q, air = p["line"], p["air"]
@@ -234,7 +279,7 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
     right, up = air["rim_from"]
     img = 1 - (1 - img) * (1 - (edge * np.clip(n[..., 0] * right + n[..., 2] * up, 0, 1) * much("rim"))[..., None] * np.float32(air["rim_color"]) / 255)
     cover = np.clip(on * 1.02, 0, 1)[..., None]
-    img = img * cover + np.float32(p["paper"]) / 255 * (1 - cover)
+    img = img * cover + (wall(p["back"], h, w) if p["back"] else np.float32(p["paper"]) / 255) * (1 - cover)
     rim = (rim * q["strength"])[..., None]
     img = img * (1 - rim) + np.clip(fill * ink, 0, 1) * rim
     y, x = np.mgrid[0:h, 0:w].astype("f4") / np.float32([h, w])[:, None, None]

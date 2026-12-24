@@ -95,15 +95,15 @@ def _paint(args) -> dict:
             color, cells, shares, names = z["color"], z["cells"], z["shares"] / np.float32(255), z["names"].tolist()
         except (OSError, KeyError, ValueError):
             raise LightError("paint --save-cells로 남긴 파일이 아닙니다.", args.source) from None
-        warnings = []
+        shine, warnings = z["shine"] if "shine" in z.files else None, []
     else:
         scene = Scene(args.source, args.when)
         color, cells = shoot(scene, args.rays, args.scale, args.part, "paint")
         shares, names = scene.shares(*scene.view(args.scale, args.part))
-        warnings = scene.warnings()
+        shine, warnings = None, scene.warnings()
     if args.save_cells:
         np.savez(args.save_cells, color=color, cells=cells, shares=np.uint8(shares * 255 + 0.5), names=names)
-    img = paint.paint(color, cells, shares, names, look)
+    img = paint.paint(color, cells, shares, names, look, shine)
     image.save(args.out, img)
     return {"size": [img.shape[1], img.shape[0]], "parts": names, "warnings": warnings}
 
