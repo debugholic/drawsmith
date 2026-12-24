@@ -36,7 +36,8 @@ LINE = {"width": 2.8, "strength": 0.86, "ink": [75, 75, 75], "press": 0.4}
 """선. width = 굵기(그림 속 덩어리 두께의 천분율), ink = 그 자리 색에 곱하는 색, press = 손의 힘이 달라지는 폭."""
 AIR = {"warm": 0, "warm_color": [255, 255, 255], "warm_at": [0.95, -0.02], "vignette": 0, "vivid": 1.0, "rim_from": [-0.9, 0.5], "rim_color": [255, 255, 255]}
 """공기. warm = 한쪽에서 번지는 따뜻한 빛과 그 자리, vignette = 네 귀퉁이를 누르는 정도, rim_from = 뒷빛이 오는 쪽(오른쪽, 위)."""
-KEYS = {"parts", "line", "air", "paper"}
+KEYS = {"parts", "line", "air", "paper", "contrast"}
+MIDDLE = 0.55                                 # 대비를 올릴 때 그대로 두는 밝기. 이보다 어두우면 더 어둡게, 밝으면 더 밝게
 DIM = 0.5                                     # 한 부분이 통째로 그늘에 들었으면 온 그림의 밝은 곳에 견주어 이보다 어둡게 남긴다
 
 _LIB: C.CDLL | None = None
@@ -65,7 +66,7 @@ def recipe(style: dict) -> dict:
         if v["by"] not in ("light", "color"):
             raise LightError("by는 light나 color여야 합니다.", f"paint.parts.{k}.by")
     return {"parts": parts, "*": rest, "line": fill(LINE, p.get("line", {}), "paint.line"), "air": fill(AIR, p.get("air", {}), "paint.air"),
-            "paper": p.get("paper", [255, 255, 255])}
+            "paper": p.get("paper", [255, 255, 255]), "contrast": p.get("contrast", 1)}
 
 
 def way_of(p: dict, name: str) -> dict:
@@ -88,6 +89,12 @@ def steps(v: np.ndarray, cuts, tones, soft: float) -> np.ndarray:
 def ramp(v: np.ndarray, table) -> np.ndarray:
     at = [t[0] for t in table]
     return np.stack([np.interp(v, at, [t[1][c] / 255 for t in table]) for c in range(3)], -1).astype("f4")
+
+
+def harden(v: np.ndarray, k: float) -> np.ndarray:
+    """빛의 대비를 k배로 올린다. 가장 어두운 곳과 가장 밝은 곳은 그대로라 색이 날아가거나 묻히지 않는다."""
+    v = np.clip(v, 0, 1)
+    return np.where(v < MIDDLE, MIDDLE * (v / MIDDLE) ** k, 1 - (1 - MIDDLE) * ((1 - v) / (1 - MIDDLE)) ** k).astype("f4")
 
 
 def around(img: np.ndarray, how) -> np.ndarray:
@@ -203,6 +210,7 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
             tone = np.clip((bright - a) / max(b - a, 1e-4), 0, 1)
             own = np.broadcast_to(np.median(base[sure], 0) if sure.any() else base.mean((0, 1)), base.shape)
         t = steps(tone, v["cuts"], v["tones"], v["soft"]) * (1 - v["keep"]) + tone * v["keep"]
+        t = harden(t, p["contrast"])
         c = np.clip(own ** (1 / 2.2) * v["bright"], 0, 1) * ramp(t, v["shade"])
         gray = c.mean(2, keepdims=True)
         out += np.clip(gray + (c - gray) * v["vivid"], 0, 1) * here
