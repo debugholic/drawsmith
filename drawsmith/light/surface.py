@@ -15,6 +15,7 @@ MATERIALS = {
     **{f"{name}{i}": {"kind": "hair", "color": [round(c * k, 5) for c in (0.02, 0.0105, 0.0068)], "rough": rough}
        for name, rough, shades in (("lock", 0.17, (0.5, 0.9, 1.5, 2.4)), ("wet", 0.12, (0.4, 0.6, 0.9, 1.3))) for i, k in enumerate(shades)},
     "scalp": {"color": [0.02, 0.0105, 0.0068], "rough": 0.5},
+    "band": {"color": [0.016, 0.016, 0.018], "rough": 0.75},
     "down": {"color": [0.45, 0.33, 0.22], "rough": 0.4},
     "shorts": {"color": [0.03, 0.034, 0.045], "rough": 0.8},
     "cloth": {"kind": "cloth", "color": [0.62, 0.57, 0.48]},

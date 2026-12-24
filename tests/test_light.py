@@ -453,6 +453,41 @@ class Light(unittest.TestCase):
         self.assertGreater((long < 14).sum(), 50)
         self.assertLess(((long > 16) & (long < 28)).mean(), .02)
 
+    def test_long_locks_slide_and_drift(self):
+        """긴 머리는 어깨처럼 넓적한 자리에 닿아도 멈추지 않고 타고 내려가며, fore만큼 앞으로 쏠린다."""
+        paths = [{"path": [[a, 80, 0], [a, 70, .5], [a, 55, .5]], "both": True, "hang": 34} for a in (30, 90, 150)]
+        flat = np.array([1.6, 1.6, .4])
+        m = ball(24, 40, 10.0)
+        p = np.array(m["vertices"])[:, [0, 2, 1]] * [1, -1, 1] * flat
+        q = np.array([f if len(f) == 4 else [*f, f[-1]] for f in m["faces"]])
+        tips = []
+        for fore in (0, .4):
+            want = locks.check({**self.LOCKS, "strokes": [{**s, "fore": fore} for s in paths]}, "locks")
+            root, way, *_ = locks.Locks(p, shape.unit(p / flat ** 2), q, [0, 0, 0], want).guides()
+            tips.append(root + way[:, -1])
+            self.assertLess(np.percentile(tips[-1][:, 2], 90), -8)
+        self.assertLess(np.median(tips[1][:, 1]), np.median(tips[0][:, 1]) - 4)
+
+    def test_ties_gather_and_let_go(self):
+        """묶은 올은 살을 뚫지 않고 모두 매듭을 지나며, 꼬리는 늘어지거나 말린다."""
+        paths = [{"path": [[a, u, 0], [a, u + 4, .4]], "tie": 1, "both": a not in (0, 180)} for a in range(0, 181, 30) for u in (25, 50, 75)]
+        knot = {"at": [180, 40, 1], "out": [180, 30]}
+        spot = np.array([0, np.cos(np.radians(40)), np.sin(np.radians(40))]) * 11
+        for roll in (0, 2):
+            grown = self.grow(strokes=paths, ties=[{**knot, "tail": 30, "roll": roll}])[1]
+            seen, tied = [], grown.tied
+            grown.tied = lambda *a: seen.append(tied(*a)) or seen[-1]
+            self.assertIn("band", grown.shapes())
+            x = seen[0][0]
+            self.assertGreater(np.linalg.norm(x, axis=2)[:, 1:].min(), 9.8)
+            self.assertLess(np.linalg.norm(x - spot, axis=2).min(1).max(), 2)
+            tip = x[:, -1]
+            if roll:
+                self.assertLess(np.linalg.norm(tip - spot, axis=1).max(), 7)
+            else:
+                self.assertLess(np.median(tip[:, 2]), -8)
+                self.assertGreater(np.ptp(np.percentile(tip[:, 2], [1, 60])), 3)   # 끝이 자로 자른 듯 가지런하지 않다
+
     def test_locks_in_a_scene(self):
         (self.dir / "locks.json").write_text(json.dumps(self.LOCKS), encoding="utf-8")
         thing = SCENE["things"][1]
@@ -465,7 +500,8 @@ class Light(unittest.TestCase):
         self.assertLess((shown["hair"] - shown["bald"]).min(), -60)                # 밝은 살 위에 어두운 올이 덮인다
         one = self.LOCKS["strokes"][0]
         for more, where in (({"format": "x"}, ""), ({"moon": 1}, ""), ({"line": [[10, 2], [0, 2]]}, ".line"), ({"wet": 2}, ".wet"), ({"strokes": []}, ".strokes"), ({"bundles": [[0, 1, 1]]}, ".bundles"),
-                            ({"strokes": [{**one, "fill": 2}]}, ".strokes[0].fill"), ({"strokes": [one, {"path": [[0, 1, 2]]}]}, ".strokes[1].path")):
+                            ({"strokes": [{**one, "fill": 2}]}, ".strokes[0].fill"), ({"strokes": [one, {"path": [[0, 1, 2]]}]}, ".strokes[1].path"),
+                            ({"strokes": [{**one, "tie": 1}]}, ".strokes[0].tie"), ({"ties": [{"wide": 1}]}, ".ties[0]"), ({"ties": [{"at": [0, 90, 1], "tail": -1}]}, ".ties[0].tail")):
             things = [SCENE["things"][0], {**thing, "locks": {**self.LOCKS, **more}}]
             code, text = run("light", self.scene(things=things), "-o", self.out(), "--json")[:2]
             self.assertEqual((code, json.loads(text)["where"]), (1, "things[1].locks" + where), more)

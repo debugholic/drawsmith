@@ -24,12 +24,17 @@ LOOK = {"seed": 3, "density": 200, "thick": 0.0048, "ragged": 0.55, "uneven": 0.
 """기본값. density = 1㎠에 난 올, thick = 올의 반지름(cm), ragged = 털이 나는 선의 들쭉날쭉함(cm), uneven = 길이의 고르지 않음, thin = 솎아 짧은 올의 비율,
 loose = 다발을 따르지 않는 올의 비율, frizz = 잔 흔들림, fly = 튀는 올의 비율, bundles = 다발의 크기마다 [크기 cm, 모이는 세기, 끝이 비끼는 정도],
 ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], swell = 굵은 물결 하나의 길이(cm), wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1)."""
-STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0, "wave": 0.0}
+STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0, "wave": 0.0, "fore": 0.0, "tie": 0}
 """획의 기본값. wide = 맡는 자리의 넓이, tight = 다발이 모인 정도, curl = 감기는 반지름(cm),
 fill = 그 자리에 나는 올의 비율(0~1, 바싹 친 옆은 1보다 작게 적으면 살이 비친다),
-hang = 길이 끝난 뒤 제 무게로 늘어지는 길이(cm), wave = 굵은 물결의 폭(cm)."""
-KEYS = {"format", "center", "line", "strokes"} | set(LOOK)
+hang = 길이 끝난 뒤 제 무게로 늘어지는 길이(cm), wave = 굵은 물결의 폭(cm),
+fore = 늘어지는 몫이 앞으로 쏠리는 정도(1cm 내려갈 때 cm, 음수면 뒤로), tie = 묶이는 매듭(ties)의 차례(1부터, 0이면 묶지 않는다)."""
+TIE = {"wide": 0.95, "tail": 26.0, "full": 1.9, "bend": 5.0, "roll": 0.0}
+"""매듭의 기본값. wide = 끈으로 조인 자리의 반지름(cm), tail = 매듭 뒤의 길이(cm), full = 꼬리가 가장 부푼 반지름(cm),
+bend = 서 있던 꼬리가 아래로 꺾이는 거리(cm), roll = 꼬리를 말아 올리는 반지름(cm, 0이면 늘어뜨린다). at은 매듭의 자리로 길의 점과 같고, out은 꼬리가 나가는 쪽 [옆, 위]이다."""
+KEYS = {"format", "center", "line", "strokes", "ties"} | set(LOOK)
 SHADES = (0.34, 0.33, 0.21, 0.12)        # 올의 짙기 넷(lock0~lock3)이 나뉘는 비율
+BAND = "band"                            # 머리를 묶는 끈의 재질
 BARE = "scalp"                           # 올 밑에 비치는 바탕의 재질
 GUIDES, BEND = 2600, 3.0                 # 길잡이의 수, 늘어지기 시작할 때 꺾이는 거리(cm)
 
@@ -71,7 +76,20 @@ def check(d, where: str) -> dict:
             raise LightError("길에는 점이 둘 넘게 있어야 합니다.", f"{where}.{at}.path")
         number(s["path"], (len(s["path"]), 3), f"{at}.path")
         for k, v in STROKE.items():
-            number(s.get(k, v), (), f"{at}.{k}", 0.01 if k == "wide" else 0, 1 if k == "fill" else np.inf)
+            number(s.get(k, v), (), f"{at}.{k}", 0.01 if k == "wide" else -np.inf if k == "fore" else 0, 1 if k == "fill" else np.inf)
+    out["ties"] = []
+    for i, t in enumerate(d.get("ties", [])):
+        at = f"ties[{i}]"
+        if not isinstance(t, dict) or "at" not in t or set(t) - {"at", "out"} - set(TIE):
+            raise LightError(f"매듭에 적을 수 있는 항목: at, out, {', '.join(TIE)}", f"{where}.{at}")
+        t = {**TIE, "out": t["at"][:2] if isinstance(t["at"], list) else None, **t}
+        number(t["at"], (3,), f"{at}.at"), number(t["out"], (2,), f"{at}.out")
+        for k in TIE:
+            number(t[k], (), f"{at}.{k}", 0 if k == "roll" else 0.1)
+        out["ties"].append(t)
+    for i, s in enumerate(d["strokes"]):
+        if s.get("tie", 0) not in range(len(out["ties"]) + 1):
+            raise LightError("tie는 ties의 차례(1부터)로 적습니다.", f"{where}.strokes[{i}].tie")
     return out
 
 
@@ -119,7 +137,7 @@ class Locks:
         self.steps = 48 if self.lengthy else 24                                          # 길잡이의 마디. 긴 머리를 성기게 끊으면 둥근 정수리를 가로질러 살에 묻힌다
         self.near = np.where(self.far < 1.8 * np.median(self.far[high]))[0]              # 몸 전체가 든 메시에서 먼 살은 뺀다
         self.ways = Points(unit(way[self.near]))
-        self.inside = self._inside(way)
+        self.inside, self.drawn = self._inside(way), None
         a = p[q]
         area = .5 * np.linalg.norm(np.cross(a[:, 2] - a[:, 0], a[:, 3] - a[:, 1]), axis=1)
         self.fill = self._fill()
@@ -178,21 +196,26 @@ class Locks:
     # ---------- 획 → 길잡이
     def strokes(self):
         """획마다 뿌리, 뿌리의 방향, 뿌리에서 잰 길(머리를 감싸는 몫과 늘어지는 몫), 길이와 성질."""
+        if self.drawn:
+            return self.drawn
         want = [(s, flip) for s in self.d["strokes"] for flip in ((1, -1) if s.get("both") else (1,))]
+        # 살을 찾는 일은 획마다 하지 않고 한꺼번에 한다. 촘촘한 메시에서는 한 번 찾을 때마다 0.1초가 든다
+        place = np.split(self.place(np.concatenate([np.array(s["path"], float) * [flip, 1, 1] for s, flip in want])), np.cumsum([len(s["path"]) for s, _ in want])[:-1])
+        near = self.skin.near(np.array([w[0] for w in place]))[1]
         root, nrm, path, fall, length = [], [], [], [], []
-        for s, flip in want:
-            w = self.place(np.array(s["path"], float) * [flip, 1, 1])
+        for (s, _), w, i in zip(want, place, near):
             fine = curve(w if len(w) > 2 else [w[0], w.mean(0), w[1]], 60)
             far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]
             end, long = far[-1], far[-1] + s.get("hang", 0)
             at = np.linspace(0, long, self.steps)
-            i = self.skin.near(fine[:1])[1][0]
             ahead, more = unit(fine[-1:] - fine[-6:-5])[0], np.maximum(at - end, 0)[:, None]
             bend = BEND * (1 - np.exp(-more / BEND))                                     # 가던 쪽을 이만큼 이어 가다 아래로 꺾인다
             root.append(self.p[i]), nrm.append(self.n[i]), length.append(long)
             path.append(np.stack([np.interp(at, far, fine[:, k]) for k in range(3)], -1) - fine[0])
-            fall.append(ahead * bend - (more - bend) * [0, 0, 1])
-        return np.array(root), np.array(nrm), np.array(path), np.array(fall), np.array(length), {k: np.array([s.get(k, v) for s, _ in want], float) for k, v in STROKE.items()}
+            fall.append(ahead * bend - (more - bend) * [0, s.get("fore", 0), 1])
+        self.want, self.knots = want, np.array([s.get("tie", 0) for s, _ in want], int)
+        self.drawn = np.array(root), np.array(nrm), np.array(path), np.array(fall), np.array(length), {k: np.array([s.get(k, v) for s, _ in want], float) for k, v in STROKE.items()}
+        return self.drawn
 
     def guides(self):
         """길잡이: 가까운 획 넷의 길을 제 뿌리로 옮겨 섞고, 바람과 물기로 휜다. (뿌리, 뿌리에서 잰 길, 맡은 획, 모인 정도, 감기는 정도)"""
@@ -226,6 +249,10 @@ class Locks:
             x = x + step[:, k]
             i, high = self.above(x)
             least = low[:, k]
+            if self.lengthy and (hit := (high < least) & (high > -4)).any():             # 어깨에 닿으면 멈추지 않고 겉을 타고 미끄러진다
+                way = step[hit, k] - self.n[i[hit]] * np.minimum((step[hit, k] * self.n[i[hit]]).sum(1), 0)[:, None]
+                x[hit] = out[-1][hit] + unit(way + 1e-9) * size[hit, k][:, None]
+                i, high = self.above(x)
             x = x + self.n[i] * (np.maximum(least - high, 0) * (np.abs(high) < 4) - np.maximum(high - least, 0) * (high < 3) * wet * .16)[:, None]
             out.append(x)
         way = np.stack(out, 1)
@@ -261,6 +288,7 @@ class Locks:
         p = sum(w[:, a, None, None] * along(way[j[:, a]], own[:, None] * u) for a in range(6)) + root[:, None] - nrm[:, None] * .03
         self.root, self.nrm, self.u, self.long = root, nrm, u[None, :, None], np.linalg.norm(np.diff(p, axis=1), axis=2).sum(1)[:, None, None]
         self.side, self.of = unit(np.cross(nrm, p[:, 3] - p[:, 0])), main[j[:, 0]]
+        knot = self.knots[self.of]
         p = self.gather(p, tight[j[:, 0]], r.random(many) < d["loose"])
         turn = (w * curl[j]).sum(1)
         if turn.max() > 0:
@@ -270,9 +298,86 @@ class Locks:
         i, high = self.above(x)
         x += self.n[i] * (np.maximum(.05 + .05 * r.random(len(x)) + .09 * ramp(-self.inside[i], 0, .8) - high, 0) * (np.abs(high) < 3))[:, None]
         p[:, 1:] = x.reshape(many, k - 1, 3)
-        radius = d["thick"] * (1 + .08 * wet) * (1 - .45 * u ** 3) * r.uniform(.7, 1.25, (many, 1)) * (1 - .35 * rim)[:, None]
+        thick = d["thick"] * (1 + .08 * wet) * r.uniform(.7, 1.25, (many, 1)) * (1 - .35 * rim)[:, None]
         shade, name = r.choice(4, many, p=SHADES), "wet" if wet >= .5 else "lock"
-        return {f"{name}{s}": segments(p[shade == s], radius[shade == s]) for s in range(4) if (shade == s).any()}
+        parts = [(knot == 0, p, thick * (1 - .45 * u ** 3))]
+        out = {}
+        for n, tie in enumerate(d["ties"], 1):
+            if (who := knot == n).any():
+                x, band = self.tied(np.where(who)[0], tie)
+                parts.append((who, x, thick[who] * (1 - .45 * np.linspace(0, 1, x.shape[1]) ** 4)))
+                out.setdefault(BAND, []).append(band)
+        for who, x, radius in parts:
+            if len(x) == many:
+                x, radius = x[who], radius[who]
+            for c in range(4):
+                if (mine := shade[who] == c).any():
+                    out.setdefault(f"{name}{c}", []).append(segments(x[mine], radius[mine]))
+        return {k: np.concatenate(v) for k, v in out.items()}
+
+    def tied(self, who, tie):
+        """묶은 올: 뿌리에서 머리통을 따라 매듭으로 모이고, 매듭을 지나 꼬리가 된다. (올마다의 점, 끈의 토막)"""
+        r, d, root, m, rolled = self.r, self.d, self.root[who], len(who), tie["roll"] > 0
+        knot, out = self.place(np.array([tie["at"]], float))[0], toward(*np.array(tie["out"], float))
+        side = unit(np.cross(out, [0, 0, 1]) + [1e-6, 0, 0])
+        rise = np.cross(side, out)
+        # 머리통을 따라 뿌리에서 매듭까지 가장 짧게 돈다
+        a, b, t = unit(root - self.middle), unit(knot - self.middle), np.linspace(0, 1, 18)[None, :, None]
+        turn = np.arccos(np.clip(a @ b, -1, 1))[:, None, None]
+        way = unit((np.sin((1 - t) * turn) * a[:, None] + np.sin(t * turn) * b) / np.maximum(np.sin(turn), 1e-3))
+        far = self.far[self.near[self.ways.near(way.reshape(-1, 3))[1]]].reshape(m, -1, 1)
+        lift = np.array([max(x[2] for x in s["path"]) for s, _ in self.want])[self.of[who]][:, None, None]
+        bed = .1 + .3 * r.random((m, 1, 1))
+        x = self.middle + way * (far + bed * ramp(t, 0, .15) + lift * np.sin(np.pi * t) ** .7)
+        # 매듭에서는 저마다 온 쪽으로 붙어 조인 자리를 채운다
+        come = root - knot
+        spot, size = np.arctan2(come @ rise, come @ side) + r.normal(0, .5, m), np.sqrt(r.random(m)) * tie["wide"]
+        flat = np.stack([np.cos(spot), np.sin(spot)], 1) * size[:, None]
+        x = x + ((knot + flat[:, :1] * side + flat[:, 1:] * rise)[:, None] - x[:, -1:]) * ramp(t, .45, 1)
+        # 꼬리의 가운데 길: 나가던 쪽에서 아래로 꺾이거나, 매듭을 싸고돈다
+        cm = np.linspace(0, tie["tail"], 400)
+        if rolled:
+            # 밑에서 한 바퀴 넓게 돌고, 그 위에 좁게 얹혀 가운데로 들어간다
+            up = ramp(cm / tie["tail"], .4, 1)
+            wide = tie["roll"] * ramp(cm, 0, 4) * (1 - .8 * up)
+            angle = np.r_[0, np.cumsum(cm[1] / np.maximum(wide[1:], tie["roll"] * .4))]
+            mid = out * (.4 + tie["full"] * (.5 * ramp(cm, 0, 4) + .75 * up))[:, None] + (side * np.cos(angle)[:, None] + rise * np.sin(angle)[:, None]) * wide[:, None]
+        else:
+            stiff = np.exp(-cm / tie["bend"])[:, None]
+            go = unit(out * stiff + np.array([0, 0, -1.]) * (1 - stiff))
+            mid = np.concatenate([[[0, 0, 0]], np.cumsum((go[1:] + go[:-1]) / 2, 0) * cm[1]])
+        # 길이는 올마다, 또 다발마다 다르다. 가장 긴 올이 드물어야 끝이 자로 자른 듯하지 않다
+        lead = r.choice(m, min(m, 40), replace=False)
+        short = (.16 * r.beta(1.5, 3, len(lead)))[Points(np.c_[flat[lead], 0 * lead]).near(np.c_[flat, np.zeros(m)])[1]]
+        own = 1 - (0 if rolled else 1) * np.minimum(.5 * r.beta(3, 5, m) + short + .35 * (r.random(m) < d["thin"]) * r.random(m), .7)
+        at = own[:, None] * tie["tail"] * np.linspace(0, 1, 80 if rolled else 30) ** 1.15
+        pick = lambda v: np.stack([np.interp(at, cm, v[:, k]) for k in range(3)], -1)
+        centre, ahead = pick(mid), unit(pick(np.gradient(mid, axis=0)))
+        up = unit(np.cross(np.broadcast_to(out if rolled else side, ahead.shape), ahead))
+        across = np.cross(ahead, up)
+        # 꼬리 안의 다발: 끝으로 갈수록 가까운 올끼리 모이고 저마다 조금씩 비낀다
+        slip, more = np.zeros((m, at.shape[1], 2)), ramp(at / tie["tail"], .05, .9)[..., None]
+        if rolled:                                                                       # 말아 올린 꼬리는 새끼줄처럼 꼬인다
+            twist = .45 * at
+            flat = flat[:, None]
+            flat = np.stack([flat[..., 0] * np.cos(twist) - flat[..., 1] * np.sin(twist), flat[..., 0] * np.sin(twist) + flat[..., 1] * np.cos(twist)], -1)
+        for size, pull in () if rolled else ((.36, .2), (.13, .45)):
+            lead = r.choice(m, min(m, max(int((tie["wide"] / size) ** 2 * 3), 3)), replace=False)
+            mine = Points(np.c_[flat[lead], 0 * lead]).near(np.c_[flat + r.normal(0, size * .15, flat.shape), np.zeros(m)])[1].ravel()
+            slip += ((flat[lead][mine] - flat) * pull + r.normal(0, size * .6, (len(lead), 2))[mine])[:, None] * more
+        full = 1 + (tie["full"] / tie["wide"] - 1) * ramp(at, 0, 7) * (1 - (.6 if rolled else .75) * ramp(at / tie["tail"], .8 if rolled else .35, 1))
+        o = ((flat if rolled else flat[:, None]) + slip) * full[..., None]
+        x = np.concatenate([x[:, :-1], knot + centre + o[..., :1] * across + o[..., 1:] * up], 1)
+        for _ in range(2):
+            x[:, 1:-1] = .5 * x[:, 1:-1] + .25 * (x[:, :-2] + x[:, 2:])
+        u, beat, turn = np.linspace(0, 1, x.shape[1]), r.uniform(6, 16, (m, 1)), r.random((m, 1)) * 2 * np.pi
+        x += (d["frizz"] * r.gamma(2., .5, m))[:, None, None] * 5 * u[:, None] * np.stack([np.sin(u * beat + turn), np.cos(u * beat * 1.3 + turn), 0 * u + 0 * turn], -1)
+        y = x[:, 1:].reshape(-1, 3)
+        i, high = self.above(y)
+        x[:, 1:] = (y + self.n[i] * (np.maximum(np.repeat(.05 + bed[:, 0], x.shape[1] - 1) - high, 0) * (np.abs(high) < 3))[:, None]).reshape(m, -1, 3)
+        a = np.linspace(0, 6 * np.pi, 90)[:, None]                                       # 끈은 매듭을 세 바퀴 감는다
+        ring = knot + (side * np.cos(a) + rise * np.sin(a)) * (tie["wide"] + .1) + out * (a / (6 * np.pi) - .35) * .62
+        return x, segments(ring[None], .15)
 
     def leaders(self, size, blur):
         """크기 size(cm)의 다발로 나눈다. (올마다의 다발 번호, 다발마다 앞장서는 올)"""
