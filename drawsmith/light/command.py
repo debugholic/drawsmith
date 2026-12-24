@@ -93,7 +93,7 @@ def _paint(args) -> dict:
         look = style.load(args.style)
     except style.StyleError as exc:
         raise LightError(exc.message, exc.where or args.style) from None
-    paint.recipe(look)                                                                  # 빛을 뽑기 전에 화풍 파일의 잘못부터 알린다
+    without = paint.recipe(look)["without"]                                                                  # 빛을 뽑기 전에 화풍 파일의 잘못부터 알린다
     if args.source.lower().endswith(".npz"):
         try:
             z = np.load(args.source)
@@ -103,6 +103,7 @@ def _paint(args) -> dict:
         shine, warnings = z["shine"] if "shine" in z.files else None, []
     else:
         scene = Scene(args.source, args.when)
+        scene.without = without
         color, cells = shoot(scene, args.rays, args.scale, args.part, "paint")
         shares, names = scene.shares(*scene.view(args.scale, args.part))
         shares = np.uint8(shares * 255 + 0.5) / np.float32(255)                         # 남긴 값으로 다시 칠해도 같은 그림이 나오게

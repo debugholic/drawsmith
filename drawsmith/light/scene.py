@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import math
 from pathlib import Path
@@ -94,6 +95,7 @@ class Scene:
         self.photo, self.drawing = {**PHOTO, **d.get("photo", {})}, {**DRAWING, **d.get("drawing", {})}
         if type(self.drawing["fine"]) is not int or not 1 <= self.drawing["fine"] <= 4:
             raise LightError("fine은 1부터 4까지의 정수여야 합니다.", "drawing.fine")
+        self.without: list[str] = []                    # 화풍이 그리지 않는 털의 재질. 장면은 그대로 두고 넣지만 않는다
         self.mats = layer(layer(MATERIALS, self._garments()), d.get("materials", {}))
         for name, m in self.mats.items():
             known(m, set(PLAIN), f"materials.{name}")
@@ -304,6 +306,11 @@ class Scene:
             lamps += more
         if not shapes:
             raise LightError("놓을 것이 하나도 없습니다.", "things")
+        if self.without:
+            left = [{m: v for m, v in s.items() if not (isinstance(v, np.ndarray) and any(fnmatch.fnmatch(m, k) for k in self.without))} for s in shapes]
+            order = np.cumsum([bool(s) for s in left]) - 1                       # 통째로 빠진 모양만큼 심을 번호를 당긴다
+            places = [(int(order[p[0]]), *p[1:]) for p in places if left[p[0]]]
+            shapes = [s for s in left if s]
         used = sorted({m for s in shapes for m in s})
         if lost := [m for m in used if m not in self.mats]:
             raise LightError(f"재질표에 없는 재질: {', '.join(lost)}", "materials")

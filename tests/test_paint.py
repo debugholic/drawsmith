@@ -89,6 +89,10 @@ class Paint(unittest.TestCase):
         self.assertEqual(out[10, 10], 1)
         self.assertEqual(out[25, 20], 0)
 
+    def test_without_is_read_and_defaults_to_nothing(self):
+        self.assertEqual(paint.recipe({"paint": {"without": ["down"]}})["without"], ["down"])
+        self.assertEqual(paint.recipe({"paint": {}})["without"], [])
+
     def test_same_width_for_any_size(self):
         small, big = (paint.thickness(ball(s)[2][..., 0]) / s for s in (120, 240))
         self.assertAlmostEqual(small, big, delta=0.02)

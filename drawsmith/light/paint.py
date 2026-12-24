@@ -39,7 +39,8 @@ AIR = {"warm": 0, "warm_color": [255, 255, 255], "warm_at": [0.95, -0.02], "vign
 """공기. warm = 한쪽에서 번지는 따뜻한 빛과 그 자리, vignette = 네 귀퉁이를 누르는 정도, rim_from = 뒷빛이 오는 쪽(오른쪽, 위)."""
 WALL = {"colors": [[0, [150, 150, 150]], [1, [235, 235, 235]]], "lit_at": [0.3, 0.12], "mottle": 0.07}
 """뒷벽(back). colors = 밝기마다의 색, lit_at = 빛이 번지는 자리, mottle = 얼룩의 세기. 적지 않으면 paper 한 가지 색."""
-KEYS = {"parts", "line", "air", "paper", "back", "contrast"}
+KEYS = {"parts", "line", "air", "paper", "back", "contrast", "without"}
+"""without = 이 화풍에서 그리지 않을 털의 재질(솜털처럼 그림에서는 점이 되는 것). 장면에서 바로 칠할 때만 듣는다."""
 MIDDLE = 0.55                                 # 대비를 올릴 때 그대로 두는 밝기. 이보다 어두우면 더 어둡게, 밝으면 더 밝게
 DIM = 0.5                                     # 한 부분이 통째로 그늘에 들었으면 온 그림의 밝은 곳에 견주어 이보다 어둡게 남긴다
 
@@ -69,7 +70,7 @@ def recipe(style: dict) -> dict:
         if v["by"] not in ("light", "color"):
             raise LightError("by는 light나 color여야 합니다.", f"paint.parts.{k}.by")
     return {"parts": parts, "*": rest, "line": fill(LINE, p.get("line", {}), "paint.line"), "air": fill(AIR, p.get("air", {}), "paint.air"),
-            "paper": p.get("paper", [255, 255, 255]), "contrast": p.get("contrast", 1),
+            "paper": p.get("paper", [255, 255, 255]), "contrast": p.get("contrast", 1), "without": p.get("without", []),
             "back": fill(WALL, p["back"], "paint.back") if "back" in p else None}
 
 
