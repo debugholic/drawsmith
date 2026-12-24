@@ -23,12 +23,12 @@ from .finish import broad
 from .image import blur, middle, resize, wide
 
 LUMA = np.float32([0.2126, 0.7152, 0.0722])
-PART = {"cuts": [0.2, 0.42, 0.62, 0.82], "tones": [0.08, 0.3, 0.52, 0.76, 0.96], "soft": 0.03, "keep": 0.4, "by": "light", "range": [3, 88], "even": 0, "bright": 1.15,
+PART = {"cuts": [0.2, 0.42, 0.62, 0.82], "tones": [0.08, 0.3, 0.52, 0.76, 0.96], "soft": 0.03, "keep": 0.4, "by": "light", "thin": 0, "range": [3, 88], "even": 0, "bright": 1.15,
         "shade": [[0, [80, 80, 80]], [0.5, [175, 175, 175]], [1, [255, 255, 255]]],
         "vivid": 1.05, "brush": 6.5, "gloss": 0, "gloss_from": 1.15, "gloss_soft": 0, "gloss_rough": 0, "pattern": 0, "line": 1, "fold": 0, "valley": 0, "rim": 0}
 """부분 하나를 칠하는 법의 기본값.
 cuts = 명암을 끊는 자리(0 = 가장 어두운 곳, 1 = 밝은 곳), tones = 끊긴 단마다의 밝기(cuts보다 하나 많음), soft = 단 사이의 무름, keep = 본래의 부드러운 굴곡을 남기는 몫,
-by = 명암을 읽는 곳(light = 받은 빛, color = 바탕색까지 든 밝기. 털처럼 올 하나하나가 명암인 것에 쓴다),
+by = 명암을 읽는 곳(light = 받은 빛, color = 바탕색까지 든 밝기. 털처럼 올 하나하나가 명암인 것에 쓴다), thin = 올 사이로 밑이 비치는 성긴 것(1). 밑의 부분에서 올의 색을 걷어 내고, 올 하나하나를 뭉개지 않고 얹는다,
 range = 가장 어두운 곳과 밝은 곳으로 볼 자리(그 부분의 화소를 밝기로 줄 세운 백분율), even = 바탕색의 잔무늬를 지우는 몫(0~1. 땀구멍처럼 그림에서는 얼룩이 되는 것), bright = 바탕색을 밝히는 배수(사진기의 노출처럼, 재질의 본디 색은 눈에 보이는 것보다 어둡다),
 shade = 밝기마다 바탕색에 곱하는 색(0~255), vivid = 색의 짙기, brush = 붓의 크기(부분 두께의 천분율), gloss·gloss_from = 반짝임의 세기와 시작하는 밝기, gloss_soft = 반짝임이 퍼지는 폭(부분 두께의 천분율. 0이면 거울처럼 또렷함),
 gloss_rough = 겉의 잔 굴곡이 반짝임을 깨는 정도(0~1), pattern = 점과 줄무늬처럼 붓질에 뭉개진 바탕무늬를 되살리는 몫(0~1),
@@ -245,6 +245,11 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
         reach = max(int(max(thickness(shares[..., i]) for i, v in enumerate(ways) if v["even"]) / 25), 4)
         level = level + (unspot(level, reach) - level) * clean
         plain = plain + (unspot(plain, reach) - plain) * clean[..., None]
+    fine = sum((mix[..., i] for i, v in enumerate(ways) if v["thin"]), np.zeros((h, w), "f4"))        # 올이 섞인 화소는 올의 색이 살과 천에 배어 있다
+    if fine.max() > 0.02:
+        bare = np.where((fine < 0.02) & tight, 1, 0).astype("f4")
+        level, plain = (x + (y - x) * np.clip(1 - fine * 1.2, 0, 1)[(...,) + (None,) * (x.ndim - 2)] * (fine > 0.02)[(...,) + (None,) * (x.ndim - 2)]
+                        for x, y in ((level, spread(level[..., None], bare, (2, 6))[..., 0]), (plain, spread(plain, bare, (2, 6)))))
     calm = level
     for _ in range(2):                                                   # 색과 면이 다른 곳의 빛은 섞지 않는다
         calm = gather(np.concatenate([np.minimum(calm, 1.5)[..., None] / 0.16, plain / 0.15, n / 0.25], -1), 4, 1.0, 3)[..., 0] * 0.16
@@ -279,12 +284,19 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
     thick = thickness(np.clip(sum(shares[..., i] for i, v in enumerate(ways) if v["line"]), 0, 1)) if any(v["line"] for v in ways) else min(h, w)
     fill = spread(out, on, (2, 6, 18))
     size = blur(sum(mix[..., i] * sizes[i] * v["brush"] / 1000 for i, v in enumerate(ways)).astype("f4"), 1.0)
+    loose = np.clip(blur(fine.astype("f4"), 1.0) * 4, 0, 1) * (blur(fine.astype("f4"), 2.5) < 0.7)               # 성긴 올은 붓으로 뭉개지 않는다
+    size = np.where(loose > 0, size * (1 - loose), size)
     img = brush(fill, np.where(on > 0.01, size, 0), max(thick / 600, 0.8))
     img = np.clip(img + marks * (img.mean(2, keepdims=True) * 1.2 + 0.2) * tight[..., None], 0, 1)
 
     # 4. 선
     q, air = p["line"], p["air"]
-    inner, rim = lines(q, cells, shares, ways, np.clip(level, 0, 1.2), n, thick)
+    flat = shares
+    if fine.max() > 0.02:                                                # 올은 비치는 것으로 보고 그 밑의 부분만으로 경계를 찾는다. 올마다 선이 서면 점무늬가 된다
+        under = (shares / np.maximum(whole - fine[..., None] * whole, 0.05)).astype("f4")
+        under = spread(np.where(fine[..., None] < 0.7, under, 0), np.where(fine < 0.7, 1, 0).astype("f4"), (2, 6, 18, 54, 162))
+        flat = np.stack([blur(shares[..., i], 1.0) if v["thin"] else under[..., i] * np.clip(on, 0, 1) for i, v in enumerate(ways)], -1)
+    inner, rim = lines(q, cells, flat, ways, np.clip(level, 0, 1.2), n, thick)
     ink = np.float32(q["ink"]) / 255
     inner = (inner * q["strength"])[..., None]
     img = img * (1 - inner) + np.clip(img * ink, 0, 1) * inner

@@ -89,6 +89,22 @@ class Paint(unittest.TestCase):
         self.assertEqual(out[10, 10], 1)
         self.assertEqual(out[25, 20], 0)
 
+    def test_thin_strands_do_not_stain_what_is_under(self):
+        """성긴 올이 섞인 화소도 밑의 면은 올이 없는 곳과 같은 색으로 칠한다. 점무늬의 선도 서지 않는다."""
+        n = 60
+        cells = np.zeros((n, n, 13), "f4")
+        cells[..., 3], cells[..., 8], cells[..., 11] = 1, -1, 3
+        part = np.zeros((n, n), "f4")
+        part[10:50:6, 10:50:6] = 0.5
+        cells[..., 4:7] = (0.5 * (1 - part) + 0.02 * part)[..., None]
+        color, shares = cells[..., 4:7] * 0.8, np.stack([1 - part, part], -1)
+        style = lambda thin: {"paint": {"parts": {"b": {"by": "color", "line": 0, "brush": 0, "thin": thin}}}}
+        bare = paint.paint(color, cells, shares, ["a", "b"], style(1))[30, 31].astype(int)
+        stained = paint.paint(color, cells, shares, ["a", "b"], style(0))
+        clear = paint.paint(color, cells, shares, ["a", "b"], style(1))
+        off = lambda img: np.abs(img.astype(int) - bare).max(-1)[15:45, 15:45].mean()
+        self.assertLess(off(clear), 0.6 * off(stained))
+
     def test_without_is_read_and_defaults_to_nothing(self):
         self.assertEqual(paint.recipe({"paint": {"without": ["down"]}})["without"], ["down"])
         self.assertEqual(paint.recipe({"paint": {}})["without"], [])
