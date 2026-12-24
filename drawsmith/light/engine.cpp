@@ -148,7 +148,7 @@ struct Mat {
     int oct;
     float under[3];
     float shine;
-}; // kind 0 보통 1 유리 2 천 3 레이스 4 은박 5 살갗 6 짠 천
+}; // kind 0 보통 1 유리 2 천 3 레이스 4 은박 5 살갗 6 짠 천 7 머리카락
 struct Round {
     V n[3], c[3];
 }; // 꼭짓점마다의 방향과 색(사람 몸처럼 둥글고 색이 번지는 것에만 붙는다)
@@ -648,6 +648,97 @@ static Weave weave(float u, float v, int how, float size) {
     float tone = (hash((uint32_t)((w ? i : j) * 2 + w) * 2654435761u) & 255) / 255.f;
     return w ? Weave{across, along, 1, deep, tone} : Weave{along, across, 0, deep, tone};
 }
+/** 머리카락 한 올(kind 7)이 빛을 퍼뜨리는 셈: 겉에서 튀는 빛, 뚫고 나가는 빛, 속에서 한 번 튀어 나오는 빛, 나머지.
+ * 바탕 = Marschner 외 2003, Chiang 외 2016. x = 올이 뻗은 쪽, z = 보는 쪽, h = 올의 한가운데에서 비켜 맞은 정도(-1~1) */
+struct Fibre {
+    V x, y, z;
+    float so, co, go, gt, s, var[4], so_[3], co_[3];
+    V A[4];
+    float P[4];
+    static float bessel(float x) {
+        float v = 0, t = 1;
+        for (int i = 0; i < 10; i++) {
+            v += t;
+            t *= x * x / (4 * (i + 1.f) * (i + 1.f));
+        }
+        return v;
+    }
+    static float along(float si, float ci, float so, float co, float v) {
+        float a = ci * co / v, b = si * so / v;
+        if (v <= .1f) {
+            float l = a > 12 ? a + .5f * (-std::log(2 * PI) + std::log(1 / a) + 1 / (8 * a)) : std::log(bessel(a));
+            return std::exp(l - b - 1 / v + .6931f + std::log(1 / (2 * v)));
+        }
+        return std::exp(-b) * bessel(a) / (std::sinh(1 / v) * 2 * v);
+    }
+    static float cdf(float x, float s) { return 1 / (1 + std::exp(-x / s)); }
+    float round(float phi, int p) const {
+        float d = phi - (2 * p * gt - 2 * go + p * PI);
+        d = std::remainder(d, 2 * PI);
+        float e = std::exp(-std::fabs(d) / s);
+        return e / (s * (1 + e) * (1 + e)) / (cdf(PI, s) - cdf(-PI, s));
+    }
+    Fibre() {}
+    Fibre(V t, V n, V v, V col, float rough) {
+        x = t;
+        so = min(max(dot(v, x), -.9999f), .9999f);
+        co = std::sqrt(1 - so * so);
+        z = unit(v - x * so);
+        y = cross(x, z);
+        float h = min(max(-dot(n, y), -.999f), .999f);
+        go = std::asin(h);
+        const float eta = 1.55f, bm = rough, bn = .3f;
+        float st = so / eta, ct = std::sqrt(1 - st * st), ep = std::sqrt(eta * eta - so * so) / co, sg = h / ep, cg = std::sqrt(1 - sg * sg);
+        gt = std::asin(sg);
+        const float den = 5.969f - .215f * bn + 2.532f * bn * bn - 10.73f * bn * bn * bn + 5.574f * bn * bn * bn * bn + .245f * bn * bn * bn * bn * bn;
+        auto sig = [&](float c) { float l = std::log(max(c, .001f)) / den; return l * l; };
+        float len = 2 * cg / ct;
+        V T{std::exp(-sig(col.x) * len), std::exp(-sig(col.y) * len), std::exp(-sig(col.z) * len)};
+        float c0 = co * std::sqrt(1 - h * h), r0 = .0465f, f = r0 + (1 - r0) * std::pow(1 - c0, 5.f);
+        A[0] = {f, f, f};
+        A[1] = T * ((1 - f) * (1 - f));
+        A[2] = A[1] * T * f;
+        auto rest = [&](float a, float t) { return a * f * t / max(1 - f * t, 1e-3f); };
+        A[3] = {rest(A[2].x, T.x), rest(A[2].y, T.y), rest(A[2].z, T.z)};
+        float tot = 0;
+        for (int i = 0; i < 4; i++) tot += P[i] = lum(A[i]);
+        for (float &q : P) q /= tot;
+        var[0] = .726f * bm + .812f * bm * bm + 3.7f * std::pow(bm, 20.f);
+        var[0] *= var[0];
+        var[1] = .25f * var[0];
+        var[2] = var[3] = 4 * var[0];
+        s = .626657f * (.265f * bn + 1.194f * bn * bn + 5.372f * std::pow(bn, 22.f));
+        // 겉 비늘이 뿌리 쪽으로 기운 만큼(2.5도) 반짝임의 자리가 옮는다
+        const float al[3] = {2 * .0436f, -.0436f, -4 * .0436f};
+        for (int i = 0; i < 3; i++) {
+            so_[i] = so * std::cos(al[i]) - co * std::sin(al[i]);
+            co_[i] = std::fabs(co * std::cos(al[i]) + so * std::sin(al[i]));
+        }
+    }
+    V eval(V l, float &pdf) const {
+        float si = min(max(dot(l, x), -.9999f), .9999f), ci = std::sqrt(1 - si * si), phi = std::atan2(dot(l, y), dot(l, z));
+        V f{0, 0, 0};
+        pdf = 0;
+        for (int p = 0; p < 4; p++) {
+            float m = p < 3 ? along(si, ci, so_[p], co_[p], var[p]) * round(phi, p) : along(si, ci, so, co, var[3]) / (2 * PI);
+            f = f + A[p] * m;
+            pdf += P[p] * m;
+        }
+        return f;
+    }
+    V pick(float u, float r1, float r2, float r3) const {
+        int p = 0;
+        while (p < 3 && u >= P[p]) u -= P[p++];
+        float a = p < 3 ? so_[p] : so, c = p < 3 ? co_[p] : co, v = var[p];
+        float k = 1 + v * std::log(max(r1, 1e-5f) + (1 - r1) * std::exp(-2 / v)), q = std::sqrt(max(0.f, 1 - k * k)) * std::cos(2 * PI * r2);
+        float si = min(max(-k * a + q * c, -.9999f), .9999f), ci = std::sqrt(1 - si * si), phi = 2 * PI * r3;
+        if (p < 3) {
+            float lo = cdf(-PI, s), t = lo + r3 * (cdf(PI, s) - lo);
+            phi = 2 * p * gt - 2 * go + p * PI + min(max(-s * std::log(1 / min(max(t, 1e-6f), .999999f) - 1), -PI), PI);
+        }
+        return x * si + z * (ci * std::cos(phi)) + y * (ci * std::sin(phi));
+    }
+};
 struct Out {
     V c;
     float a;
@@ -917,7 +1008,13 @@ static Out trace(V o, V d, Rnd &R, int depth) {
                 }
             }
         }
+        const bool fur = m.kind == 7 && t.round == -2;
+        Fibre fib;
+        if (fur) fib = Fibre(unit(spin(cp, t.e1)), ng, v, col, max(m.rough, .1f));
+        const float thick = fur ? 2.2f * max(t.r, t.lamp) * cp.k : 0;            // 올을 뚫고 나간 자리
+        auto off = [&](V l) { return fur && dot(l, ng) < 0 ? ng * (-thick - gap) : ng * (dot(l, ng) > 0 ? gap : -gap); };
         auto eval = [&](V l, float &pdf) {
+            if (fur) return fib.eval(l, pdf);
             float nl = dot(n, l), gl = dot(ng, l);
             pdf = 0;
             if (cl) {
@@ -944,8 +1041,7 @@ static Out trace(V o, V d, Rnd &R, int depth) {
         float q;
         V f = eval(l, q);
         if (big(f) > 0) {
-            float side = dot(l, ng) > 0 ? gap : -gap;
-            V k = clear(Ray(p + ng * side, l));
+            V k = clear(Ray(p + off(l), l));
             if (big(k) > 0) {
                 V c = w * f * lc * k * (pl / (pl * pl + q * q));
                 if (b > 0) {
@@ -956,10 +1052,10 @@ static Out trace(V o, V d, Rnd &R, int depth) {
             }
         }
         auto lit = [&](V l, V e, float far_) {
-            float side = dot(l, ng) > 0 ? gap : -gap, q_;
+            float q_;
             V f = eval(l, q_);
             if (big(f) <= 0) return;
-            V k = clear(Ray(p + ng * side, l), far_);
+            V k = clear(Ray(p + off(l), l), far_);
             if (big(k) <= 0) return;
             V c = w * f * e * k;
             if (b > 0) {
@@ -1001,7 +1097,9 @@ static Out trace(V o, V d, Rnd &R, int depth) {
         // 다음으로 튈 방향
         float pick = R.one();
         R.two(r1, r2);
-        if (cl)
+        if (fur)
+            d = fib.pick(pick, r1, r2, R.one());
+        else if (cl)
             d = around(pick < .65f ? n : n * -1.f, r1, r2);
         else if (pick < ps) {
             V hh = half(v, n, a, r1, r2);
@@ -1014,7 +1112,7 @@ static Out trace(V o, V d, Rnd &R, int depth) {
         pb = q;
         spec = false;
         soft = true;
-        o = p + ng * (dot(d, ng) > 0 ? gap : -gap);
+        o = p + off(d);
         b++;
         if (b > 1) {
             float k = min(big(w), .95f);

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import eyes, face, hair, shape, skin
+from . import eyes, face, hair, locks, shape, skin
 from .engine import LightError, cache
 
 FORMAT = "drawsmith.mesh/1"
@@ -146,6 +146,13 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
             strands = hair.Hair(p, n, q, lm, fine.lips, eyeballs, want, seed).shapes()
     elif look is not None:
         color, feel = skin.body(p, seed, skin.who(look))
+    scalp = None
+    if "locks" in thing:
+        want = locks.check(thing["locks"], f"{where}.locks")
+        grown = locks.Locks(p, n, q, turned(np.array(want["center"], float)) * size * 100, want)
+        strands = {**strands, **grown.shapes()}
+        under, on = grown.bare()
+        scalp = shape.cut(corners(q, under / 100, n, np.ones_like(p), np.zeros((len(p), 4))), corners(q, on[:, None])[..., 0])[0]
     full = corners(q, p / 100, n, color, feel)
     wear, flesh = corners(q, wear[:, None])[..., 0], corners(q, flesh[:, None])[..., 0]
     inner = (flesh > 0.5).any(1)
@@ -155,8 +162,8 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
     wet = full[inner]
     wet[..., 6:] = [1, 1, 1, 0, 0, 0, 0]
     groups = {}
-    for name, c in ((thing.get("material", "skin" if look is not None else "clay"), bare), (thing.get("cloth", "shorts"), cloth), ("flesh", wet)):
-        if len(c):
+    for name, c in ((thing.get("material", "skin" if look is not None else "clay"), bare), (thing.get("cloth", "shorts"), cloth), ("flesh", wet), (locks.BARE, scalp)):
+        if c is not None and len(c):
             groups.setdefault(name, []).append(c)
     for c, r in eyeballs:
         for name, v, f, way, tint, clear in eyes.build(c, r, gaze):
