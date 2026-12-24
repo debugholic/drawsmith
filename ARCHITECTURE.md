@@ -543,6 +543,14 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 따로 그린 부분은 제 크기의 손질 파일로 두고 `use`로 줄여 놓는다. 자리, 굵기, 번짐이 함께 준다.
 - 색, 굵기, 빛의 문턱은 모두 손질 파일에 있다. 도구는 화풍을 모른다.
 
+#### D-44 윤곽마다 한 획으로 잇기 (2026-12-25)
+뽑은 획의 흠을 지우개로 끊고 짧은 획으로 때우면 자리마다 턱, 겹선, 두 갈래 끝이 남는다. 명령 `link`는 쓸 구간만 골라 모서리째 한 획으로 다시 긋는다.
+
+- 무엇을 잇는지는 잇기 파일(`drawsmith.link/1`)에 있다. 구간은 있던 획의 도막(`from`), 부분과 부분이 갈리는 경계의 도막(`between`), 손으로 적은 점의 세 가지다. 시작과 끝은 가까운 자리만 적으면 된다.
+- 경계는 `paint --save-cells`의 값에서 읽는다. 칠한 색과 같은 자료라 옷의 끝선과 색이 어긋나지 않는다.
+- 가늘게 빼지 않는 끝(`taper` 0)은 다른 선에 닿는 끝으로 보고, `meet` 안의 가장 가까운 선 한가운데에 붙인다. 붙을 선이 없는 끝은 `loose`로 알린다.
+- 잇기 파일에 없는 옛 획과 지우개는 남기지 않는다. 그대로 둘 획만 `keep`에 적는다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -569,7 +577,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | core | `drawsmith/core/` | 수학, 해시, ID, 양자화, 선이 닿는 범위 | `vec.py`, `quat.py`, `spline.py`, `ids.py`, `quant.py`, `reach.py` |
 | skeleton | `drawsmith/skeleton/` | 골격·자세 입력과 계산 | `schema.py`, `solve.py`, `ik.py` |
 | geometry | `drawsmith/geometry/` | 투영, 도형, 클리핑, 기하 연산 | `camera.py`, `shape2d.py`, `clip.py`, `measure2d.py` |
-| drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py`, `tidy.py` |
+| drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py`, `tidy.py`, `link.py` |
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
 | figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24), 입체 몸 (D-25), 몸에서 선 뽑기 (D-26), 치수 맞추기와 재기 (D-37) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py`, `figure.py`, `sketch.py` |
@@ -603,6 +611,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith reface <장면> --with <얼굴 고침 파일> -o <새 장면> --json` | 장면에 있는 얼굴의 기준점을 옮겨 새 얼굴로 고침 (D-41) |
 | `drawsmith sketch <몸 파일> [설정 파일] --add <그림 파일> [--paper] --json` | 입체 몸 → 윤곽·골·머리카락·그늘 선 (D-26) |
 | `drawsmith tidy <그림 파일> -o <새 그림 파일> [--join PX] [--double PX] [--least PX] [--even 몫] [--most 점] [--corner DEG] [--stray PX] [--jitter 0~1] [--within X0 Y0 X1 Y1] --json` | 뽑은 선 정리 (D-43) |
+| `drawsmith link <그림 파일> --with <잇기 파일> [--cells NPZ] -o <새 그림 파일> --json` | 획의 구간, 부분의 경계, 적은 점을 이어 윤곽마다 한 획으로 다시 긋기 (D-44) |
 | `drawsmith outline <메시 파일> [--tol H] [--min-px PX] -o <폴리곤 파일> --json` | 메시 보이는 윤곽 폴리선과 실루엣 (D-24) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith light <장면 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--as photo\|drawing\|tone\|shape] [--save-cells NPZ \| --cells NPZ] --json` | 빛을 계산한 그림 (D-27) |
@@ -847,3 +856,4 @@ graph TD
 | 2026-12-24 | 설계·개발 | D-39 손끝을 찾아 손톱을 얹음. 명령 `nails`, 사물의 `net` 추가 | 사용자 | 인물마다 손으로 붙이지 않는다 |
 | 2026-12-24 | 설계·개발 | D-40 비례 바꾸기, D-41 얼굴 고치기. 장면에 `warp`, 명령 `reface` 추가 | 사용자 | 다 지은 인물에서 파일 둘만으로 나이와 비례가 다른 인물을 얻는다 |
 | 2026-12-24 | 설계·개발 | D-43 선과 번지는 물감. 명령 `tidy`, 손질의 `wash`, `pen`, `lines`, `edge`, `trim`, `keep`, `use` 추가 | 사용자 | 만화풍을 그림마다 따로 짠 코드 없이 파일로 그린다 |
+| 2026-12-25 | 설계·개발 | D-44 윤곽마다 한 획으로 잇기. 명령 `link`, 형식 `drawsmith.link/1` 추가 | 사용자 | 때운 자리의 턱과 겹선을 그림마다 손보지 않는다 |

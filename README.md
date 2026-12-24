@@ -60,6 +60,7 @@ python3 -m drawsmith paint scene.json --style style.json --zoom 2 -o big.png  # 
 python3 -m drawsmith touch painted.png --with touch.json -o final.png        # 칠한 그림 위에 덧그리기
 python3 -m drawsmith paint scene.json --style style.json --save-cells v.npz -o painted.png   # 부분의 자리와 받은 빛을 남긴다
 python3 -m drawsmith tidy line.json -o clean.json --jitter 0                 # 뽑은 선 정리: 잇고, 겹선을 빼고, 떨림을 편다 (D-43)
+python3 -m drawsmith link clean.json --with line.link.json --cells cells.npz -o one.json   # 구간을 골라 윤곽마다 한 획으로 다시 긋기 (D-44)
 python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png       # 빈 종이에 선과 번지는 물감으로 그리기 (D-43)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```

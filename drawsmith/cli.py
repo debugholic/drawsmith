@@ -204,6 +204,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-o", "--out", required=True, metavar="새그림파일")
     s.add_argument("--json", action="store_true")
 
+    s = sub.add_parser("link", help="획의 구간, 부분의 경계, 적은 점을 이어 윤곽마다 한 획으로 다시 긋는다 (D-44)")
+    s.add_argument("drawing", metavar="그림파일")
+    s.add_argument("--with", dest="plan", required=True, metavar="잇기파일", help="drawsmith.link/1")
+    s.add_argument("--cells", metavar="NPZ", help="paint --save-cells로 남긴 값. between을 쓸 때 있어야 한다")
+    s.add_argument("-o", "--out", required=True, metavar="새그림파일")
+    s.add_argument("--json", action="store_true")
+
     s = sub.add_parser("curve", help="선 파일(drawsmith.curves/1) → 선 + 측정 리포트")
     s.add_argument("spec", metavar="선계획파일")
     s.add_argument("-o", "--out", metavar="선파일", help="만든 선 저장")
@@ -671,6 +678,30 @@ def _run_tidy(args) -> int:
         print(json.dumps({"ok": True, "command": "tidy", "out": args.out, "strokes": {"before": len(was), "after": len(new), "kept": len(rest)}}, ensure_ascii=False))
     else:
         print(f"tidy: 선 {len(was)}개 → {len(new)}개 → {args.out}")
+    return 0
+
+
+def _run_link(args) -> int:
+    """획의 구간을 이어 한 획으로 (D-44). 성공하면 0, 파일·값 오류면 1."""
+    from drawsmith.drawing import document, link
+    from drawsmith.drawing.document import DrawingError
+
+    try:
+        doc = document.load(args.drawing)
+        doc["strokes"], report = link.link(doc, link.load(args.plan), args.cells)
+        doc["erasers"] = []                                         # 옛 획의 흠을 지우던 지우개는 새 획까지 지운다
+        document.validate(doc)
+        document.save(doc, args.out)
+    except DrawingError as exc:
+        return _fail(args, exc.message, exc.where)
+    except (ValueError, OSError, KeyError) as exc:
+        return _fail(args, str(exc), "")
+    if args.json:
+        print(json.dumps({"ok": True, "command": "link", "out": args.out, **report}, ensure_ascii=False))
+    else:
+        print(f"link: 이은 선 {report['lines']}개, 그대로 둔 선 {report['kept']}개, 뺀 선 {report['dropped']}개 → {args.out}")
+        if report["loose"]:
+            print("  만날 선을 찾지 못한 끝: " + ", ".join(report["loose"]))
     return 0
 
 
@@ -1383,6 +1414,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_sketch(args)
     if args.command == "tidy":
         return _run_tidy(args)
+    if args.command == "link":
+        return _run_link(args)
     if args.command == "sheet":
         return _run_sheet(args)
     if args.command == "wear":
