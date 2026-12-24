@@ -15,6 +15,7 @@ from .pattern import Panel, Sewn
 
 CELL = 0.005                 # 거리장 한 칸(m)
 LAYER = 0.005                # 먼저 입은 옷의 두께(m)
+BEND = 0.06                  # 꺾인 관절에서 천이 도는 길이(m)
 
 
 def normals(v: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -240,22 +241,39 @@ def trunk_place(p: Panel, fig: Figure) -> np.ndarray:
     return np.c_[low * (1 - w) + high * w, y + d.get("shift", 0)]
 
 
+def tube_path(p: Panel, fig: Figure, s: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """관절을 차례로 잇는 길에서 첫 관절에서 s만큼 간 자리와 나아가는 방향. 꺾이는 곳은 천이 돌 만큼 둥글린다."""
+    r = fig.rig["tube"]
+    q = np.array([fig.joint(k) for k in r["joints"]])
+    if p.mirror and "other" in r:                # 두 쪽의 자세가 다르면 짝은 제 관절을 따라간다
+        q = np.array([fig.joint(k) for k in r["other"]]) * [-1, 1, 1]
+    step = np.diff(q, axis=0)
+    long = np.linalg.norm(step, axis=1)
+    way = step / long[:, None]
+    at = np.arange(min(s.min(), 0) - 2 * BEND, max(s.max(), long.sum()) + 2 * BEND, 0.002)
+    i = np.clip(np.searchsorted(np.cumsum(long), at), 0, len(long) - 1)
+    row = q[i] + way[i] * (at - np.r_[0, np.cumsum(long)][i])[:, None]
+    n = int(BEND / 0.002) | 1
+    pad = np.r_[[row[0] + (row[0] - row[1]) * k for k in range(n // 2, 0, -1)], row, [row[-1] + (row[-1] - row[-2]) * k for k in range(1, n // 2 + 1)]]
+    soft = np.stack([np.convolve(pad[:, k], np.ones(n) / n, "valid") for k in range(3)], 1)
+    c, d = (np.stack([np.interp(s, at, v[:, k]) for k in range(3)], 1) for v in (soft, np.gradient(soft, axis=0)))
+    return c, d / np.linalg.norm(d, axis=1, keepdims=True)
+
+
 def tube_place(p: Panel, fig: Figure) -> np.ndarray:
-    """소매처럼 관절에서 관절로 두른다. x가 음수인 쪽이 앞, 0이 바깥, 양 끝이 안쪽이다."""
+    """소매처럼 관절을 따라 두른다. x가 음수인 쪽이 앞, 0이 바깥, 양 끝이 안쪽이다."""
     q = p.points
-    a, b = (fig.joint(k) for k in fig.rig["tube"]["joints"])
-    along = (b - a) / np.linalg.norm(b - a)
-    out = np.array([1.0, 0, 0]) - along * along[0]
-    out /= np.linalg.norm(out)
+    c, along = tube_path(p, fig, fig.rig["tube"]["start"] - q[:, 1])
+    out = np.array([1.0, 0, 0]) - along * along[:, :1]
+    out /= np.linalg.norm(out, axis=1, keepdims=True)
     side = np.cross(along, out)
-    side *= np.sign(side[1])                     # 뒤쪽
+    side *= np.sign(side[:, 1:2])                # 뒤쪽
     e = p.outline
     half = np.array([np.abs(e[np.abs(e[:, 1] - y) < 0.006, 0]).max() if (np.abs(e[:, 1] - y) < 0.006).any() else 0 for y in q[:, 1]])
     half = np.maximum(half, np.abs(q[:, 0]) + 1e-4)
     wide = np.abs(p.edges[p.data["outer"][0]][:, 0]).max()
     turn = np.pi * q[:, 0] / np.maximum(half, wide * 0.35 + 0.65 * half)
     r = wide / np.pi
-    c = a + along * (fig.rig["tube"]["start"] - q[:, 1])[:, None]
     return c + r * (np.cos(turn)[:, None] * out + np.sin(turn)[:, None] * side)
 
 

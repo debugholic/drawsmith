@@ -4,11 +4,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
 from drawsmith.cloth import garment, line, mesh, pattern
-from drawsmith.cloth.figure import Figure
+from drawsmith.cloth.figure import Figure, tube_place
 from drawsmith.cloth.garment import GarmentError
 from tests.test_figure import run
 from tests.test_light import SCENE, ball
@@ -106,6 +107,31 @@ class Stance(unittest.TestCase):
         w = f.parts["body"][0].reshape(2, 101, 40, 3)[:, 10:85]
         self.assertLess(np.abs(w[0, :, :, 0].max(1) + w[1, :, :, 0].min(1)).max(), 0.002)
         self.assertAlmostEqual(float(np.ptp(w[0, :, :, 0], axis=1).min()), 0.12, places=6)
+
+
+class Tube(unittest.TestCase):
+    """굽은 관절에 두른 통은 처음부터 끝까지 관절을 품는다."""
+    LEFT = {"a": [0.2, 0, 1.4], "b": [0.24, 0, 1.12], "c": [0.26, -0.03, 0.9]}
+    RIGHT = {"d": [-0.2, 0.02, 1.4], "e": [-0.24, 0, 1.12], "f": [-0.22, -0.12, 0.93]}
+
+    def rings(self, rig: dict, mirror: bool) -> list:
+        """관절마다 그 높이의 옷본 줄이 놓인 자리에서 관절까지의 거리."""
+        fig = SimpleNamespace(rig={"tube": {"start": 0, **rig}}, joint=lambda k: np.array({**self.LEFT, **self.RIGHT}[k]))
+        x, y = np.meshgrid(np.linspace(-0.12, 0.12, 41), np.linspace(-0.6, 0, 121))
+        q = np.stack([x.ravel(), y.ravel()], 1)
+        edge = np.array([[0.12, -0.6], [0.12, 0]])
+        box = np.concatenate([np.stack([np.full(121, s * 0.12), np.linspace(-0.6, 0, 121)], 1) for s in (-1, 1)])
+        p = SimpleNamespace(points=q, mirror=mirror, outline=box, edges={"under": edge}, data={"outer": ["under"]})
+        out = tube_place(p, fig) * ([-1, 1, 1] if mirror else [1, 1, 1])
+        rows = out.reshape(121, 41, 3)[:, :-1]
+        return [np.linalg.norm(rows.mean(1) - v, axis=1).min() for v in (self.RIGHT if mirror else self.LEFT).values()]
+
+    def test_goes_through_every_joint(self):
+        self.assertLess(max(self.rings({"joints": ["a", "b", "c"]}, False)), 0.012)
+
+    def test_other_side_follows_its_own_joints(self):
+        self.assertGreater(max(self.rings({"joints": ["a", "b", "c"]}, True)), 0.04)
+        self.assertLess(max(self.rings({"joints": ["a", "b", "c"], "other": ["d", "e", "f"]}, True)), 0.012)
 
 
 class Wear(unittest.TestCase):
