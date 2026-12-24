@@ -44,7 +44,7 @@ function archSkin(out, V, off, headOf) {
   for (const [sd, g] of Object.entries(S.arch)) Z[sd].I.forEach((i, j) => { const u = [out[3*i] - g.piv[0], out[3*i+1] - g.piv[1], out[3*i+2] - g.piv[2]], r = rodr(g.ax, g.deg * Z[sd].F[j] / R2D, u); for (let k = 0; k < 3; k++) out[3*i+k] = g.piv[k] + r[k]; });
 }
 // 까치발: 뒤꿈치를 들면 발볼 줄이 비스듬해 새끼발가락 쪽이 뜸. 발가락마다 발볼·발가락 배·발끝을 재서 뜬 만큼 내려, 앞꿈치와 다섯 발가락이 모두 바닥에 닿게 함 (뜬 높이는 발허리로 가며 스러짐)
-const TF_DEG = [8, 25], TF_AIR = [0.08, 0.2], TF_BACK = 0.34, TF_REACH = 0.62, TF_TIP = 0.82, TF_PRESS = 0.004, TF_CUT = 7, TF_FULL = 1.4;   // 발가락을 젖힌 각도에 따라 켜짐, 다른 발보다 이만큼 높으면 꺼짐, 발볼 뒤로 스러지는 길이, 발끝으로 보는 자리, 바닥에 눌리는 살(1mm), 발가락 두께를 재는 칸, 두께를 되살리는 한도
+const TF_DEG = [8, 25], TF_AIR = [0.08, 0.2], TF_BACK = 0.34, TF_REACH = 0.62, TF_TIP = 0.82, TF_PRESS = 0.012, TF_CUT = 7, TF_FULL = 1.4;   // 발가락을 젖힌 각도에 따라 켜짐, 다른 발보다 이만큼 높으면 꺼짐, 발볼 뒤로 스러지는 길이, 발끝으로 보는 자리, 바닥에 눌리는 살(3mm), 발가락 두께를 재는 칸, 두께를 되살리는 한도
 function toeRays(V) {   // 쉬는 발에서 정점마다 발가락 줄의 몫(R)과 줄을 따라간 자리(U: 0 발볼, 1 발가락 배)
   const Z = MESH.rays && MESH.rays.V === V ? MESH.rays : (MESH.rays = {V}); if (Z.left) return Z;
   for (const [sd, X] of [['left', 'L'], ['right', 'R']]) {
@@ -70,11 +70,18 @@ function toeThick({I, U, main, end}, X) {   // 발가락마다 길이를 따라 
   I.forEach((i, n) => { const m = main[n]; if (m < 0 || U[n][m] < 0) return; const c = Math.min(TF_CUT - 1, Math.floor(U[n][m] / end[m] * TF_CUT)), y = X[3*i+1]; hi[m][c] = Math.max(hi[m][c], y); lo[m][c] = Math.min(lo[m][c], y); });
   return hi.map((a, m) => a.map((v, c) => v > lo[m][c] ? v - lo[m][c] : 0));
 }
-// 발볼 둘레에 한 번 더 나눈 점(soft.P: 두 끝, 메시의 맨 뒤): 옮겨 간 두 끝 사이에 놓되, 두 끝의 접평면 쪽으로 당겨 둥글게 이음
-function footFine(out) {
+// 발볼 둘레에 한 번 더 나눈 점(soft.P: 두 끝, 메시의 맨 뒤): 옮겨 간 두 끝 사이에 놓되, 두 끝의 접평면 쪽으로 당겨 둥글게 이음. 힘줄처럼 두 끝만으로 이을 수 없는 높낮이는 쉬는 살 V에서 재어 얹음
+function footFine(out, V) {
   const So = MESH.soft, P = So && So.P; if (!P || !P.length) return; const n0 = So.from;
-  if (!So.at) { const own = new Set(P), I = MESH.I; So.at = Uint16Array.from(own); So.ring = new Uint16Array(I.length); let m = 0; for (let t = 0; t < I.length; t += 3) if (own.has(I[t]) || own.has(I[t+1]) || own.has(I[t+2]) || I[t] >= n0) { So.ring[m++] = I[t]; So.ring[m++] = I[t+1]; So.ring[m++] = I[t+2]; } So.ring = So.ring.slice(0, m); So.N = new Float32Array(3 * MESH.count); }
-  const {at, ring, N} = So, mid = pull => { for (let j = 0; j < P.length; j += 2) { const a = 3 * P[j], b = 3 * P[j+1], o = 3 * (n0 + j / 2); let x = (out[a] + out[b]) / 2, y = (out[a+1] + out[b+1]) / 2, z = (out[a+2] + out[b+2]) / 2;
+  if (!So.at) { const own = new Set(P), I = MESH.I;  So.ring = new Uint16Array(I.length); let m = 0; for (let t = 0; t < I.length; t += 3) if (own.has(I[t]) || own.has(I[t+1]) || own.has(I[t+2]) || I[t] >= n0) { So.ring[m++] = I[t]; So.ring[m++] = I[t+1]; So.ring[m++] = I[t+2]; } So.ring = So.ring.slice(0, m); So.at = Uint16Array.from(new Set(So.ring)); So.N = new Float32Array(3 * MESH.count); So.R = new Float32Array(3 * MESH.count); So.H = new Float32Array(1.5 * P.length); So.D = new Float32Array(1.5 * P.length); }
+  // 두 끝을 잇는 방향과 법선으로 세운 틀에서 잰 어긋남. 자세를 잡은 뒤 같은 틀에 얹되, 접혀 좁아진 만큼 낮춤
+  const {R, N, H} = So, gap = (X, j) => { const a = 3 * P[2*j], b = 3 * P[2*j+1]; return Math.hypot(X[a] - X[b], X[a+1] - X[b+1], X[a+2] - X[b+2]); }, frame = (X, j) => { const a = 3 * P[2*j], b = 3 * P[2*j+1], o = 3 * (n0 + j), z = [N[o], N[o+1], N[o+2]], x = unit(reject([X[b] - X[a], X[b+1] - X[a+1], X[b+2] - X[a+2]], z)); return [x, cross(z, x), z]; };
+  R.set(V); footMid(R, So); for (let j = 0; j < H.length / 3; j++) { const o = 3 * (n0 + j), d = [V[o] - R[o], V[o+1] - R[o+1], V[o+2] - R[o+2]], f = frame(R, j); for (let k = 0; k < 3; k++) H[3*j+k] = dot(d, f[k]); }
+  footMid(out, So); const D = So.D; for (let j = 0; j < H.length / 3; j++) { const f = frame(out, j), q = Math.min(1, gap(out, j) / gap(R, j)); for (let c = 0; c < 3; c++) D[3*j+c] = q * (H[3*j] * f[0][c] + H[3*j+1] * f[1][c] + H[3*j+2] * f[2][c]); }
+  for (let i = 0; i < D.length; i++) out[3*n0+i] += D[i];
+}
+function footMid(out, {P, at, ring, N, from: n0}) {
+  const mid = pull => { for (let j = 0; j < P.length; j += 2) { const a = 3 * P[j], b = 3 * P[j+1], o = 3 * (n0 + j / 2); let x = (out[a] + out[b]) / 2, y = (out[a+1] + out[b+1]) / 2, z = (out[a+2] + out[b+2]) / 2;
     if (pull) { let dx = 0, dy = 0, dz = 0; for (const i of [a, b]) { const h = 0.25 * ((out[i] - x) * N[i] + (out[i+1] - y) * N[i+1] + (out[i+2] - z) * N[i+2]); dx += h * N[i]; dy += h * N[i+1]; dz += h * N[i+2]; } x += dx; y += dy; z += dz; }
     out[o] = x; out[o+1] = y; out[o+2] = z; } };
   mid(false); for (const i of at) N[3*i] = N[3*i+1] = N[3*i+2] = 0;
@@ -83,9 +90,9 @@ function footFine(out) {
   mid(true);
 }
 // 발가락을 젖힐 때: 관절 줄 하나에서 꺾지 않고, 발볼 뒤에서 발가락 뿌리까지 둥글게 휨 (발허리뼈 머리를 감아 도는 살). 발가락 줄마다 제 관절을 가운데로 봄
-const TB_FROM = -0.17, TB_TO = -0.03, TB_AX = -0.015, TB_TOP = 0.8, TB_LEAN = [0.6, 1.6], TB_CUT = 32;   // 휘기 시작하는 자리와 다 휜 자리 (발가락 뿌리에서 뒤로. 발허리뼈 머리는 물갈퀴보다 2~3cm 뒤), 축의 높이, 발등 쪽으로 넓어지는 몫 (뒤, 앞)
-const TB_PAD = [0.018, -0.17, 0.045];   // 발볼 살이 뒤아래로 도톰하게 밀리는 만큼, 가운데 자리, 너비 (까치발 사진에 맞춤)
-const TB_TUCK = [0.030, -0.33, 0.085];   // 발가락이 젖혀지면 발바닥의 힘줄이 당겨져 발볼 바로 뒤가 오목해짐: 깊이, 가운데 자리, 너비
+const TB_FROM = -0.21, TB_TO = -0.05, TB_AX = -0.03, TB_TOP = 0.8, TB_LEAN = [-0.5, 1.4], TB_CUT = 32;   // 휘기 시작하는 자리와 다 휜 자리 (발가락 뿌리에서 뒤로. 발허리뼈 머리는 물갈퀴보다 2~3cm 뒤), 축의 높이, 발등 쪽으로 넓어지는 몫 (뒤, 앞)
+const TB_PAD = [0.025, -0.12, 0.06];   // 발볼 살이 뒤아래로 도톰하게 밀리는 만큼, 가운데 자리, 너비 (까치발 사진에 맞춤)
+const TB_TUCK = [0.030, -0.28, 0.085];   // 발가락이 젖혀지면 발바닥의 힘줄이 당겨져 발볼 바로 뒤가 오목해짐: 깊이, 가운데 자리, 너비
 // 디딘 발의 발가락은 바닥과 나란히 눕는 각도까지 휨 (정한 값이 조금 모자라거나 넘쳐도). 공중의 발은 정한 값대로
 const toeOn = set => Math.max(0, Math.min(1, (set - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])));
 function toeDown(sd, set) {
@@ -105,13 +112,13 @@ function toeBend(out, V, off, T) {
       hy += TB_AX;
       const s = V[3*i+2] - hz, e0 = (s - TB_PAD[1]) / TB_PAD[2], low = Math.max(0, Math.min(1, (hy - V[3*i+1]) / 0.05)), e1 = (s - TB_TUCK[1]) / TB_TUCK[2], pad = ((Math.abs(e0) > 3 ? 0 : TB_PAD[0] * Math.exp(-e0 * e0 / 2)) - (Math.abs(e1) > 3 ? 0 : TB_TUCK[0] * Math.exp(-e1 * e1 / 2))) * Math.min(1, deg / 50) * Math.min(1, (w - 0.5) / 0.3) * low * low * (3 - 2 * low), h = V[3*i+1] - hy - pad;
       const wide = TB_TOP * Math.max(0, Math.min(0.17, h)), from = TB_FROM - wide * TB_LEAN[0], L = TB_TO - from + wide * TB_LEAN[1];   // 발등 쪽 살은 더 길게 나누어 휘어 접힌 줄이 서지 않음
-      if (s <= from) { if (pad) { const p = mv(F.R, [0, -pad, 0]); for (let j = 0; j < 3; j++) out[3*i+j] += p[j]; } return; }
+      const e = Math.max(0, Math.min(1, (s + 0.2) / 0.1)), k = e * e * (3 - 2 * e), p = add(mv(F.R, [V[3*i] + off[0], V[3*i+1] + off[1], V[3*i+2] + off[2]]), F.t), put = b => { const move = mv(F.R, b); for (let j = 0; j < 3; j++) out[3*i+j] += (p[j] - out[3*i+j]) * k + move[j]; };
+      if (s <= from) { put([0, -pad, 0]); return; }   // 휘기 시작하는 자리의 앞뒤가 같은 셈이어야 턱이 서지 않음
       const q = (s - from) / L, a = th(q); let c, d;
       if (q >= 1) { c = C[TB_CUT] + (q - 1) * Math.cos(a); d = D[TB_CUT] + (q - 1) * Math.sin(a); } else { const x = q / st, e = Math.min(TB_CUT - 1, Math.floor(x)); c = C[e] + (C[e+1] - C[e]) * (x - e); d = D[e] + (D[e+1] - D[e]) * (x - e); }
       c = from + c * L; d *= L;
       // 발등은 발목과 섞인 살 위에 휜 만큼만 더하고, 발가락 쪽은 발에 붙은 자리에서 새로 셈함 (발가락 뼈가 이미 돌려 놓은 살이라)
-      const b = [0, hy + d + h * Math.cos(a) - V[3*i+1], hz + c - h * Math.sin(a) - V[3*i+2]], e = Math.max(0, Math.min(1, (s + 0.2) / 0.1)), k = e * e * (3 - 2 * e), move = mv(F.R, b), p = add(mv(F.R, [V[3*i] + off[0], V[3*i+1] + off[1], V[3*i+2] + off[2]]), F.t);
-      for (let j = 0; j < 3; j++) out[3*i+j] += (p[j] - out[3*i+j]) * k + move[j]; }); }
+      put([0, hy + d + h * Math.cos(a) - V[3*i+1], hz + c - h * Math.sin(a) - V[3*i+2]]); }); }
 }
 const X0 = (X, n) => { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = X[3*i+1]; return y; };
 // 몸무게를 실은 새끼발가락: 옆으로 조금 퍼지고, 뿌리 밑의 빈틈이 살로 메워져 바닥에 닿음 (까치발에서만)
@@ -128,7 +135,7 @@ function littleToe(z, out, base, s) {
     out[3*i+1] = y - k * LT_FILL * Math.max(0, low - base) * q * q * (3 - 2 * q); if (z.wide) { out[3*i] += side[0] * p; out[3*i+2] += side[1] * p; } });
 }
 // 까치발의 엄지등: 발볼에서 휘며 뿌리에 접힌 골이 서면 엄지가 길고 납작해 보임. 발톱 뒤부터 발등까지 한 줄로 비스듬히 올라가게 채움 (까치발 사진에서 잰 높이)
-const BT_RISE = [[1.9, 1.72], [2.5, 2.15], [3.1, 2.55], [3.9, 3.08], [4.4, 3.45], [4.8, 3.8]], BT_CM = 25.7, BT_CUT = 48, BT_END = 6.6;   // cm: 발끝에서 뒤로 간 거리, 바닥에서의 높이
+const BT_RISE = [[1.9, 1.72], [2.5, 2.15], [3.1, 2.5], [3.9, 2.8], [4.4, 2.95], [4.8, 3.05]], BT_CM = 25.7, BT_CUT = 48, BT_END = 6.6;   // cm: 발끝에서 뒤로 간 거리, 바닥에서의 높이
 function bigToe(z, out, base, s) {
   const mid = (a, b) => { const p = [0, 0]; let c = 0; z.I.forEach((i, n) => { const u = z.U[n][0]; if (z.main[n] === 0 && u >= a && u <= b) { p[0] += out[3*i]; p[1] += out[3*i+2]; c++; } }); return c ? [p[0] / c, p[1] / c] : null; };
   const a = mid(-0.02, 0.04), b = mid(z.end[0] * 0.75, 1); if (!a || !b) return;
@@ -263,7 +270,7 @@ function skin(out) {
   toeBend(out, V, off, T);
   archSkin(out, V, off, headOf);
   if (FORM && MESH.soft) formSoft(out, V);
-  footFine(out);
+  footFine(out, V);
   for (let i = 0; i < n; i++) {
     const s = 1 + kk * HW[i];
     out[3*i] = piv[0] + (out[3*i] - piv[0]) * s; out[3*i+1] = piv[1] + (out[3*i+1] - piv[1]) * s; out[3*i+2] = piv[2] + (out[3*i+2] - piv[2]) * s;
