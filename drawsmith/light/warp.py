@@ -36,6 +36,7 @@ STEP = 0.01                                   # 미리 셈해 두는 격자의 �
 ROOM = 0.35                                   # 이음점들 바깥으로 셈해 둘 거리(m)
 WELD = 1e-5                                   # 이보다 가까운 꼭짓점은 같은 점으로 본다(m)
 HOLD = 0.006                                  # 따라가는 것(follow)에서 이만큼 안쪽은 펴지 않는다(m). 펴면 그 위에 얹힌 것이 구겨진다
+FAINT = 1e-3                                  # 토막에 딸린 몫이 이보다 작은 점은 펴지 않는다
 SHARP = 3.2                                   # 가까운 토막이 이기는 정도. 낮으면 이음매가 넓게 풀리고 높으면 꺾인다
 
 
@@ -263,8 +264,8 @@ class Warp:
     def skin(self, tri: np.ndarray, more, d: dict, held: np.ndarray):
         """겉 하나를 펴고 부풀린다. (면, 방향, 움직인 점의 옛 자리, 옮긴 만큼). held 가까이는 부풀리기만 한다. 그 토막에 딸린 점이 없으면 None."""
         p = tri.reshape(-1, 3)
-        w = self.near(p, d["groups"])
-        on = (w > 1e-3).reshape(-1, 3).any(1)
+        w = np.clip(self.near(p, d["groups"]) - FAINT, 0, None)        # 옮길 면과 두는 면이 함께 쓰는 점은 0이라야 조금도 어긋나지 않는다. 어긋나면 다음 줄이 펼 때 거기가 찢어진다
+        on = (w > 0).reshape(-1, 3).any(1)
         if not on.any():
             return None
         _, first, name = np.unique(np.round(p.reshape(-1, 3, 3)[on].reshape(-1, 3) / WELD).astype(np.int64), axis=0, return_index=True, return_inverse=True)

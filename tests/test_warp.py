@@ -137,6 +137,14 @@ class Soft(unittest.TestCase):
         self.assertAlmostEqual((b - a)[..., 0].mean(), 0.003, delta=0.001)
         np.testing.assert_allclose(b[0] - b[0, 0], a[0] - a[0, 0], atol=5e-4)
 
+    def test_two_rows_do_not_tear(self):
+        row = {"materials": ["skin"], "smooth": 0.008, "puff": 0.003}
+        w = self.made(soft=[{**row, "groups": ["down"]}, {**row, "groups": ["up"]}])
+        tri = self.tube()
+        s = w.soften(w.shapes([{"skin": (tri, np.zeros((len(tri), 4)), None)}]))
+        count = lambda p: len(np.unique(np.round(p.reshape(-1, 3) / 1e-6).astype(np.int64), axis=0))
+        self.assertEqual(count(s[0]["skin"][0]), count(tri))                             # 한 점이던 것이 둘로 갈라지지 않는다
+
     def test_wrong_soft(self):
         for bad in ({"groups": ["none"]}, {"materials": ["none"]}, {"smoth": 1}):
             with self.assertRaises(LightError):
