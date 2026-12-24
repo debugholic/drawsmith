@@ -169,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("nails", help="입체 몸의 손끝을 찾아 손톱을 얹는다 (D-39)")
     s.add_argument("body", metavar="몸파일")
     s.add_argument("--with", dest="spec", required=True, metavar="손톱파일", help="drawsmith.nails/1")
+    s.add_argument("--points", metavar="이음점파일", help="손가락마다 끝과 뿌리의 자리를 남긴다. 비례 파일의 joints에 적는다 (D-40)")
     s.add_argument("-o", "--out", required=True, metavar="사물파일", help="장면에 object로 놓는다")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("reface", help="장면에 있는 얼굴의 기준점을 옮겨 새 얼굴로 고친다 (D-41)")
@@ -480,7 +481,7 @@ def _run_nails(args) -> int:
     from drawsmith.figure.figure import FigureError
 
     try:
-        info = nails.run(args.body, args.spec, args.out)
+        info = nails.run(args.body, args.spec, args.out, args.points)
     except FigureError as exc:
         return _fail(args, exc.message, exc.where)
     if args.json:

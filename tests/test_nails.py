@@ -97,7 +97,11 @@ class Nails(unittest.TestCase):
             np.savez(d / "b.npz", **z)
             (d / "b.json").write_text(json.dumps({"format": "drawsmith.figure/1", **meta}), encoding="utf-8")
             (d / "n.json").write_text(json.dumps(SPEC), encoding="utf-8")
-            self.assertEqual(cli.main(["nails", str(d / "b.json"), "--with", str(d / "n.json"), "-o", str(d / "o.json"), "--json"]), 0)
+            self.assertEqual(cli.main(["nails", str(d / "b.json"), "--with", str(d / "n.json"), "-o", str(d / "o.json"), "--points", str(d / "p.json"), "--json"]), 0)
+            at = json.loads((d / "p.json").read_text(encoding="utf-8"))["joints"]
+            self.assertEqual(len(at), 10)                                         # 손가락마다 끝과 뿌리
+            np.testing.assert_allclose(at["1.2.tip"][:2], [ROWS[0][0], -4.2], atol=0.3)
+            self.assertAlmostEqual(at["1.2.root"][1], -0.8, delta=0.4)
             made = thing.shapes(thing.read(d / "o.json"), "o.json")
             self.assertEqual(list(made), ["nail"])
             tri = made["nail"][0] * 100

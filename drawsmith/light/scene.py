@@ -364,9 +364,11 @@ class Scene:
     def load(self, marks: dict | None = None, ways: bool = False) -> Light:
         """장면을 엔진에 넣는다. marks = 재질마다 대신 칠할 색. 주면 무늬와 결 없이 그 색만 칠해, 화소마다 어느 재질인지 읽을 수 있다. ways = 올을 누운 쪽마다 다른 색으로 칠한다."""
         shapes, places, lamps = [], [], []
-        for i, t in enumerate(self.d["things"]):
-            if i not in self.made:                                       # 부분과 결을 읽으려고 같은 장면을 거듭 넣는다
-                self.made[i] = self.put(t, f"things[{i}]")
+        if not self.made:                                                # 부분과 결을 읽으려고 같은 장면을 거듭 넣는다
+            self.made = {i: self.put(t, f"things[{i}]") for i, t in enumerate(self.d["things"])}
+            if self.warp:                                                # 겉을 펴면 그 위에 얹힌 다른 것도 따라가야 하므로 다 놓은 뒤에 한다
+                self.warp.soften([s for i, t in enumerate(self.d["things"]) if t["use"] in WARPED and t.get("warp", True) for s in self.made[i][0]])
+        for i in range(len(self.d["things"])):
             new, at, more = self.made[i]
             places += [(p[0] + len(shapes), *p[1:]) for p in at]
             shapes += new
