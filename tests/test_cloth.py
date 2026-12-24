@@ -167,6 +167,18 @@ class Wear(unittest.TestCase):
         code, out = run(*give, "-o", "x.npz", "--json")
         self.assertEqual((code, json.loads(out)["where"]), (1, "--from"))
 
+    def test_only_cloth_facing_the_same_way_hides_what_is_under(self):
+        """살 바로 곁을 지나도 등을 돌린 천은 살을 덮은 것이 아니다."""
+        y, x = np.mgrid[0:11, 0:11]
+        v = np.c_[x.ravel() * 0.01, 0 * x.ravel(), y.ravel() * 0.01].astype(float)
+        k = (y[:-1, :-1] * 11 + x[:-1, :-1]).ravel()
+        t = np.r_[np.c_[k, k + 1, k + 12], np.c_[k, k + 12, k + 11]]
+        figure = Figure.__new__(Figure)
+        figure.parts, figure.fork = {"body": (v, t)}, None
+        over = v + [0, -0.005, 0]
+        self.assertLess(len(figure.bare([(over, t)])), len(t))
+        self.assertEqual(len(figure.bare([(over, t[:, ::-1])])), len(t))
+
     def test_scene_draws_it(self):
         s = {**SCENE, "camera": {"at": [0, -3, 1.3], "look": [0, 0, 1.2], "view": 14}, "things": [{"use": "garment", "file": "vest.npz", "body": "concrete", "skin": "tan", "between": [0.9, 1.45]}],
              "materials": {"vest.fabric": {"color": [0.5, 0.02, 0.02], "dark": [0.5, 0.02, 0.02]}}}
