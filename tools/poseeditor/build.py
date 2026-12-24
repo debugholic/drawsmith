@@ -4,7 +4,7 @@ usage: python tools/poseeditor/build.py --body <골격 체형> [--style <화풍>
                                        [--preset "이름=자세.json" ...] -o <출력 폴더>
 mesh.json은 drawsmith body와 같은 계산(뼈 맞춤 + 선형 스키닝)을 브라우저에서 하도록 쉬는 자세 자료를 담는다.
 체형·자세 값은 입력 파일에서만 온다. 이 폴더에는 값을 두지 않는다."""
-import argparse, base64, json, math, sys
+import argparse, base64, json, math, shutil, sys
 from pathlib import Path
 import numpy as np
 HERE = Path(__file__).resolve().parent
@@ -14,10 +14,11 @@ from drawsmith.io.files import read_json, skeleton_from_data
 from drawsmith.skeleton.schema import parse_pose
 from drawsmith.skeleton.solve import solve
 from drawsmith.figure import bodymesh as bm
+from drawsmith.figure import figure as fg
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--body", required=True); ap.add_argument("--style"); ap.add_argument("--mesh-body", required=True)
-ap.add_argument("--preset", action="append", default=[]); ap.add_argument("--muscle", help="근육·지방 층 자료 (json, 몸 메시와 같은 정점 순서)"); ap.add_argument("-o", "--out", required=True)
+ap.add_argument("--preset", action="append", default=[]); ap.add_argument("--muscle", help="근육·지방 층 자료 (json, 몸 메시와 같은 정점 순서)"); ap.add_argument("--head", help="머리 메시 자료 (head.js가 읽는 json). 주면 몸 메시의 머리 대신 그림"); ap.add_argument("--start", help="처음 근육량,체지방 (예: 2.2,0.85). 없으면 근육 자료의 처음 값"); ap.add_argument("--expr", help="표정 자료 (--head와 함께)"); ap.add_argument("--hair", help="머리카락 자료 (--head와 함께)"); ap.add_argument("-o", "--out", required=True)
 ARGS = ap.parse_args()
 data = read_json(ARGS.body, "b")
 if ARGS.style: data, _ = st.apply(data, st.load(ARGS.style))
@@ -27,44 +28,6 @@ out = {"names": list(N), "parents": list(sk.parents), "offsets": sk.offsets.roun
        "root": sk.root_position.round(6).tolist(), "frames": sk.frames.round(6).tolist(),
        "chains": {k: list(v) for k, v in sk.chains.items()}, "ranges": data.get("joint_ranges", {}), "mass": data.get("segment_mass", {}),
        "sign": data.get("sign_conventions", {})}
-
-def rot_about(W1, W0, d):
-    R = W0 @ W1.T
-    ang = math.degrees(math.atan2((R[2, 1] - R[1, 2]) * d[0] + (R[0, 2] - R[2, 0]) * d[1] + (R[1, 0] - R[0, 1]) * d[2], np.trace(R) - 1))
-    return ang
-
-def convert(path, label):
-    src = json.load(open(path))
-    s0 = solve(sk, parse_pose(src, sk))
-    P0, W0 = s0.positions, s0.rotations
-    ik = {}
-    for c, (r, m, e) in sk.chains.items():
-        ik[c] = {"target": P0[e].round(5).tolist(), "pole": (P0[m] - P0[r]).round(5).tolist(), "hinge": True}
-    rots = {}
-    curve_j = {j for cv in src.get("curves", []) for j in cv["joints"]}
-    ikj = {N[i] for ch in sk.chains.values() for i in ch[:2]}
-    for j, v in src.get("rotations", {}).items():
-        if j in ikj: continue
-        if j in curve_j:
-            if "twist" in v: rots[j] = {"twist": v["twist"]}
-            continue
-        rots[j] = dict(v)
-    pose = {"format": "drawsmith.pose/1", "camera": src.get("camera", {"view": "three_quarter_left"}),
-            "curves": src["curves"], "ik": ik, "rotations": rots,
-            "reference": {"subject": label, "source": "자세 편집기 미리 넣은 자세", "license": "own"}}
-    # 경첩 사슬: 뿌리 비틀림은 굽힘 평면이 정하므로, 가운데 비틀림만 원래 손·발 방향에 맞춤
-    for c, (r, m, e) in sk.chains.items():
-        for j in (m,):
-            s1 = solve(sk, parse_pose(pose, sk))
-            d = s1.positions[[k for k in range(len(N)) if sk.parents[k] == j][0]] - s1.positions[j]
-            d = d / np.linalg.norm(d)
-            tw = rot_about(s1.rotations[j], W0[j], d)
-            prev = pose["rotations"].get(N[j], {}).get("twist", 0.0)
-            pose["rotations"][N[j]] = {"twist": round(prev + tw, 3)}
-    s2 = solve(sk, parse_pose(pose, sk))
-    err = float(np.abs(s2.positions - P0).max())
-    print(label, "최대 차이", round(err, 6), file=sys.stderr)
-    return pose
 
 out["presets"] = []
 if not ARGS.preset:   # 자세 파일을 안 주면 골격 쉬는 자리로 선 자세 하나
@@ -79,7 +42,7 @@ if not ARGS.preset:   # 자세 파일을 안 주면 골격 쉬는 자리로 선 
                            "curves": [{"id": "gesture", "points": [[x, round(y - 0.02, 5), z] for x, y, z in (J[j] for j in curve)], "joints": curve}], "ik": ik, "rotations": {}}})
 for p in ARGS.preset:
     name, path = p.split("=", 1)
-    out["presets"].append({"name": name, "pose": convert(path, name)})
+    out["presets"].append({"name": name, "pose": fg.editor_pose(json.load(open(path)), sk, name)})
 
 # ---------- 몸 메시 ----------
 mb = Path(ARGS.mesh_body).resolve(); base = mb.parent
@@ -224,9 +187,18 @@ print("메시", m, "정점,", len(tri), "삼각형, 맞춘 뼈", len(A), ", 잘�
 # ---------- 쪽 ----------
 od = Path(ARGS.out); od.mkdir(parents=True, exist_ok=True)
 json.dump(mesh, open(od / "mesh.json", "w"))
+if ARGS.start: out["start"] = [float(x) for x in ARGS.start.split(",")]
+if ARGS.head: shutil.copyfile(ARGS.head, od / "head.json"); out["head"] = "head.json"
+if ARGS.head and ARGS.expr: shutil.copyfile(ARGS.expr, od / "expr.json"); out["expr"] = "expr.json"
+if ARGS.head and ARGS.hair: shutil.copyfile(ARGS.hair, od / "hair.json"); out["hair"] = "hair.json"
 page = (HERE / "page.html").read_text(encoding="utf-8")
-for key, f in (("__SOLVER__", ("solver.js",)), ("__CHECKS__", ("checks.js",)), ("__APP__", ("muscle.js", "contact.js", "app.js", "sculpt.js"))):
-    page = page.replace(key, "\n".join((HERE / x).read_text(encoding="utf-8") for x in f))
+ENGINE = HERE.parent.parent / "drawsmith" / "engine"   # 몸 셈 엔진: 그림 도구(drawsmith figure)와 같은 파일을 씀
+js = lambda d, names: "\n".join((d / x).read_text(encoding="utf-8") for x in names)
+for key, text in (("__SOLVER__", js(ENGINE, ("solver.js",))), ("__CHECKS__", js(ENGINE, ("checks.js", "skin.js", "muscle.js", "contact.js", "shape.js", "head.js"))),
+                  ("__APP__", js(HERE, ("bodytex.js", "app.js", "headview.js", "sculpt.js")))):
+    page = page.replace(key, text)
+# 그림 도구(drawsmith figure)가 읽는 몸 꾸러미: 이 폴더의 pack.json + mesh·head·hair·expr.json
+json.dump({"format": "drawsmith.figurepack/1", **{k: v for k, v in out.items() if k != "presets"}, "skeleton": data, "files": {k: f"{k}.json" for k in ("mesh", "head", "hair", "expr") if (od / f"{k}.json").exists() and (k == "mesh" or out.get(k))}}, open(od / "pack.json", "w"), ensure_ascii=False)
 page = page.replace("__DATA__", json.dumps(out, ensure_ascii=False).replace("<", "\\u003c"))
 (od / "index.html").write_text(page, encoding="utf-8")
 print("→", od / "index.html", od / "mesh.json", file=sys.stderr)
