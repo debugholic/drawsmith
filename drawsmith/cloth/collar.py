@@ -260,11 +260,11 @@ def run(g: np.ndarray, axis: int) -> np.ndarray:
     return np.cumsum(np.concatenate([np.zeros_like(np.take(d, [0], axis)), d], axis), axis)
 
 
-def plate(g: np.ndarray, thick: float, stitch: float, facing, seed: int) -> tuple:
+def plate(g: np.ndarray, thick: float, stitch: float, facing, seed: int, rib: float = 0) -> tuple:
     """격자 한 장을 두께가 있는 두 겹으로 짓는다. 아랫단 말고 세 끝은 접어 박은 단이라 둥글게 말린다.
-    (삼각형, 방향, 평평하게 편 자리, 닳은 정도, 박음질)."""
+    rib = 골지의 골 사이(m). 0이면 민자. (삼각형, 방향, 평평하게 편 자리, 닳은 정도, 박음질)."""
     tall, wide = np.median(run(g, 0)[-1]), np.median(run(g, 1)[:, -1])
-    g = pick(pick(g, cut(len(g), tall, False, True), 0), cut(g.shape[1], wide, True, True), 1)
+    g = pick(pick(g, cut(len(g), tall, False, True), 0), cut(max(g.shape[1], round(wide / rib * 6) if rib else 0), wide, True, True), 1)
     down, along = run(g, 0), run(g, 1)
     ends = np.minimum(along, along[:, -1:] - along)
     far = np.minimum(down[-1:] - down, ends)
@@ -279,6 +279,8 @@ def plate(g: np.ndarray, thick: float, stitch: float, facing, seed: int) -> tupl
     skin = .00012 * noise(flat, (90, 120), seed + 1) + .00025 * noise(flat, (28, 40), seed + 2)
     front = half + .0003 * (1 - np.exp(-far / .002)) * np.exp(-np.maximum(far - stitch, 0) / .012)
     front = front + .00015 * np.clip(1 - ((far - stitch / 2) / (stitch / 2)) ** 2, 0, 1) - .0004 * np.exp(-((far - stitch) / .0009) ** 2) + (skin + .0003 * pull) * np.clip(far / .004, 0, 1)
+    if rib:
+        front = front + rib * .16 * np.cos(2 * np.pi * along / rib) * np.clip((far - .0004) / .0012, 0, 1)
     outer, inner = g + n * front[..., None], g - n * half[..., None]
     over = np.zeros_like(g)
     over[1:-1], over[-1] = g[2:] - g[:-2], g[-1] - g[-2]
@@ -322,6 +324,26 @@ def dashes(p: np.ndarray, n: np.ndarray, long_: float = .0042, gap: float = .002
     return np.concatenate([q[:, :-1], q[:, 1:], np.full((len(s), 6, 2), r)], -1).reshape(-1, 8).astype("f4")
 
 
+def put(w: Worn, name: str, tri, way, sheet=None, worn=None) -> None:
+    """옷에 겉면을 더한다. sheet가 없으면 짜지 않은 것(단추)이다."""
+    if sheet is None:
+        tone = np.ones((len(tri), 3, 3))
+    elif w.materials[name].get("kind") == "woven":
+        tone = np.concatenate([sheet + [2, 1], worn], -1)
+    else:
+        q = sheet.reshape(-1, 2)
+        tone = ((1 + .16 * np.clip(noise(q, (35, 35), 5), -1, 1.2) + .08 * noise(q, (300, 300), 8)) * (1 + 2.2 * worn.reshape(-1))).reshape(-1, 3, 1).repeat(3, -1)
+    add = lambda k, a: np.concatenate([w.arrays[k], a]) if k in w.arrays else a
+    w.arrays["tri:" + name] = add("tri:" + name, tri.astype("f4"))
+    w.arrays["round:" + name] = add("round:" + name, np.concatenate([way.reshape(-1, 9), tone.reshape(-1, 9)], 1).astype("f4"))
+
+
+def sew(w: Worn, thread: str, ends: np.ndarray) -> None:
+    k = "ends:thread-" + thread
+    w.arrays[k] = np.concatenate([w.arrays[k], ends]) if k in w.arrays else ends
+    w.materials.setdefault("thread-" + thread, THREADS.get(thread))
+
+
 def collar(w: Worn, step: dict, body) -> dict:
     """w의 목둘레에 깃을 단다. body = 옷을 입은 몸(Figure)."""
     name, thread = step.get("material", "fabric"), step.get("thread", "gold")
@@ -351,15 +373,7 @@ def collar(w: Worn, step: dict, body) -> dict:
             d, m = np.linalg.norm(s - at, axis=-1), cloth.at(at[None])[0][0]
             s -= m * (.0011 * np.exp(-(d / .0050) ** 2) - .0004 * np.exp(-((d - .0095) / .0035) ** 2))[..., None]
     tri, way, sheet, worn, ends = plate(g, thick, stitch, lambda q: cloth.at(q)[0], step.get("seed", 3))
-    if w.materials[name].get("kind") == "woven":
-        tone = np.concatenate([sheet + [2, 1], worn], -1)
-    else:
-        q = sheet.reshape(-1, 2)
-        tone = ((1 + .16 * np.clip(noise(q, (35, 35), 5), -1, 1.2) + .08 * noise(q, (300, 300), 8)) * (1 + 2.2 * worn.reshape(-1))).reshape(-1, 3, 1).repeat(3, -1)
-    add = lambda k, a: np.concatenate([w.arrays[k], a]) if k in w.arrays else a
-    w.arrays["tri:" + name] = add("tri:" + name, tri.astype("f4"))
-    w.arrays["round:" + name] = add("round:" + name, np.concatenate([way.reshape(-1, 9), tone.reshape(-1, 9)], 1).astype("f4"))
-    w.arrays["ends:thread-" + thread] = add("ends:thread-" + thread, ends)
-    w.materials.setdefault("thread-" + thread, THREADS.get(thread))
+    put(w, name, tri, way, sheet, worn)
+    sew(w, thread, ends)
     top = g[..., 2].max(0)
     return {"high": round(float((top - g[5, :, 2])[len(top) // 2]) * 1000, 1), "triangles": len(tri)}

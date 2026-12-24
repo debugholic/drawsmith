@@ -51,6 +51,31 @@ class Figure:
             raise GarmentError(f"몸 파일의 joints에 {name}이 있어야 합니다.", "joints")
         return self.joints[name]
 
+    def lifted(self) -> dict:
+        """늘어뜨린 것(두르기 파일의 tube)의 마지막 마디를 걷어 낸 몸. 바지를 입을 때 허리 곁의 손이 천을 받치지 않게 손을 든 셈으로 둔다."""
+        r = self.rig["tube"]
+        limbs = [[self.joint(k) for k in names] for names in (r["joints"], r.get("other", [k.replace("left", "right") for k in r["joints"]]))]
+        out = {}
+        for k, (v, t) in self.parts.items():
+            gone = np.zeros(len(v), bool)
+            for q in limbs:
+                way = (q[-1] - q[-2]) / np.linalg.norm(q[-1] - q[-2])
+                past = (v - q[-2]) @ way > 0.03
+                far = np.linalg.norm(v - q[-1], axis=1)
+                on = past & (far < max(0.03, far.min() * 1.2)) & (far.min() < 0.08)          # 끝 관절의 살에서 이어진 데까지 번져 간다
+                while True:
+                    more = on.copy()
+                    more[t[on[t].any(1)]] = True
+                    more &= past
+                    if (more == on).all():
+                        break
+                    on = more
+                gone |= on
+            t = t[~gone[t].any(1)]
+            used, i = np.unique(t, return_inverse=True)
+            out[k] = (v[used], i.reshape(-1, 3))
+        return out
+
     # ---------- 갈래의 자세
     def stance(self, d: dict) -> None:
         """천이 낄 틈만큼 갈래를 벌리고, 마지막에 설 자세를 정한다. 몸의 모양은 그대로다."""
@@ -119,7 +144,7 @@ class Figure:
                 e = np.sort(np.stack([f, np.roll(f, -1, 1)], -1).reshape(-1, 2), 1)
                 k, count = np.unique(e[:, 0] * len(x) + e[:, 1], return_counts=True)
                 k = k[count == 1]
-                deep = Points(x[np.unique(np.r_[k // len(x), k % len(x)])]).near(x)[0] > 0.025     # 끝에서 떨어진 천
+                deep = Points(x[np.unique(np.r_[k // len(x), k % len(x)])]).near(x)[0] > 0.025 if len(k) else np.ones(len(x), bool)     # 끝에서 떨어진 천
                 d, i = Points(x).near(c)
                 over = (normals(x, f)[i] * n[t].mean(1)).sum(1) > 0       # 등을 돌리고 곁을 지나는 천은 살을 덮은 것이 아니다
                 hide |= (d < 0.035) & deep[i] & over

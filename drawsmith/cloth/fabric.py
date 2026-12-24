@@ -20,6 +20,7 @@ THREADS = {
 }
 TRIMS = {
     "copper": {"color": [0.46, 0.25, 0.15], "rough": 0.46, "metal": 1}, "zinc": {"color": [0.52, 0.52, 0.50], "rough": 0.42, "metal": 1},
+    "shell": {"color": [0.50, 0.47, 0.41], "rough": 0.3, "shine": 0.05}, "horn": {"color": [0.075, 0.042, 0.024], "rough": 0.3, "shine": 0.05}, "hole": {"color": [0.02, 0.018, 0.015], "rough": 1},
     "leather": {"color": [0.21, 0.105, 0.045], "rough": 0.5, "stain": 0.6, "stain_scale": 30, "dark": [0.13, 0.06, 0.026]},
     "tab": {"kind": "woven", "color": [0.42, 0.012, 0.02], "dark": [0.40, 0.012, 0.02], "rough": 0.7, "shine": 0.016, "octaves": 1, "stain_scale": 0.0004, "bump": 0.6, "stain": 0.12, "to": 0.15},
     "selvedge": {"kind": "woven", "color": [0.62, 0.60, 0.55], "dark": [0.60, 0.58, 0.53], "rough": 0.7, "shine": 0.016, "octaves": 1, "stain_scale": 0.0005, "bump": 0.6, "stain": 0.12, "to": 0.15},

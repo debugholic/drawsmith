@@ -25,6 +25,7 @@ class Worn:
     def __init__(self, z):
         self.arrays = {k: z[k] for k in (z.files if hasattr(z, "files") else z)}
         self.materials = json.loads(str(self.arrays["materials"]))
+        self.tops = []                                                       # 앞트임 띠의 위 끝. 목둘레 띠가 그 앞 끝까지 이어진다
         if "sewn" not in self.arrays:                                        # 옷본 없이 지은 신발이나 벨트. 색만 고칠 수 있다
             self.panels, self.edges = [], {}
             return
@@ -96,14 +97,14 @@ class Worn:
         return ((np.arange(n) + low + .5) * .01)[ok], a[ok], b[ok]
 
     def corners(self, material: str = "fabric") -> dict:
-        """겉면 삼각형의 꼭짓점마다 {point 자리, panel 조각 번호, sheet 옷본의 가로 자리, height 옷본의 높이, across 조각의 안쪽 0 ~ 바깥쪽 1}."""
+        """겉면 삼각형의 꼭짓점마다 {point 자리, panel 조각 번호, sheet 옷본의 가로 자리, height 옷본의 높이, across 조각의 안쪽 0 ~ 바깥쪽 1, inner·outer 안쪽과 바깥쪽 끝까지의 거리}."""
         if "tri:" + material not in self.arrays:
             raise GarmentError(f"없는 재질입니다: {material!r}", "material")
         p, q = self.arrays["tri:" + material].astype(float), self.arrays["round:" + material][:, 9:].reshape(-1, 3, 3)[..., :2] - [2.0, 1.0]
         d, i = Points(self.x[self.t].mean(1)).near(p.mean(1), 8)                    # 솔기 곁에서는 옷본 자리까지 맞는 조각을 고른다
         off = np.linalg.norm(np.abs(self.sheet.mean(1))[i] - np.abs(q.mean(1))[:, None], axis=2)
         part = self.part[np.take_along_axis(i, (d + off).argmin(1)[:, None], 1)[:, 0]]
-        across, sheet = np.zeros(q.shape[:2]), q[..., 0].copy()
+        across, sheet, beside = np.zeros(q.shape[:2]), q[..., 0].copy(), np.full((2, *q.shape[:2]), np.inf)
         for j in range(len(self.panels)):
             m = part == j
             if not m.any() or not (self.part == j).any():
@@ -111,8 +112,9 @@ class Worn:
             y, a, b = self.span(j)
             lo, hi = (np.interp(q[m][..., 1], y, v) for v in (a, b))
             sheet[m] *= -1 if self.panels[j].endswith("~") else 1
+            beside[:, m] = sheet[m] - lo, hi - sheet[m]
             across[m] = np.clip((sheet[m] - lo) / np.maximum(hi - lo, 1e-6), 0, 1)
-        return {"point": p, "panel": part, "sheet": sheet, "height": q[..., 1], "across": across}
+        return {"point": p, "panel": part, "sheet": sheet, "height": q[..., 1], "across": across, "inner": beside[0], "outer": beside[1]}
 
 
 class Follow(Carry):

@@ -38,6 +38,7 @@ class Fader:
         self.w, self.name = w, step.get("material", "fabric")
         c = w.corners(self.name)
         self.p, self.panel, self.y, self.u = c["point"], c["panel"], c["height"], c["across"]
+        self.beside = {k: c[k] for k in ("inner", "outer")}
         self.sheet, self.grain = c["sheet"], np.ones(self.y.shape)
         self.round = w.arrays["round:" + self.name].copy()
         self.worn = self.round[:, 9:].reshape(-1, 3, 3)[..., 2].astype(float)
@@ -78,6 +79,18 @@ class Fader:
                 was = self.worn[m]                                            # 이미 닳은 자리에는 더하지 않고 둘 중 큰 쪽으로 매끈하게 잇는다
                 self.worn[m] = np.where(v > 1e-4, np.cbrt(np.maximum(was, 0) ** 3 + v ** 3) + np.minimum(was, 0) * .6, was)
 
+    def seams(self, items: list) -> None:
+        """솔기를 따라 닳은 가는 줄. 속에서 접힌 시접의 끝이 겉을 밀어 올려 그 등만 닳는다. 시접이 울어 줄은 고르지 않고 자주 끊긴다."""
+        for k, i in enumerate(items):
+            for j, m, q in self.places(i):
+                y, d = self.y[m], self.beside[i.get("edge", "outer")][m]
+                p = np.stack([0 * y, y], -1).reshape(-1, 2) + [3.7 * j, 0]
+                n = lambda often, s: noise(p, (1, often), self.seed + 90 + 9 * k + s).reshape(-1, 3)
+                at = i.get("at", .006) + .0012 * n(22, 0)
+                rope = np.clip(.62 + .55 * n(95, 1) + .35 * n(30, 2), .06, 1.3)
+                v = table(i["high"], y) * rope * np.exp(-((d - at) / i.get("wide", .0025)) ** 2) * self.grain[m]
+                self.worn[m] += v * np.clip(1 - 1.2 * self.worn[m], .2, 1.2)
+
     def folds(self, d: dict) -> None:
         """실제로 접힌 등은 먼저 닳고 골은 물이 남는다. 접힌 금은 물이 남은 자리에서 또렷하고, 이미 바랜 자리에서는 빠질 물이 없어 굴곡만 보인다."""
         near_, i = Points(self.w.x).near(self.p.reshape(-1, 3), 4)
@@ -92,7 +105,8 @@ class Fader:
         else:
             line, side, deep = 0, (.08, .36), (.025, .26)
         up, down, v = np.clip(high, 0, 1.3), np.clip(-high, 0, 1.3), self.worn
-        self.worn = v + table(d["high"], self.y) * (up * (side[0] + side[1] * np.clip(v, 0, .6)) - down * (deep[0] + deep[1] * np.clip(v, 0, .7)) + line * .62 * np.clip(1 - 1.55 * v, .12, 1))
+        share = table(d["high"], self.y) * (table(d["across"], self.u) if "across" in d else 1)
+        self.worn = v + share * (up * (side[0] + side[1] * np.clip(v, 0, .6)) - down * (deep[0] + deep[1] * np.clip(v, 0, .7)) + line * .62 * np.clip(1 - 1.55 * v, .12, 1))
 
     def done(self) -> dict:
         self.worn = np.clip(self.worn, LOW, HIGH)
@@ -109,6 +123,7 @@ def fade(w: Worn, step: dict) -> dict:
         f.worn = f.worn + table(step["base"], f.y)
     f.yarn(step.get("grain", 1))
     f.areas(step.get("areas", []))
+    f.seams(step.get("seams", []))
     if "folds" in step:
         f.folds(step["folds"])
     return f.done()

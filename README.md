@@ -148,11 +148,13 @@ python3 -m drawsmith fit jacket.json --worn jacket.npz --on body.json --with che
   {"do": "drop", "along": "front.neck", "end": "front.zip", "min": 0.075, "max": 0.11},
   {"do": "around", "along": ["back.neck"], "up": 0.02, "max": 0.02, "behind": true},
   {"do": "flat", "along": ["front.hem", "back.hem"], "max": 0.02},
-  {"do": "ease", "at": 1.2, "min": 0.03, "max": 0.32}
+  {"do": "ease", "panels": ["front", "back"], "open": "front.zip", "at": [1.2], "min": 0.03, "max": 0.32},
+  {"do": "clear", "max": 0.008, "why": "살이나 신발이 천을 뚫었다"}
 ]}
 ```
 
 - 틀린 것이 있으면 종료 코드가 1이고, 적어 둔 `why`를 함께 보여 줍니다.
+- `clear`는 살과, `--over`로 준 신발이 천을 뚫은 깊이를 잽니다. 소매 끝과 손, 밑단과 신발은 옷마다 꼭 잽니다.
 - 거의 맞은 옷은 `--part 0.5`로 절반씩 옮깁니다. 열린 앞자락은 조금만 지나쳐도 크게 움직입니다.
 
 입힌 옷은 `tailor`로 손질합니다. 손질 파일의 `steps`를 적힌 차례대로 합니다.
@@ -170,10 +172,13 @@ python3 -m drawsmith tailor jeans.npz --with worn.json --on body.json --over sho
 ```
 
 - `crease`: 옷을 입고 움직인 자국입니다. 통(`tubes`)을 이루는 조각과 그 속의 관절(`along`)을 적고, `acts`에 굽힌 각을 적습니다. 앉고 걷고 선 자세에서 천이 접히는 자리를 셈해 남깁니다. 고양이수염을 손으로 긋지 않습니다. `held`는 앉을 때 깔리거나 팽팽해져 천이 붙들리는 자리, `pull`은 솔기가 모이는 점이 끌려가는 만큼입니다. `times`와 `vary`로 조금씩 다르게 거듭 굽히면 옅은 자국이 여럿 겹칩니다. 천이 두껍고 뻣뻣할수록 `stiff`, `thick`, `fold`, `straight`, `wide`를 키웁니다. 여러 겹이라 접히지 않는 자리는 `layered`에 적습니다.
-- `hang`: 붙든 높이(`held`) 아래를 제 무게로 다시 늘어뜨립니다. 얹힐 신발은 `--over`로 줍니다.
-- `fade`: 넓은 바램(`areas`), 접힌 등의 닳음(`folds`), 실마다 다른 결(`grain`)입니다. 자리는 조각의 (안쪽 0 ~ 바깥쪽 1, 높이 m)로 적습니다.
+- `hang`: 붙든 높이(`held`) 아래를 제 무게로 다시 늘어뜨립니다. 얹힐 신발은 `--over`로 줍니다. `firm`에 옆솔기(`along`)를 적으면 솔기가 곧게 떨어지고, `folded`에 밑단을 적으면 접어 올린 단이 둥글게만 휩니다.
+- `fade`: 넓은 바램(`areas`), 접힌 등의 닳음(`folds`), 실마다 다른 결(`grain`), 솔기를 따라 가늘게 닳은 줄(`seams`)입니다. `folds`에도 `across`를 적어 옆솔기 앞에서 옅어지게 합니다. 자리는 조각의 (안쪽 0 ~ 바깥쪽 1, 높이 m)로 적습니다.
 - `turn`: 단추를 푼 앞자락(`along`)의 위쪽을 `from`부터 위로 갈수록 넓게, 맨 위에서 `wide`(m)만큼 밖으로 말아 젖힙니다. `collar`보다 먼저 적습니다.
 - `collar`: 앞이 열린 목둘레(`along`)에 한 장으로 접히는 깃을 답니다. `stand`는 서는 높이, `leaf`는 접혀 내려오는 길이(m)입니다.
+- `band`: 앞이 열린 목둘레(`along`)에 얇은 골지 띠를 두릅니다. `high`는 띠의 폭(m)입니다.
+- `placket`: 옷본의 트인 가장자리(`slit`)에 두 겹 앞트임과 단추를 답니다. `low`는 아래 끝, `buttons`는 단추의 높이(m), `open`은 위에서부터 푼 단추의 수입니다. `band`보다 먼저 적으면 띠가 앞트임 끝까지 이어집니다.
+- `tuck`: `--over`로 준 바지의 허리 끝선(`into`) 속으로 윗옷을 넣고, 그 위로 살짝 부풀립니다. 바지를 먼저 손질하고, 윗옷을 그 위에서 손질합니다.
 - `core`: 닳은 모서리와 접힌 등에 가죽 속의 색을 비춥니다. 겉은 `skin`, 속은 `core`입니다.
 
 ## 문서

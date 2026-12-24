@@ -70,6 +70,9 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
         fig.under.append((z["drape_x"].astype(float), z["drape_t"]))
     if stance is not None:
         fig.stance(stance)
+    whole, kinds = fig.parts, {p.data["on"] for p in s.panels}
+    if "fork" in kinds and "tube" in g["rig"] and "tube" not in kinds:
+        fig.parts = fig.lifted()
     if start is None:
         x = dress(s, fig)
     elif len(old["drape_x"]) != s.count:
@@ -103,6 +106,7 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
         e = np.concatenate(v)
         out[f"ends:thread-{k}"] = e[np.isfinite(e).all(1)]
     out["materials"] = np.array(json.dumps({k.split(":")[1]: mats[k.split(":")[1]] for k in out if k.startswith(("tri:", "ends:"))}, ensure_ascii=False))
+    fig.parts = whole
     out["body"] = fig.bare([(flat, s.faces.astype(np.int64)), *((v, t.astype(np.int64)) for v, t in fig.under)])
     report |= {"triangles": sum(len(v) for k, v in out.items() if k.startswith("tri:")), "threads": sum(len(v) for k, v in out.items() if k.startswith("ends:"))}
     return out, report

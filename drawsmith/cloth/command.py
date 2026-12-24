@@ -22,6 +22,7 @@ def add_parsers(sub) -> None:
     s.add_argument("--worn", required=True, metavar="NPZ", help="그 옷 파일을 wear로 입힌 것")
     s.add_argument("--on", required=True, metavar="몸파일")
     s.add_argument("--with", dest="checks", required=True, metavar="검사파일")
+    s.add_argument("--over", action="append", default=[], metavar="NPZ", help="옷 밑에 신거나 입은 것. 살과 함께 천을 뚫고 나왔는지 본다. 여러 번 쓸 수 있다")
     s.add_argument("--mark", metavar="옷파일", help="가봉한 옷본을 쓸 곳. 입은 자리에서 앞 끝과 밑단과 덧댄 조각을 바르게 표시해 옷본에 옮긴다")
     s.add_argument("--part", type=float, default=1, metavar="0~1", help="표시한 자리까지 옮기는 몫. 거의 맞은 옷은 0.5 (기본 1)")
     s.add_argument("--json", action="store_true")
@@ -78,7 +79,7 @@ def fit_(args) -> int:
     from .fit import fit
 
     try:
-        rows = fit(args.garment, args.worn, args.on, args.checks, args.mark, args.part)
+        rows = fit(args.garment, args.worn, args.on, args.checks, args.mark, args.part, args.over)
     except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
         return fail(args, exc)
     good = all(r["ok"] for r in rows)

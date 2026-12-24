@@ -12,8 +12,9 @@ import numpy as np
 from drawsmith.light import engine
 from drawsmith.light.engine import Points
 
+from .figure import push
 from .garment import GarmentError
-from .line import ease
+from .line import blur, ease
 from .mesh import edges
 from .uneven import noise
 from .worn import Worn, table
@@ -137,7 +138,7 @@ def hang(w: Worn, step: dict, body, over: list[dict]) -> dict:
     if not np.isfinite(y).all():
         raise GarmentError("늘어뜨리는 셈이 흩어졌습니다. extra나 bend를 낮추십시오.", "hang")
     mean, loose = w.neighbours(), (1 - hold(z))[:, None]
-    for _ in range(2):                                                        # 그물눈만 한 떨림을 줄지 않게 고른다. 붙든 자리는 그대로 둔다
+    for _ in range(4):                                                        # 그물눈만 한 떨림을 줄지 않게 고른다. 붙든 자리는 그대로 둔다
         y = y + .5 * loose * (mean(y) - y)
         y = y - .53 * loose * (mean(y) - y)
     if step.get("sharpen"):                                                   # 성긴 그물이 뭉갠 접힘의 높이를 되살린다
@@ -145,10 +146,57 @@ def hang(w: Worn, step: dict, body, over: list[dict]) -> dict:
         lift = np.clip(w.swell() - was, -.004, .004) * table(step["sharpen"], z)
         y = y + w.normals * lift[:, None] * loose
         w.x = x
+    if step.get("firm") or step.get("folded"):
+        y = y + (firm(w, step["firm"], y) if step.get("firm") else 0) * loose
+        y = folded(w, step["folded"], y) if step.get("folded") else y
+        free = z < step["held"]
+        y[free] = push(y[free], (np.r_[field[0]], field[1], field[2]), .004)    # 솔기를 곧게 당긴 천이 살이나 신발에 파묻힌 데를 다시 뺀다
+        for _ in range(6 if step.get("folded") else 0):                       # 접단 앞이 신발 혀에 걸리면 그 자리만 꺾이지 않고 앞이 통째로 밀려 나가 얹힌다
+            y = folded(w, {**step["folded"], "round": .022}, cover(w, y, over, np.zeros(0, int), free, .004))
     y = cover(w, y, over, np.unique(e[count == 1]), z < step["held"])
     moved = np.linalg.norm(y - x, axis=1)
     w.reshape(y)
     return {"moved": [round(float(v) * 1000, 1) for v in np.percentile(moved, (50, 99))], "speed": round(float(speed[0]), 3)}
+
+
+def edge(w: Worn, names: list[str], where: str) -> dict:
+    """이름이 맞는 가장자리와 그 거울 짝의 꼭짓점."""
+    got = {k: v for k, v in w.edges.items() if ".".join(p.rstrip("~") for p in k.split(".")) in names}
+    if not got:
+        raise GarmentError(f"없는 가장자리입니다: {', '.join(names)}", where)
+    return got
+
+
+def folded(w: Worn, d: dict, y: np.ndarray) -> np.ndarray:
+    """접어 올린 밑단은 서너 겹이라 날카롭게 꺾이지 않는다. 가장자리 along에서 wide까지는 옮겨 간 거리를 이웃과 고르게 하여 둥글게만 휘게 한다."""
+    i, wide = np.concatenate(list(edge(w, d["along"], "hang.folded.along").values())), d.get("wide", .06)
+    far = Points(w.x[i]).near(w.x)[0].reshape(-1)
+    share, mean, off = ease(wide * 1.5, wide * .9, far)[:, None], w.neighbours(), y - w.x
+    size = float(np.median(np.linalg.norm(w.x[w.t[:, 0]] - w.x[w.t[:, 1]], axis=1)))
+    for _ in range(int(np.clip(round((d.get("round", .03) / size) ** 2 * 4), 1, 400))):
+        off = off + share * (mean(off) - off)
+    return w.x + off
+
+
+def firm(w: Worn, d: dict, y: np.ndarray) -> np.ndarray:
+    """솔기 along이 곧게 떨어지도록 천을 옮길 거리. 솔기는 여러 겹이라 접히지 않고, 접힘은 솔기에 닿기 전에 잦아든다.
+
+    솔기는 늘어뜨리기 전에 옷본대로 곧게 선 자리(w.x)로 돌아가되, 높이는 내려앉은 대로 둔다. hold = 돌아가는 몫, wide = 솔기 곁에서 접힘이 잦아드는 폭(m)."""
+    x, hold, wide = w.x, d.get("hold", .85), d.get("wide", .035)
+    out = np.zeros_like(y)
+    for v in edge(w, d["along"], "hang.firm.along").values():
+        i = v[np.argsort(x[v, 2])]
+        h = np.arange(x[i[0], 2], x[i[-1], 2], .01)                            # 1 cm마다
+        read = lambda a: np.stack([np.interp(h, a[i, 2][np.argsort(a[i, 2])], a[i, c][np.argsort(a[i, 2])]) for c in (0, 1)], -1)
+        off = hold * (blur(read(x), 3) - read(y))
+        slow = blur(off, 7)                                                    # 통이 통째로 옆으로 밀린 만큼은 넓게, 접힘만큼은 솔기 곁만 옮긴다
+        far, near = Points(x[i]).near(x, 1)
+        far, z = far.reshape(-1), y[:, 2]
+        same = np.sign(x[:, 0]) == np.sign(np.median(x[i, 0]))
+        for part, reach in ((slow, max(.09, wide * 2.5)), (off - slow, wide)):
+            m = np.exp(-(far / reach) ** 2) * same
+            out[:, :2] += np.stack([np.interp(z, h, part[:, c]) for c in (0, 1)], -1) * m[:, None]
+    return out
 
 
 def cover(w: Worn, y: np.ndarray, over: list[dict], rim: np.ndarray, free: np.ndarray, room: float = .002, most: float = .02) -> np.ndarray:
@@ -171,7 +219,8 @@ def cover(w: Worn, y: np.ndarray, over: list[dict], rim: np.ndarray, free: np.nd
     need = np.zeros(len(y))
     np.maximum.at(need, i[ok], out[ok] + room)
     lift = need = need[:, None]
-    for _ in range(12):                                                       # 뚫린 자리만 솟지 않게 둘레까지 완만하게 든다
+    size = float(np.median(np.linalg.norm(y[w.t[:, 0]] - y[w.t[:, 1]], axis=1)))
+    for _ in range(int(np.clip(round((.03 / size) ** 2 * 4), 6, 60))):          # 뚫린 자리만 솟지 않게 둘레 3 cm까지 완만하게 든다
         lift = np.maximum(need, mean(lift))
     return y + way * lift
 

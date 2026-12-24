@@ -129,7 +129,37 @@ class Fitting(unittest.TestCase):
     def test_room_around_the_body(self):
         code, rows = self.fit("vest.json", {"do": "ease", "panels": ["front", "back"], "open": "front.open", "at": [1.15], "min": 0, "max": .5})
         self.assertEqual(code, 0, rows)
+        code, rows = self.fit("vest.json", {"do": "girth", "along": ["front.hem", "back.hem"], "min": 0.05, "max": 1})
+        self.assertEqual(code, 0, rows)
+        self.assertEqual(self.fit("vest.json", {"do": "girth", "along": ["front.hem", "back.hem"], "max": 0.02})[0], 1)
         code, rows = self.fit("vest.json", {"do": "around", "along": ["back.neck"], "up": 0, "max": .001, "why": "뜬다"})
+        self.assertEqual((code, rows[0]["ok"]), (1, False))
+
+    def test_what_pokes_through_is_found(self):
+        limit = {"do": "clear", "max": .008}
+        self.assertEqual(self.fit("vest.json", limit)[0], 0)
+        z = dict(np.load(self.dir / "vest.npz"))
+        for k in [k for k in z if k.startswith("tri:")]:
+            z[k] = z[k] * np.array([.8, .8, 1], "f4")                            # 살 속으로 오그라든 옷
+        w = Worn(dict(np.load(self.dir / "vest.npz")))
+        rim = w.x[np.unique(np.concatenate(list(w.edges.values())))]
+        far = np.linalg.norm(w.x[:, None] - rim[None], axis=2).min(1)
+        i = int(far.argmax())                                                 # 옷의 끝에서 가장 먼 자리
+        n = w.normals[i]
+        side = np.cross(n, [0, 0, 1])
+        for name, out in (("inside", -.01), ("outside", .015)):                 # 천의 안과 밖에 놓인 신발의 겉 한 조각
+            p = w.x[i] + n * out + np.array([[0, 0, 0], side * .004, [0, 0, .004]])
+            np.savez(self.dir / f"{name}.npz", **{"tri:upper": p[None].astype("f4"), "round:upper": np.tile(n, 3)[None].astype("f4")})
+        self.assertEqual(self.fit("vest.json", limit, more=("--over", str(self.dir / "inside.npz")))[0], 0)
+        code, rows = self.fit("vest.json", limit, more=("--over", str(self.dir / "outside.npz")))
+        self.assertEqual((code, [r["ok"] for r in rows]), (1, [True, False]))
+        self.assertAlmostEqual(rows[1]["value"], .015, delta=.003)
+        good = (self.dir / "vest.npz").read_bytes()
+        try:
+            np.savez(self.dir / "vest.npz", **z)
+            code, rows = self.fit("vest.json", limit)
+        finally:
+            (self.dir / "vest.npz").write_bytes(good)
         self.assertEqual((code, rows[0]["ok"]), (1, False))
 
 

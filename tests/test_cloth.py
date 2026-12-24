@@ -97,6 +97,27 @@ class Surface(unittest.TestCase):
 
 
 class Stance(unittest.TestCase):
+    def test_lifting_takes_off_only_the_last_limb(self):
+        a = np.linspace(0, 2 * np.pi, 16, endpoint=False)
+
+        def pipe(x: float, r: float, low: float, high: float) -> tuple:
+            z = np.linspace(low, high, 41)
+            i = np.arange(41 * 16).reshape(41, 16)
+            q = np.stack([i[:-1], np.roll(i, -1, 1)[:-1], np.roll(i, -1, 1)[1:], i[1:]], -1).reshape(-1, 4)
+            return np.array([[x + r * np.cos(t), r * np.sin(t), h] for h in z for t in a]), np.r_[q[:, :3], q[:, [0, 2, 3]]]
+
+        pipes, v, t = [pipe(0, .15, .6, 1.5), pipe(.2, .04, .7, 1.4), pipe(-.2, .04, .7, 1.4)], [], []
+        for x, f in pipes:
+            t.append(f + sum(map(len, v)))
+            v.append(x)
+        f = Figure.__new__(Figure)
+        f.rig, f.parts = {"tube": {"joints": ["a.left", "b.left", "c.left"]}}, {"body": (np.concatenate(v), np.concatenate(t))}
+        f.joints = {f"{k}.{s}": np.array([x, 0, z]) for k, z in (("a", 1.4), ("b", 1.1), ("c", .8)) for s, x in (("left", .2), ("right", -.2))}
+        x = f.lifted()["body"][0]
+        limb = np.abs(x[:, 0]) > .155
+        self.assertGreater(x[limb, 2].min(), 1.0)
+        self.assertEqual((~limb).sum(), 41 * 16)
+
     def test_leaning_pair_is_put_back_without_changing_its_width(self):
         a = np.linspace(0, 2 * np.pi, 40, endpoint=False)
         zs = np.linspace(0, 1, 101)
