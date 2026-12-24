@@ -24,6 +24,9 @@ python3 -m drawsmith --help
 python3 -m drawsmith regress    # 기준 이미지 회귀 검사
 python3 -m drawsmith mass body.json pose.json masses.json --fit 1200 1650 -o masses.out.json   # 덩어리 바깥선
 python3 -m drawsmith figure pack/ pose.json --muscle 2.2 --fat 0.85 --yaw 28 -o body.json   # 자세 → 입체 몸 (node 필요)
+python3 -m drawsmith blend person.json -o head.json          # 생김새를 적은 파일 → 메시와 장면 항목 (D-36)
+python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤 (D-37)
+python3 -m drawsmith gauge new.json --with gauge.json --sheet look.png   # 기준에 견주어 재고 앞·옆·뒤 회색 그림 (D-37)
 python3 -m drawsmith sketch body.json line.json --add drawing.json --paper   # 입체 몸 → 그림 선
 python3 -m drawsmith curve plan.json --add drawing.json   # 선 계획 → 선, 굽음 측정
 python3 -m drawsmith regress drawings/ --baselines baselines/   # 그림 폴더 회귀 검사
@@ -51,6 +54,7 @@ python3 -m drawsmith light scene.json -o tone.png --as tone                  # �
 python3 -m drawsmith light scene.json -o art.png --as drawing                # 그림: 색을 모으고 빛을 끊고 선을 긋기
 # 벗은 몸을 그림으로: 장면 파일에 "drawing": {"form": 1, "fold": 1, "fine": 2} (D-31)
 python3 -m drawsmith paint scene.json --style style.json -o painted.png      # 채색: 색과 붓 굵기는 화풍 파일의 "paint" (D-35)
+python3 -m drawsmith paint scene.json --style style.json --zoom 2 -o big.png  # 두 배로 키운 종이에 가는 붓(pen, edge)의 획을 긋는다
 python3 -m drawsmith touch painted.png --with touch.json -o final.png        # 칠한 그림 위에 덧그리기
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
@@ -101,6 +105,12 @@ python3 -m drawsmith pose bones.json turns.json --body body.json --face face.jso
 ```
 python3 -m drawsmith wear jeans.json --on body.json -o jeans.npz
 python3 -m drawsmith wear tee.json --on body.json --over jeans.npz -o tee.npz      # 청바지 위에 겹쳐 입기
+```
+
+자세를 바꾼 몸에는 선 몸에 입힌 옷을 옮겨 입힙니다. `--still`이면 옮기기만 하고, 없으면 옮긴 자리에서 천 셈을 이어 합니다.
+
+```
+python3 -m drawsmith wear tee.json --on posed.json --from tee.npz --was body.json --over jeans-posed.npz -o tee-posed.npz
 ```
 
 장면에는 `{"use": "garment", "file": "jeans.npz"}`로 놓습니다. 맨 나중에 입힌 옷에 `"body": "재질 이름"`을 적으면 같은 자세의 몸도 함께 놓입니다. 재질은 `materials`에서 `"jeans.fabric"`처럼 이름을 붙여 바꿉니다.

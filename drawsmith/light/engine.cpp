@@ -1131,6 +1131,8 @@ void set_materials(int n, const Mat *m) {
         S.srgb[i] = v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f);
     }
 }
+/** 넣어 둔 모양과 자리는 두고 재질표만 갈아 끼운다. 수가 같아야 한다 */
+void change_materials(int n, const Mat *m) { S.M.assign(m, m + n); }
 /** 모양 하나. f = 면마다 비침·켜지는 때·전구색·옆면, round = 면마다 꼭짓점 방향 9·색 9(없으면 빈 것, 방향이 0이면 각진 면) */
 int add_mesh(int n, const float *tri, const int *m, const float *f, const float *round) {
     Mesh g;

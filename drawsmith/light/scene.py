@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import math
 from pathlib import Path
@@ -26,14 +27,16 @@ from .surface import MATERIALS
 FORMAT = "drawsmith.scene/1"
 KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
-          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth"},
+          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth", "frame"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
-          "town": {"seed"}, "garment": {"file", "body", "at", "turn"}}
+          "town": {"seed"}, "garment": {"file", "body", "skin", "between", "seed", "at", "turn"}}
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
 SKY = {"sun", "haze", "gain", "even"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
-         "far": 9000, "key": 0.5, "gain": None, "clouds": 0, "cloud_sun": [2.5, 2.42, 2.3], "cloud_shade": [0.7, 0.76, 0.88]}
-"""사진 마무리의 기본값. curve = 빨강·초록·파랑마다 (밝기, 굽음), far = 공기 때문에 흐려지는 거리(m), gain이 없으면 key에 맞춰 밝기를 정한다."""
+         "far": 9000, "key": 0.5, "gain": None, "clouds": 0, "cloud_sun": [2.5, 2.42, 2.3], "cloud_shade": [0.7, 0.76, 0.88],
+         "comb": 0, "strand": 0.25, "deep": 1.3}
+"""사진 마무리의 기본값. curve = 빨강·초록·파랑마다 (밝기, 굽음), far = 공기 때문에 흐려지는 거리(m), gain이 없으면 key에 맞춰 밝기를 정한다.
+comb = 촘촘한 올의 빛을 결 따라 고르는 길이(올이 덮은 덩어리 두께의 천분율, 0이면 고르지 않음), strand = 남길 낱올의 몫(0~1), deep = 다발의 명암을 키우는 배수."""
 DRAWING = {"cuts": [0.25, 0.7], "depth": 0.5, "light": 1.0, "tint": 0.7, "vivid": 1.1, "line": 0.85, "ink": [44, 38, 52],
            "form": 0, "fold": 0, "fine": 1}
 """그림 마무리의 기본값. cuts = 어두운 곳(0)과 밝은 곳(1) 사이에서 빛을 끊는 자리, depth = 그늘의 짙기(1이면 계산한 그대로, 0이면 그늘이 없음), light = 빛의 세기, tint = 빛의 색을 그림에 옮기는 정도, vivid = 색의 짙기, line·ink = 선의 진하기와 색.
@@ -47,6 +50,8 @@ LAMP = np.array([1, 0.62, 0.28]) * 420
 """가로등 하나의 빛."""
 SUN_SIZE = math.radians(0.266)
 FAR_EYE = 400.0              # 직교 투영을 흉내 낼 때 물러서는 거리(m). 이만큼 떨어지면 원근 차이가 1/400 아래다
+WAYS = 32                                    # 올이 누운 쪽을 나누는 칸 수
+AGES = 6                                     # 올의 뿌리에서 끝까지를 나누는 칸 수
 
 
 def layer(under: dict, over: dict) -> dict:
@@ -90,10 +95,11 @@ class Scene:
             if not isinstance(t, dict) or t.get("use") not in THINGS:
                 raise LightError(f"use는 {', '.join(THINGS)} 가운데 하나여야 합니다.", f"things[{i}]")
             known(t, THINGS[t["use"]] | {"use"}, f"things[{i}]")
-        self.d, self.meshes, self.worn = d, {}, {}
+        self.d, self.meshes, self.worn, self.made = d, {}, {}, {}
         self.photo, self.drawing = {**PHOTO, **d.get("photo", {})}, {**DRAWING, **d.get("drawing", {})}
         if type(self.drawing["fine"]) is not int or not 1 <= self.drawing["fine"] <= 4:
             raise LightError("fine은 1부터 4까지의 정수여야 합니다.", "drawing.fine")
+        self.without: list[str] = []                    # 화풍이 그리지 않는 털의 재질. 장면은 그대로 두고 넣지만 않는다
         self.mats = layer(layer(MATERIALS, self._garments()), d.get("materials", {}))
         for name, m in self.mats.items():
             known(m, set(PLAIN), f"materials.{name}")
@@ -240,9 +246,41 @@ class Scene:
         """(화소마다 재질들이 차지한 몫 0~1, 재질 이름). 빨강·초록·파랑에 재질을 하나씩 맡겨 셋씩 뽑는다. load를 부른 뒤에 쓰며, 엔진에 든 장면은 지워진다."""
         names, out, c = list(self.used), [], self.d["camera"]
         for i in range(0, len(names), 3):
-            light = self.load({n: np.eye(3)[k] for k, n in enumerate(names[i:i + 3])})
+            marks = {n: np.eye(3)[k] for k, n in enumerate(names[i:i + 3])}
+            if i:
+                light.recolor(self.flat(marks))                          # 모양은 그대로이니 색만 바꾼다
+            else:
+                light = self.load(marks)
             out.append(light.render(camera, width, height, rays, 1, c.get("lens", 0), c.get("focus", 1))[..., 4:7])
         return np.clip(np.concatenate(out, -1)[..., :len(names)], 0, 1), names
+
+    def flow(self, width: int, height: int, camera: list, rays: int = 16) -> np.ndarray:
+        """화소마다 올이 그림 위에서 누운 쪽: (cos 2a x 덮은 몫, sin 2a x 덮은 몫, 덮은 몫, 끝에 가까운 정도 x 덮은 몫). 올에는 앞뒤가 없어 각을 두 배로 한다. shares처럼 엔진에 든 장면은 지워진다."""
+        c = self.d["camera"]
+        light = self.load({}, True)
+        look = lambda: light.render(camera, width, height, rays, 1, c.get("lens", 0), c.get("focus", 1))[..., 4:7]
+        seen, table = look(), self.flat({})
+        extra = np.repeat(table[:1], WAYS * AGES)
+        extra["color"] = extra["dark"] = np.repeat(np.linspace(0, 1, AGES), WAYS)[:, None]
+        light.recolor(np.concatenate([table, extra]))
+        return np.concatenate([seen[..., :2] * 2 - seen[..., 2:], seen[..., 2:], look()[..., :1]], -1)
+
+    def lean(self, ends: np.ndarray, at: tuple) -> np.ndarray:
+        """토막마다 그림 위에서 누운 쪽의 칸 번호(0~WAYS-1). at = 심은 자리(x, y, z, 각, 크기)."""
+        c, s = math.cos(at[3]), math.sin(at[3])
+        p = ends[:, :6].reshape(-1, 3) @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) * at[4] + at[:3] - self.at
+        far, u, v = np.linalg.solve(np.stack([self.corner, self.across, self.down], 1), p.T)
+        spot = np.stack([u / far * self.size[0], v / far * self.size[1]], 1).reshape(-1, 2, 2)
+        d = spot[:, 1] - spot[:, 0]
+        return np.rint(np.arctan2(d[:, 1], d[:, 0]) / np.pi * WAYS).astype(int) % WAYS
+
+    def age(self, ends: np.ndarray) -> np.ndarray:
+        """토막마다 뿌리(0)에서 끝(AGES-1) 사이의 어디인지. 앞 토막의 끝에서 이어지는 토막은 같은 올이다."""
+        fresh = np.r_[True, np.abs(ends[1:, :3] - ends[:-1, 3:6]).max(1) > 1e-5]
+        first = np.flatnonzero(fresh)
+        long = np.diff(np.r_[first, len(ends)])
+        at = np.arange(len(ends)) - np.repeat(first, long)
+        return np.minimum(((at + 0.5) / np.repeat(long, long) * AGES).astype(int), AGES - 1)
 
     # ---------- 엔진에 넣기
     def table(self, names: list[str], paints: list[str]) -> np.ndarray:
@@ -280,8 +318,10 @@ class Scene:
             shapes = [faces] + ([strands] if strands else [])
         elif use == "garment":
             solids, threads, figure = self.worn[t["file"]]
-            if "body" in t:                      # 옷과 같은 자세로 선 몸
-                solids = {**solids, t["body"]: (figure[:, :9], np.zeros((len(figure), 4)), np.c_[figure[:, 9:], np.ones((len(figure), 9))])}
+            if "body" in t:                      # 옷과 같은 자세로 선 몸. between = [아래, 위](m). 그 밖은 따로 놓은 머리나 신발의 몫이라 뺀다
+                low, high = t.get("between", [-np.inf, np.inf])
+                figure = figure[(figure[:, 2:9:3].max(1) > low) & (figure[:, 2:9:3].min(1) < high)]
+                solids = {**solids, t["body"]: body.bare(figure, t.get("skin"), t.get("seed", 0))}
             shapes = [solids] + ([threads] if threads else [])
         elif use in ("boxes", "ground"):
             tri = shape.boxes(t["items"]) if use == "boxes" else shape.ground(*t["area"])
@@ -294,16 +334,30 @@ class Scene:
             shapes = [{"building": building.building, "tree": tree.tree, "car": town.car}[use](**more)]
         return shapes, [(i, *t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for i in range(len(shapes))], lamps
 
-    def load(self, marks: dict | None = None) -> Light:
-        """장면을 엔진에 넣는다. marks = 재질마다 대신 칠할 색. 주면 무늬와 결 없이 그 색만 칠해, 화소마다 어느 재질인지 읽을 수 있다."""
+    def flat(self, marks: dict) -> np.ndarray:
+        """재질마다 무늬 없이 marks의 색만 칠한 재질표. 없는 것은 검정이다."""
+        table = np.zeros(len(self.used), MAT)
+        table["color"], table["dark"] = ([marks.get(m, (0, 0, 0)) for m in self.used] for _ in range(2))
+        table["paint"], table["rough"], table["octaves"] = -1, 1, 1
+        return table
+
+    def load(self, marks: dict | None = None, ways: bool = False) -> Light:
+        """장면을 엔진에 넣는다. marks = 재질마다 대신 칠할 색. 주면 무늬와 결 없이 그 색만 칠해, 화소마다 어느 재질인지 읽을 수 있다. ways = 올을 누운 쪽마다 다른 색으로 칠한다."""
         shapes, places, lamps = [], [], []
         for i, t in enumerate(self.d["things"]):
-            new, at, more = self.put(t, f"things[{i}]")
+            if i not in self.made:                                       # 부분과 결을 읽으려고 같은 장면을 거듭 넣는다
+                self.made[i] = self.put(t, f"things[{i}]")
+            new, at, more = self.made[i]
             places += [(p[0] + len(shapes), *p[1:]) for p in at]
             shapes += new
             lamps += more
         if not shapes:
             raise LightError("놓을 것이 하나도 없습니다.", "things")
+        if self.without:
+            left = [{m: v for m, v in s.items() if not (isinstance(v, np.ndarray) and any(fnmatch.fnmatch(m, k) for k in self.without))} for s in shapes]
+            order = np.cumsum([bool(s) for s in left]) - 1                       # 통째로 빠진 모양만큼 심을 번호를 당긴다
+            places = [(int(order[p[0]]), *p[1:]) for p in places if left[p[0]]]
+            shapes = [s for s in left if s]
         used = sorted({m for s in shapes for m in s})
         if lost := [m for m in used if m not in self.mats]:
             raise LightError(f"재질표에 없는 재질: {', '.join(lost)}", "materials")
@@ -311,15 +365,21 @@ class Scene:
         paints = facade.kept([k for k in building.KINDS if f"{k}-wall" in used]) if marks is None else {}
         light, table = Light(), self.table(used, list(paints))
         if marks is not None:
-            table = np.zeros(len(used), MAT)
-            table["color"], table["dark"] = ([marks.get(m, (0, 0, 0)) for m in used] for _ in range(2))
-            table["paint"], table["rough"], table["octaves"] = -1, 1, 1
+            table = self.flat(marks)
+        if ways:
+            turn, extra = np.tile(np.arange(WAYS), AGES) / WAYS * 2 * np.pi, np.repeat(table[:1], WAYS * AGES)
+            extra["color"] = extra["dark"] = np.stack([np.cos(turn) / 2 + 0.5, np.sin(turn) / 2 + 0.5, np.ones(len(turn))], 1)
+            table = np.concatenate([table, extra])
         light.materials(table)
         for color, high, bounds in paints.values():
             light.paint(color, high, bounds)
-        for s in shapes:
+        for i, s in enumerate(shapes):
             if all(isinstance(v, np.ndarray) for v in s.values()):              # 털
-                light.strands(np.concatenate(list(s.values())), np.concatenate([np.full(len(v), used.index(m)) for m, v in s.items()]))
+                ends = np.concatenate(list(s.values()))
+                if ways:
+                    light.strands(ends, len(used) + self.lean(ends, next((p[1:] for p in places if p[0] == i), (0, 0, 0, 0, 1))) + WAYS * self.age(ends))
+                    continue
+                light.strands(ends, np.concatenate([np.full(len(v), used.index(m)) for m, v in s.items()]))
                 continue
             bend = None
             if any(r is not None for _, _, r in s.values()):

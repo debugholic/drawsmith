@@ -38,6 +38,7 @@ def add_parsers(sub) -> None:
     s.add_argument("--scale", type=float, default=1.0, metavar="배", help="그림 크기의 배수")
     s.add_argument("--part", type=part_of, default=[0, 0, 1, 1], metavar="x0,y0,x1,y1", help="그림에서 뽑을 자리 (0~1)")
     s.add_argument("--save-cells", metavar="NPZ", help="뽑은 값을 남긴다. 칠하기만 다시 할 때 쓴다")
+    s.add_argument("--zoom", type=int, default=1, choices=(1, 2, 3), metavar="배", help="칠을 이만큼 키운 종이에 가는 붓(pen)의 획을 긋는다. 그림도 그만큼 커진다")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("touch", help="칠한 그림 위에 덧그리기 (D-35)")
     s.add_argument("picture", metavar="그림파일")
@@ -59,7 +60,7 @@ def shoot(scene, rays, scale, part, style):
 def _light(args) -> dict:
     import numpy as np
 
-    from . import finish, image
+    from . import finish, image, strands
     from .engine import LightError
     from .scene import Scene
 
@@ -68,13 +69,17 @@ def _light(args) -> dict:
         try:
             z = np.load(args.cells)
             color, cells, part = z["color"], z["cells"], z["part"].tolist()
+            way = z["way"] if "way" in z.files else None
         except (OSError, KeyError, ValueError):
             raise LightError("--save-cells로 남긴 파일이 아닙니다.", args.cells) from None
     else:
         part = args.part
         color, cells = shoot(scene, args.rays, args.scale, part, args.style)
+        way = scene.flow(*scene.view(args.scale, part)) if args.style == "photo" and scene.photo["comb"] else None
     if args.save_cells:
-        np.savez(args.save_cells, color=color, cells=cells, part=part)
+        np.savez(args.save_cells, color=color, cells=cells, part=part, **({} if way is None else {"way": way}))
+    if args.style == "photo" and way is not None:
+        color = strands.sleek(color, way, scene.photo)
     img, more = finish.finish(scene, args.style, color, cells, part)
     image.save(args.out, img)
     return {"size": [img.shape[1], img.shape[0]], **more, "warnings": scene.warnings()}
@@ -93,23 +98,26 @@ def _paint(args) -> dict:
         look = style.load(args.style)
     except style.StyleError as exc:
         raise LightError(exc.message, exc.where or args.style) from None
-    paint.recipe(look)                                                                  # 빛을 뽑기 전에 화풍 파일의 잘못부터 알린다
+    recipe = paint.recipe(look)
+    without = recipe["without"]                                                                  # 빛을 뽑기 전에 화풍 파일의 잘못부터 알린다
     if args.source.lower().endswith(".npz"):
         try:
             z = np.load(args.source)
             color, cells, shares, names = z["color"], z["cells"], z["shares"] / np.float32(255), z["names"].tolist()
         except (OSError, KeyError, ValueError):
             raise LightError("paint --save-cells로 남긴 파일이 아닙니다.", args.source) from None
-        shine, warnings = z["shine"] if "shine" in z.files else None, []
+        shine, way, warnings = *(z[k] if k in z.files else None for k in ("shine", "way")), []
     else:
         scene = Scene(args.source, args.when)
+        scene.without = without
         color, cells = shoot(scene, args.rays, args.scale, args.part, "paint")
         shares, names = scene.shares(*scene.view(args.scale, args.part))
+        way = scene.flow(*scene.view(args.scale, args.part)) if any(v["comb"] or v["pen"] for v in (paint.way_of(recipe, n) for n in names)) else None
         shares = np.uint8(shares * 255 + 0.5) / np.float32(255)                         # 남긴 값으로 다시 칠해도 같은 그림이 나오게
         shine, warnings = None, scene.warnings()
     if args.save_cells:
-        np.savez(args.save_cells, color=color, cells=cells, shares=np.uint8(shares * 255 + 0.5), names=names)
-    img = paint.paint(color, cells, shares, names, look, shine)
+        np.savez(args.save_cells, color=color, cells=cells, shares=np.uint8(shares * 255 + 0.5), names=names, **({} if way is None else {"way": way}))
+    img = paint.paint(color, cells, shares, names, look, shine, way, args.zoom)
     image.save(args.out, img)
     return {"size": [img.shape[1], img.shape[0]], "parts": names, "warnings": warnings}
 
