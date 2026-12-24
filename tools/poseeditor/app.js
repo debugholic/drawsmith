@@ -409,9 +409,9 @@ gizmo.addEventListener('objectChange', () => {
   if (!sel || !prevQ) return; const q = proxy.quaternion.clone(), d = q.clone().multiply(prevQ.clone().invert()); prevQ = q;
   const ang = 2 * Math.acos(Math.max(-1, Math.min(1, Math.abs(d.w)))) * R2D, sx = Math.sqrt(Math.max(1e-12, 1 - d.w * d.w)) * (d.w < 0 ? -1 : 1), ax = [d.x / sx, d.y / sx, d.z / sx];
   if (ang < 1e-4) return; const n = sel;
-  limited(t => applyRot(n, axisAngle(ax, ang * t))); update();   // 범위 끝에서 멈춤
+  limited(t => applyRot(n, axisAngle(ax, ang * t))); if (n.startsWith('shoulder.')) unwring(n.split('.')[1], WRING.step); update();   // 범위 끝에서 멈춤
 });
-gizmo.addEventListener('mouseUp', () => { prevQ = null; refreshSliders(); syncProxy(); });
+gizmo.addEventListener('mouseUp', () => { prevQ = null; if (sel && sel.startsWith('shoulder.') && unwring(sel.split('.')[1])) update(); refreshSliders(); syncProxy(); });
 // ---------- 뻗기 도움 ----------
 let assistOn = true, used = {};
 const reachOf = nm => { const ch = CH[nm]; return (norm(OFF[ch[1]]) + norm(OFF[ch[2]])) * 0.999; };
@@ -458,12 +458,15 @@ const protractOf = side => { const u = unit(sub(S.P[IDX['elbow.' + side]], S.P[I
 const autoAb = side => -protractOf(side) * sgS(side);
 function clavInit() { autoC = {}; for (const side of ['left', 'right']) { const r = (pose.rotations || {})['clavicle.' + side] || {}, f = r.flex || 0, a = r.abduct || 0, aa = autoAb(side);
   autoC[side] = {flex: Math.max(0, Math.min(f, rhythm(side))), ab: Math.sign(a) === Math.sign(aa) ? Math.sign(a) * Math.min(Math.abs(a), Math.abs(aa)) : 0}; } }
+// 견갑이 이미 범위 끝에 있으면 따라오는 몫은 거기서 멈춤 (넘겨서 팔까지 막지 않게). 이미 넘은 값은 더 넘지 않는 쪽으로만
+function follow(n, ax, sg, v, d) { const L = limOf(n, ax); if (!L) return d; const lo = Math.min(L[0], sg * v), hi = Math.max(L[1], sg * v); return sg * Math.max(lo, Math.min(hi, sg * (v + d))) - v; }
 function clavFollow(side) {
   if (!clavOn || !IDX['clavicle.' + side]) return;
   S = solve(pose); const A = autoC[side] = autoC[side] || {flex: 0, ab: 0};
   for (let it = 0; it < 3; it++) { const c = +rhythm(side).toFixed(2), b = +autoAb(side).toFixed(2), r = rot('clavicle.' + side);
     if (Math.abs(c - A.flex) < 0.01 && Math.abs(b - A.ab) < 0.01) break;
-    r.flex = +((r.flex || 0) - A.flex + c).toFixed(2); r.abduct = +((r.abduct || 0) - A.ab + b).toFixed(2); A.flex = c; A.ab = b; S = solve(pose); }
+    const f = follow('clavicle.' + side, 'flex', 1, r.flex || 0, c - A.flex), a = follow('clavicle.' + side, 'abduct', side === 'right' ? -1 : 1, r.abduct || 0, b - A.ab);
+    r.flex = +((r.flex || 0) + f).toFixed(2); r.abduct = +((r.abduct || 0) + a).toFixed(2); A.flex = c; A.ab = b; S = solve(pose); }
 }
 // 견봉 공: 끌면 앞뒤 = 내밈·모음, 위아래 = 올림·내림 (팔 따라 붙는 자동 몫 위에 더함). 손이 안 잠겼으면 손도 어깨와 같이 옮김.
 const CLAV_L = 0.68;
@@ -529,12 +532,13 @@ cvs.addEventListener('pointermove', e => {
   else if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'); dragTip(sd, f, dw); }
   else { pose.curves[0].points = pose.curves[0].points.map(p => add(p, dw)); for (const nm of Object.keys(CH)) if (!locks.has(N[CH[nm][2]])) pose.ik[nm].target = add(pose.ik[nm].target, dw); }
   }, h.kind === 'target' && h.nm.startsWith('arm') ? new RegExp('^shoulder\\.' + h.nm.split('.')[1] + ' twist$') : null);
+  if (/^arm/.test(h.nm) && (h.kind === 'target' || h.kind === 'pole')) unwring(h.nm.split('.')[1], WRING.step);   // 팔이 꼬이기 전에 풀며 따라감
   if (h.kind === 'target') { tetherNm = h.nm; if (tDone < 0.999 && lastBlock) setMsg(`${endName(h.nm)}이 더 못 갑니다: ${blockLabel(lastBlock)}에서 막힘`); }
   S = solve(pose); update(); if (sel) syncProxy();
 });
 const up = e => {
   pts.delete(e.pointerId);
-  if (drag) { tetherNm = null; for (const nm of Object.keys(CH)) if (pose.ik[nm] && !locks.has(N[CH[nm][2]])) snapTarget(nm); if (/^arm/.test(drag.h.nm) && ['target', 'pole'].includes(drag.h.kind) && unwring(drag.h.nm.split('.')[1])) setMsg('손은 그대로 두고 어깨에서 꼬인 위팔을 풀었습니다'); if (drag.h.kind === 'tip' && drag.h.nm.endsWith('.thumb')) snapThumb(drag.h.nm.split('.')[0]); if ((drag.h.kind === 'pelvis' || drag.h.kind === 'nape') && down0 && Math.hypot(ndc(e).x - down0.x, ndc(e).y - down0.y) < 5) select(drag.h.kind === 'pelvis' ? 'pelvis' : 'neck'); drag = null; orbit.enabled = true; S = solve(pose); update(); refreshSliders(); return; }   // 놓으면 못 닿은 공은 실제 손·발 자리로 (잠긴 손·발은 그대로)
+  if (drag) { tetherNm = null; for (const nm of Object.keys(CH)) if (pose.ik[nm] && !locks.has(N[CH[nm][2]])) snapTarget(nm); if (/^arm/.test(drag.h.nm) && ['target', 'pole'].includes(drag.h.kind)) unwring(drag.h.nm.split('.')[1]); if (drag.h.kind === 'tip' && drag.h.nm.endsWith('.thumb')) snapThumb(drag.h.nm.split('.')[0]); if ((drag.h.kind === 'pelvis' || drag.h.kind === 'nape') && down0 && Math.hypot(ndc(e).x - down0.x, ndc(e).y - down0.y) < 5) select(drag.h.kind === 'pelvis' ? 'pelvis' : 'neck'); drag = null; orbit.enabled = true; S = solve(pose); update(); refreshSliders(); return; }   // 놓으면 못 닿은 공은 실제 손·발 자리로 (잠긴 손·발은 그대로)
   if (down && !gizmo.dragging) { const q = ndc(e);
     if (Math.hypot(q.x - down.x, q.y - down.y) < 7 && performance.now() - down.t < 600 && body && body.visible) {
       ray.setFromCamera(q.v, cam); const hit = ray.intersectObjects(headMesh ? [body, headMesh] : [body])[0];
@@ -732,22 +736,26 @@ function shapePts() {
   return out;
 }
 // 위팔의 꼬임: 어깨뼈에서 팔이 뻗은 쪽으로 곧장 온 살에 견주어 위팔이 제 축으로 돈 각도. 크게 돌면 어깨의 살이 행주처럼 짜임
-const WRING = {max: 110, to: 70, straight: 30};   // 이 각도를 넘으면 여기까지 풂. straight: 팔꿈치를 이보다 덜 굽혔을 때만 (더 굽힌 팔은 풀면 팔꿈치 자리가 옮겨짐)
+const WRING = {max: 65, flip: 130, step: 12};   // 이 각도까지만 돎. flip: 이보다 크면 어느 쪽으로 돌려도 풀리므로 팔꿈치가 바깥으로 가는 쪽을 고름. step: 끄는 동안 한 번에 돌리는 끝 (팔꿈치가 튀지 않게, 나머지는 놓을 때)
 function armWring(side, B = boneT()) { const k = MESH.bones.findIndex(b => b.name === 'upperarm01.' + (side === 'left' ? 'L' : 'R')) + 1; return k && B.AL[k] ? B.AL[k].ang : 0; }
-// 손의 자리와 방향은 그대로 두고 팔꿈치가 향하는 쪽을 돌려 풀고, 그만큼을 아래팔 비틀림이 되받음
-function unwring(side) {
-  const nm = 'arm.' + side, sp = pose.ik && pose.ik[nm], el = 'elbow.' + side, wr = 'wrist.' + side; if (!MESH || !sp || !sp.hinge || measured(el).flex > WRING.straight) return false;
-  S = solve(pose); const was = Math.abs(armWring(side)); if (was <= WRING.max) return false;
-  const keep = clone(pose), W0 = S.W[IDX[wr]], r0 = S.P[IDX['shoulder.' + side]], ax = unit(sub(S.P[IDX[wr]], r0)), L = limOf(el, 'twist'); let best = null;
-  for (let d = -120; d <= 120; d += 5) {
-    pose = clone(keep); pose.ik[nm].pole = mv(axisAngle(ax, d), keep.ik[nm].pole);
-    let tw = keep.rotations[el] && keep.rotations[el].twist || 0, g = null;
-    for (let k = 0; k < 4; k++) { rot(el).twist = tw; S = solve(pose); g = localAngles(mm(tr(S.W[IDX[el]]), W0), FR[IDX[wr]]); tw += g.twist; tw = ((tw + 180) % 360 + 360) % 360 - 180; }
-    if (Math.abs(g.twist) > 1 || tw < L[0] || tw > L[1] || overs()['shoulder.' + side + ' twist'] > 0.5) continue;
-    pose.rotations[wr] = {flex: g.flex, abduct: g.abduct, twist: 0}; S = solve(pose);
-    const a = Math.abs(armWring(side)), cost = Math.max(0, a - WRING.to) + 0.1 * Math.abs(d); if (a < was - 10 && (!best || cost < best.cost)) best = {cost, p: clone(pose)};
-  }
-  pose = best ? best.p : keep; S = solve(pose); return !!best;
+// 손의 자리는 그대로 두고 어깨와 손을 잇는 줄 둘레로 팔꿈치를 돌려 풂. 손의 방향은 아래팔 비틀림과 손목이 범위 안에서 되받음
+function unwring(side, most = 120) {   // most: 한 번에 돌릴 수 있는 끝
+  const nm = 'arm.' + side, sp = pose.ik && pose.ik[nm], el = 'elbow.' + side, wr = 'wrist.' + side; if (!MESH || !sp || !sp.hinge) return false;
+  S = solve(pose); const w0 = armWring(side), was = Math.abs(w0); if (was <= WRING.max + 1) return false;
+  const keep = clone(pose), W0 = S.W[IDX[wr]], r0 = S.P[IDX['shoulder.' + side]], ax = unit(sub(S.P[IDX[wr]], r0)), sg = side === 'right' ? -1 : 1, ov = () => { const o = overs(), n = 'shoulder.' + side; return Math.max(o[n + ' flex'], o[n + ' twist']); }, ov0 = ov();
+  const at = d => { pose = clone(keep); pose.ik[nm].pole = mv(axisAngle(ax, d), keep.ik[nm].pole); S = solve(pose); return armWring(side); };
+  const lat = unit(sub(r0, S.P[IDX['shoulder.' + (side === 'left' ? 'right' : 'left')]])), out = d => (at(d), dot(S.P[IDX[el]], lat));
+  const head = mul(add(S.P[IDX.head], S.P[IDX.head_top]), 0.5), clear = () => Math.min(0.36, norm(sub(S.P[IDX[el]], head))), clear0 = (at(0), clear());
+  const dir = was > WRING.flip ? (out(3) > out(-3) ? 1 : -1) : Math.abs(at(3)) < Math.abs(at(-3)) ? 1 : -1, goal = WRING.max; let lo = 0, hi = 0;
+  for (let low = was; hi < most;) { lo = hi; hi = Math.min(most, hi + 10); const w = Math.abs(at(dir * hi)); if (w > low + 1 && was <= WRING.flip) { hi = lo; break; } low = w; if (w <= goal) break; }
+  for (let k = 0; k < 5; k++) { const m = (lo + hi) / 2; if (Math.abs(at(dir * m)) > goal) lo = m; else hi = m; }
+  while (hi > 0.5 && (at(dir * hi), ov() > Math.max(0.5, ov0) || clear() < clear0 - 0.02)) hi -= Math.min(4, hi);   // 어깨 범위를 넘기거나 팔꿈치를 머리에 박지는 않음
+  if (hi <= 0.5) { pose = keep; S = solve(pose); return false; }
+  at(dir * hi); const cl = (n, a, v) => { const L = limOf(n, a), s = a === 'flex' ? 1 : sg, x = keep.rotations[n] && keep.rotations[n][a] || 0; return L ? s * Math.max(Math.min(L[0], s * x), Math.min(Math.max(L[1], s * x), s * v)) : v; };
+  let tw = rot(el).twist || 0, g;
+  for (let k = 0; k < 4; k++) { g = localAngles(mm(tr(S.W[IDX[el]]), W0), FR[IDX[wr]]); tw = cl(el, 'twist', ((tw + g.twist + 180) % 360 + 360) % 360 - 180); rot(el).twist = tw; S = solve(pose); }
+  if (Math.abs(g.twist) < 2) pose.rotations[wr] = {flex: cl(wr, 'flex', g.flex), abduct: cl(wr, 'abduct', g.abduct), twist: 0};
+  S = solve(pose); return true;
 }
 const shapeCost = ref => { const c = shapePts(); let e = 0; for (let k = 0; k < c.length; k++) { const d = sub(c[k][0], ref[k][0]); e += c[k][1] * dot(d, d); } return e; };
 const overSum = () => { let e = 0; for (const v of Object.values(overs())) e += v * v; return e; };
@@ -755,7 +763,7 @@ const overSum = () => { let e = 0; for (const v of Object.values(overs())) e += 
 // 1) 넘은 축을 범위 끝으로 자름 2) 관절마다 세 축으로 조금씩 돌려 보며, 넘음 벌점 + 처음 모양과의 차이가 줄면 받아들임
 //    (넘친 몫이 이웃 관절로 퍼짐: 가슴 비틀림 → 허리·목, 손목 → 아래팔). 잠긴 손발은 제자리.
 function fitRanges() {
-  push(); const un = SIDES.filter(unwring);
+  push(); const un = SIDES.filter(s => unwring(s));
   if (!Object.values(overs()).some(v => v > 0.5)) { if (!un.length) undo.pop(); snapFree(); update(); syncProxy(); refreshSliders(); setMsg(un.length ? '어깨에서 꼬인 위팔을 풀었습니다' : '범위를 넘은 관절이 없습니다'); return; }
   const ref = shapePts(), P0 = S.P.map(p => p.slice()), lockP = [...locks].map(n => [n, S.P[IDX[n]].slice()]), reach0 = {...S.reach};
   const {left} = clampAxes();
