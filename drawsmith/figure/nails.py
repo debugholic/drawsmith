@@ -11,6 +11,8 @@
      "materials": {"nail": {"color": [...], "rough": 0.3}},
      "tint": [{"along": "length", "stops": [[0, [...]], [1, [...]]]}]}  손끝(0)에서 뿌리(1)로 가는 빛깔
 
+--points로는 손가락마디의 자리를 이음점 파일({"joints": {...}}, 몸의 길이 단위)로 남긴다. 이름은 「손의 name(없으면 차례).손가락 차례.tip」과 「….root」다.
+비례 파일(D-40)이 이것을 읽어 손가락을 제 방향대로 줄인다.
 나오는 것은 사물 파일(`drawsmith.object/1`)이라 장면에 `{"use": "object", "file": ...}`로 놓는다.
 """
 from __future__ import annotations
@@ -27,6 +29,7 @@ from .resize import Net, load, need, read
 FORMAT = "drawsmith.nails/1"
 SIZE = 33                                     # 손톱 하나의 한 방향 점 수
 BRANCH = 0.5                                  # 손가락 하나를 찾은 뒤 지울 둘레. 가장 먼 손끝까지 거리의 비
+ROOT = 4.2                                    # 손끝에서 이만큼(손끝마디 너비의 배수) 떨어진 고리를 손가락의 뿌리로 본다
 PROUD = 0.12                                  # 이만큼(가장 먼 손끝까지 거리의 비) 뻗어 나와야 손가락이다
 
 
@@ -203,11 +206,13 @@ def nails(body, spec: dict):
         for k, look in enumerate(spec["plates"]):
             rows = plate(h, k, unit(across * np.sign(one["side"]) + back) if k == 0 else across, look, spec)
             out.append(rows * spec.get("unit", 1) / 100)
-        found.append({"widths": [round(x * spec.get("unit", 1), 2) for x in w], "tips": h.v[h.tips].round(3).tolist()})
+        name = one.get("name", str(i + 1))
+        joints = {f"{name}.{k + 1}.{end}": h.ring(k, at * w[k], 0.2 * w[k]).mean(0).round(5).tolist() for k in range(len(w)) for end, at in (("tip", 0.3), ("root", ROOT))}
+        found.append({"joints": joints, "widths": [round(x * spec.get("unit", 1), 2) for x in w], "tips": h.v[h.tips].round(3).tolist()})
     return out, found
 
 
-def run(body, spec, out) -> dict:
+def run(body, spec, out, points=None) -> dict:
     spec, out = read(spec, FORMAT), Path(out)
     rows, found = nails(load(body), spec)
     mats = spec.get("materials", {"nail": {"color": [0.6, 0.3, 0.22], "rough": 0.3}})
@@ -215,4 +220,6 @@ def run(body, spec, out) -> dict:
     parts = [{"make": "net", "material": name, "rows": (np.stack([p[..., 0], -p[..., 2], p[..., 1]], -1) * 100).round(4).tolist(),
               **({"tint": spec["tint"]} if "tint" in spec else {})} for p in rows]
     out.write_text(json.dumps({"format": "drawsmith.object/1", "unit": 0.01, "materials": mats, "parts": parts}), encoding="utf-8")
+    if points:
+        Path(points).write_text(json.dumps({"joints": {k: v for h in found for k, v in h["joints"].items()}}, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"out": str(out), "count": len(rows), "hands": found}
