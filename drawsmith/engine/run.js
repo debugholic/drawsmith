@@ -12,7 +12,7 @@ const N = D.names, PAR = D.parents, OFF = D.offsets, FR = D.frames, CH = D.chain
 ${src('solver.js')}
 const clone = o => JSON.parse(JSON.stringify(o));
 let pose = clone(job.pose), S = solve(pose); const SIDES = ['left', 'right'], locks = new Set();
-${['checks.js', 'skin.js', 'muscle.js', 'contact.js', 'shape.js', 'head.js'].map(src).join('\n')}
+${['checks.js', 'skin.js', 'form.js', 'muscle.js', 'contact.js', 'shape.js', 'head.js'].map(src).join('\n')}
 const m = rd(F.mesh); meshLoad(m); MUS = musLoad(m.muscle);
 const st = D.start || (MUS && MUS.start) || [1, 1]; MUSC = job.muscle ?? st[0]; FAT = job.fat ?? st[1];
 meshFine(); const X = new Float32Array(3 * MESH.total); let T = MUS && MUS.fine ? MUS.fine.T : MESH.I; const parts = [];

@@ -113,12 +113,13 @@ textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,monospace;backgro
 <div class="row" style="margin-top:6px"><button id="sc_save" class="pri">당긴 값 저장</button><label style="font-size:14px">파일 불러오기 <input type="file" id="sc_load" accept=".target,.txt" style="min-height:0;font-size:13px;width:180px"></label></div>
 <p class="hint">켜 두면 몸을 끄는 것이 메시 당기기가 됩니다(빈 곳 끌기는 그대로 돌려 보기). 끌기: 붓 둘레 정점이 마우스를 따라옴. 부풀리기: 화면 위로 끌면 겉면 바깥으로, 아래로 끌면 안으로. 당긴 값은 쉬는 자세에 얹혀 자세를 바꿔도 따라갑니다.</p>
 </div>
+<div class="row" id="form_pick" hidden style="margin-top:10px" aria-label="몸 고르기"></div>
 <div id="musbox" hidden style="margin-top:10px">
 <div class="sl"><span>근육량</span><input type="range" id="mus_m" min="0.3" max="5" step="0.05" value="1" aria-label="근육량"><output id="mus_m_o">1.00</output></div>
 <div class="sl"><span>체지방</span><input type="range" id="mus_f" min="0" max="5" step="0.05" value="1" aria-label="체지방량"><output id="mus_f_o">1.00</output></div>
 <div class="row" id="mus_steps" hidden aria-label="체지방 단계"></div>
 <div class="row" id="mus_builds" hidden aria-label="체형"></div>
-<p class="hint">1이 기본 몸. 체지방은 살·지방층 두께: 적을수록 살이 얇아져 근육 사이 골이 드러나고, 많을수록 두꺼워져 골을 메움. 단계 단추가 있으면 근육 자료가 정해 둔 체지방 값으로, 체형 단추가 있으면 근육량과 체지방을 함께 그 체형의 값으로 바로 옮깁니다.</p>
+<p class="hint" id="mus_hint">1이 기본 몸. 체지방은 살·지방층 두께: 적을수록 살이 얇아져 근육 사이 골이 드러나고, 많을수록 두꺼워져 골을 메움. 단계 단추가 있으면 근육 자료가 정해 둔 체지방 값으로, 체형 단추가 있으면 근육량과 체지방을 함께 그 체형의 값으로 바로 옮깁니다.</p>
 </div>
 </div>
 <div>
@@ -145,7 +146,8 @@ const N = D.names, PAR = D.parents, OFF = D.offsets, FR = D.frames, CH = D.chain
 N.forEach((n, i) => IDX[n] = i);
 __SOLVER__
 const clone = o => JSON.parse(JSON.stringify(o));
-let pose = clone(D.presets[0].pose), S = solve(pose), undo = [], redo = [], sel = null;
+const FIRST = D.presets[0].pose;   // 몸마다 자세가 따로면 첫 몸의 것
+let pose = clone(FIRST.format ? FIRST : Object.values(FIRST)[0]), S = solve(pose), undo = [], redo = [], sel = null;
 const SIDES = ['left', 'right'];
 const locks = new Set(['ankle.left', 'ankle.right']);
 __CHECKS__

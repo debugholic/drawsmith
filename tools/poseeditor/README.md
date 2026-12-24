@@ -76,6 +76,8 @@ python tools/poseeditor/build.py --body <골격 체형> [--style <화풍>] \
 | 파일 | 내용 |
 |---|---|
 | `build.py` | 골격·관절 범위·미리 넣을 자세(IK 형식으로 바꿈)와 몸 메시 자료를 만들고 쪽을 조립 |
+| `build_form.py` | 같은 메시를 쓰는 다른 몸의 편집기 쪽을 조립 (아래 「다른 몸」) |
+| `formview.js` | 다른 몸의 고르기, 근육량·체지방 격자, 수영복 |
 | `page.html` | 화면 틀 (three.js 0.170, CDN) |
 | `solver.js` | 골격 풀기 (drawsmith skeleton과 같은 계산) |
 | `checks.js` | 무게중심·받침·관절 범위 검사 |
@@ -84,3 +86,16 @@ python tools/poseeditor/build.py --body <골격 체형> [--style <화풍>] \
 
 몸 파일에 `keep`이 있으면 크게 굽힌 관절의 섞임 자리를 drawsmith `body`와 같이 관절 둘레로 돌려 섞는다 (굽힘 안쪽이 오그라들지 않음).
 자세 파일을 주지 않으면 골격 쉬는 자리로 「선 자세」 하나를 넣는다.
+
+## 다른 몸
+
+`build.py`의 뼈대(`pack.json`)를 그대로 쓰고 몸만 갈아 끼운다 (D-42, 셈은 `drawsmith/engine/form.js`).
+
+```bash
+python tools/poseeditor/build_form.py out/poseeditor/pack.json <자료 폴더> <자세 묶음.json> -o out/form --title "이름"
+```
+
+- 자료 폴더: `mesh.json`(뼈 몫)과 몸마다 `form_이름.json`(근육량·체지방 격자마다의 점과 관절 자리, 수영복 자리). 형식은 `form.js` 첫머리에 있다. 몸 자료는 저장소에 넣지 않는다.
+- 선 자세에서는 자료의 몸이 그대로 나오고, 자세를 바꾸면 뼈마다 선 자세에서 움직인 만큼만 따라간다.
+- 몸통을 앞으로 말면 허리 뒤의 오목한 곳이 메워진다 (60도에서 다 메워짐).
+- 잇달아 움직이는 동안은 맞닿음 셈을 빼고, 멈추면 넣어 다시 그린다.

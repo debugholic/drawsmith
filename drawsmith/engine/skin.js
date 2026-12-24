@@ -9,7 +9,8 @@ function rotBetweenPy(a, b) {
 // 발가락 저절로: 값을 정하지 않은 쪽은, 발끝이 바닥에 닿는 만큼 발가락을 젖혀 바닥에 붙임. 발볼이 조금 떠 있어도 발끝이 닿으면 꺾이고, 발끝이 바닥에서 떨어지면 폄
 const AUTO = {}, TOE_BACK = 70, TOE_PAD = 0.09;   // TOE_BACK: 발가락 뿌리 관절이 젖혀지는 한도 (도). TOE_PAD: 뒤꿈치를 들면 발볼 관절은 살 두께만큼 떠도 살은 바닥에 닿아 있음
 const TOE0 = {};   // 쉬는 발: 발끝(t)과 발볼(b)이 바닥에서 뜬 높이, 발가락 기울기(p)
-for (const sd of SIDES) { const o = n => OFF[IDX[n + '.' + sd]], b = mul(add(o('ball_big'), o('ball_small')), 0.5), g = Math.min(...['heel', 'ball_big', 'ball_small'].map(q => o(q)[1])), v = sub(o('toe'), b); TOE0[sd] = {t: o('toe')[1] - g, b: b[1] - g, p: Math.atan2(v[1], Math.hypot(v[0], v[2])) * R2D}; }
+function toeRest() { for (const sd of SIDES) { const o = n => OFF[IDX[n + '.' + sd]], b = mul(add(o('ball_big'), o('ball_small')), 0.5), g = Math.min(...['heel', 'ball_big', 'ball_small'].map(q => o(q)[1])), v = sub(o('toe'), b); TOE0[sd] = {t: o('toe')[1] - g, b: b[1] - g, p: Math.atan2(v[1], Math.hypot(v[0], v[2])) * R2D}; } }
+toeRest();
 function autoToes() {
   const P = n => S.P[IDX[n]];
   let g = Infinity; for (const sd of SIDES) for (const q of ['heel', 'ball_big', 'ball_small']) g = Math.min(g, P(q + '.' + sd)[1]);
@@ -67,10 +68,10 @@ function bendAngle(a) {
   const r = (pose.rotations || {})[a.pose[0]] || {}; return r[a.pose[1]] !== undefined ? r[a.pose[1]] : bendAngle(a.default ?? 0);
 }
 function skin(out) {
-  const {T, TS, T0, TS0, AL} = boneT(), off = S.P[0], n = MESH.count, V = MESH.V, BI = MESH.BI, BW = MESH.BW, HW = MESH.HW, K = MESH.K;
+  const G = FORM ? formT() : boneT(), {T, TS, T0, TS0, AL} = G, off = FORM ? [0, 0, 0] : S.P[0], headOf = FORM ? formHead : k => add(MESH.bones[k - 1].head, off), n = MESH.count, V = FORM ? formRest(T) : MESH.V, BI = MESH.BI, BW = MESH.BW, HW = MESH.HW, K = MESH.K;
   MESH.boneT = T;   // 근육 층이 몸 메시 뼈의 굽힘을 읽음 (muscle.js musPose)
   const Rf = TS.map(x => [x.R[0][0], x.R[0][1], x.R[0][2], x.R[1][0], x.R[1][1], x.R[1][2], x.R[2][0], x.R[2][1], x.R[2][2], x.t[0], x.t[1], x.t[2]]);
-  const sb = MESH.scale, hb = MESH.bones[sb.bone - 1], Th = T[sb.bone], piv = add(mv(Th.R, add(hb.head, off)), Th.t), kk = sb.factor - 1;
+  const sb = MESH.scale, Th = T[sb.bone], piv = add(mv(Th.R, headOf(sb.bone)), Th.t), kk = sb.factor - 1;
   for (let i = 0; i < n; i++) {
     const x = V[3*i] + off[0], y = V[3*i+1] + off[1], z = V[3*i+2] + off[2]; let ox = 0, oy = 0, oz = 0;
     for (let k = 0; k < K; k++) { const w = BW[K*i+k]; if (!w) continue; const r = Rf[BI[K*i+k]];
@@ -89,12 +90,12 @@ function skin(out) {
   }
   // keep: 크게 굽힌 관절의 섞임 정점을 관절 둘레로 돌려 섞음 (drawsmith bodymesh.keep_delta와 같은 계산). 이 뼈는 돌기 전 자세로 봄
   for (const kz of MESH.keep || []) {
-    const Xp = TS[kz.p], Xc = TS0[kz.c], Rr = mm(T0[kz.c].R, tr(T[kz.p].R)), hb = MESH.bones[kz.c - 1];
-    const piv = add(mv(T[kz.c].R, add(hb.head, off)), T[kz.c].t);
+    const Xp = TS[kz.p], Xc = TS0[kz.c], Rr = mm(T0[kz.c].R, tr(T[kz.p].R));
+    const piv = add(mv(T[kz.c].R, headOf(kz.c)), T[kz.c].t);
     const th = Math.acos(Math.max(-1, Math.min(1, (Rr[0][0] + Rr[1][1] + Rr[2][2] - 1) / 2)));
     let ax = [Rr[2][1] - Rr[1][2], Rr[0][2] - Rr[2][0], Rr[1][0] - Rr[0][1]]; const an = norm(ax);
     if (th < 1e-9 || an < 1e-12) continue; ax = mul(ax, 1 / an);
-    const g = kz.A ? Math.abs(dot(ax, mv(T[kz.p].R, kz.A))) : 1;   // axis: 이 축 둘레로 도는 몫만큼만
+    const g = kz.A ? Math.abs(dot(ax, mv((FORM ? G.abs.T : T)[kz.p].R, kz.A))) : 1;   // axis: 이 축 둘레로 도는 몫만큼만
     for (let j = 0; j < kz.I.length; j++) {
       const i = kz.I[j], f = kz.F[j], v = [V[3*i] + off[0], V[3*i+1] + off[1], V[3*i+2] + off[2]];
       const a = add(mv(Xp.R, v), Xp.t), c = add(mv(Xc.R, v), Xc.t), u = sub(a, piv), rest = sub(sub(c, piv), mv(Rr, u));
@@ -105,11 +106,12 @@ function skin(out) {
   }
   // correct: 크게 든 자세에서 다듬어 둔 모양을 뼈 방향에 따라 섞음 (drawsmith bodymesh correct와 같은 계산)
   for (const cz of MESH.correct || []) {
-    const Rp = cz.p ? T[cz.p].R : I3(), Rc = cz.c ? T0[cz.c].R : I3(), rel = unit(mv(tr(Rp), mv(Rc, cz.r))), sg = cz.s * Math.PI / 180;
-    const g = d => Math.exp(-Math.pow(Math.acos(Math.max(-1, Math.min(1, dot(rel, d)))) / sg, 2));
-    const gs = cz.K.map(k => g(k.d)), tot = Math.max(1, gs.reduce((a, b) => a + b, 0) + g(cz.r));
+    const sg = cz.s * Math.PI / 180, share = B => {   // 이 뼈 놓임에서 다듬은 모양마다의 몫
+      const Rp = cz.p ? B.T[cz.p].R : I3(), Rc = cz.c ? B.T0[cz.c].R : I3(), rel = unit(mv(tr(Rp), mv(Rc, cz.r))), g = d => Math.exp(-Math.pow(Math.acos(Math.max(-1, Math.min(1, dot(rel, d)))) / sg, 2));
+      const gs = cz.K.map(k => g(k.d)), tot = Math.max(1, gs.reduce((a, b) => a + b, 0) + g(cz.r)); return {Rp, q: gs.map(v => v / tot)}; };
+    const now = share(FORM ? G.abs.raw : G), rest = FORM ? share(FORM.A0.raw).q : null, Rp = now.Rp;   // 다른 몸은 선 자세에 이미 든 몫을 뺌
     cz.K.forEach((k, j) => {
-      const q = gs[j] / tot; if (q <= 1e-6) return;
+      const q = now.q[j] - (rest ? rest[j] : 0); if (Math.abs(q) <= 1e-6) return;
       for (let a = 0; a < k.I.length; a++) {
         const i = k.I[a], v = mv(Rp, [k.D[3*a], k.D[3*a+1], k.D[3*a+2]]);
         out[3*i] += q * v[0]; out[3*i+1] += q * v[1]; out[3*i+2] += q * v[2];

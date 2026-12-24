@@ -12,7 +12,7 @@ const rim = new THREE.DirectionalLight(0xffffff, 0.45); rim.position.set(-6, 4, 
 // 빛은 카메라를 따라 돎: 뒤나 옆에서 봐도 등·종아리 굴곡이 앞에서 본 가슴처럼 그늘로 드러나게
 const SUN = new THREE.Vector3(4, 10, 7), RIM = new THREE.Vector3(-6, 4, -6), _lv = new THREE.Vector3();
 function lightFollow(t) { for (const [l, v] of [[sun, SUN], [rim, RIM]]) { l.position.copy(t).add(_lv.copy(v).applyQuaternion(cam.quaternion)); l.target.position.copy(t); l.target.updateMatrixWorld(); } }
-const CT = new THREE.Vector3(0, 3.6, 0);
+const CT = new THREE.Vector3(0, D.forms ? 3.1 : 3.6, 0);
 const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 300);
 const setYaw = (yaw, pitch = 8, dist) => { const y = yaw / R2D, p = pitch / R2D, d = dist || cam.position.distanceTo(orbit ? orbit.target : CT) || 18;
   const t = orbit ? orbit.target : CT; cam.position.set(t.x + d * Math.sin(y) * Math.cos(p), t.y + d * Math.sin(p), t.z + d * Math.cos(y) * Math.cos(p)); cam.lookAt(t); orbit && orbit.update(); };
@@ -70,7 +70,7 @@ function paint(bad) {
     const r = await fetch(new URLSearchParams(location.search).get('mesh') || 'mesh.json'); const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
-    meshLoad(m);
+    meshLoad(m); if (D.forms) await formLoad(D.forms[0].key);
     MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
     const st0 = D.start || (MUS && MUS.start); if (MUS && st0) { const em = $('mus_m'), ef = $('mus_f'); em.value = st0[0]; ef.value = st0[1]; MUSC = +em.value; FAT = +ef.value; $('mus_m_o').value = MUSC.toFixed(2); $('mus_f_o').value = FAT.toFixed(2); }   // 근육 자료가 준 처음 값
     if (MUS && MUS.fat.steps.length) {   // 근육 자료가 준 체지방 단계 (이름, 체지방 값): 단추로 바로 옮김
@@ -87,7 +87,7 @@ function paint(bad) {
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * MESH.total), 3));
     geo.setIndex(new THREE.BufferAttribute(FN ? FN.T : MESH.I, 1));
     body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({vertexColors: true, roughness: .78, metalness: 0}));
-    musTexInit(geo, body.material, () => { need = true; }); scene.add(body); $('load').remove(); update();
+    if (D.forms) suitInit(); else musTexInit(geo, body.material, () => { need = true; }); scene.add(body); $('load').remove(); if (D.forms) reset(); else update();
     if (D.head) headLoad(new URLSearchParams(location.search).get('head') || D.head).then(() => D.hair && hairLoad(new URLSearchParams(location.search).get('hair') || D.hair)).then(() => D.expr && exprLoad(new URLSearchParams(location.search).get('expr') || D.expr)).then(() => { need = true; }).catch(e => setMsg('머리 메시를 못 불러와 몸 메시의 머리로 봅니다 (' + e.message + ')'));
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
 })();
@@ -97,7 +97,7 @@ function update() {
   C = checks();
   $('checks').innerHTML = C.out.map(([t, k]) => `<li class="${k}">${t}</li>`).join(''); showCom();
   // B: 뼈로만 옮긴 살 (근육·살을 얹기 전). 맞닿은 살이 물러날 자리
-  if (MESH) { const X = geo.attributes.position.array; SHOWN = bodyShape(X); headUpdate(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); headView(); geo.computeBoundingSphere(); paint(C.bad); }
+  if (MESH) { const X = geo.attributes.position.array; SHOWN = shapeSoon(X); headUpdate(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); headView(); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;
@@ -112,6 +112,12 @@ function update() {
     if (gap > 0.01 && (nm === tetherNm || locks.has(N[CH[nm][2]]))) { tn = nm; if (nm === tetherNm) break; } }
   tether.visible = !!tn; if (tn) { tetherGeo.setFromPoints([new THREE.Vector3(...pose.ik[tn].target), new THREE.Vector3(...S.P[CH[tn][2]])]); tether.computeLineDistances(); }
   need = true;
+}
+// 잘게 나눈 다른 몸은 맞닿음 셈이 오래 걸림: 잇달아 움직이는 동안은 빼고 그리고, 멈추면 넣어 다시 그림
+let shapeAt = 0, shapeT = 0;
+function shapeSoon(X) {
+  const t = performance.now(), quick = D.forms && CONTACT && t - shapeAt < 250; clearTimeout(shapeT); if (!quick) { const r = bodyShape(X); shapeAt = performance.now(); return r; }
+  shapeAt = t; shapeT = setTimeout(() => { shapeAt = 0; update(); }, 180); CONTACT = false; try { return bodyShape(X); } finally { CONTACT = true; }
 }
 function handlePos(h) { const mv_ = i => SHOWN ? sub(SHOWN.P[i], S.P[i]) : [0, 0, 0]; if (h.kind === 'target') return add(pose.ik[h.nm].target, mv_(CH[h.nm][2])); if (h.kind === 'pole') return add(S.P[CH[h.nm][1]], mv_(CH[h.nm][1])); if (h.kind === 'acro') return acroPos(h.nm); if (h.kind === 'tip') { const [sd, f] = h.nm.split('.'), p = tipPos(sd, f), w = IDX['wrist.' + sd]; if (!p) return S.P[0]; return SHOWN ? add(SHOWN.P[w], mv(SHOWN.W[w], mv(tr(S.W[w]), sub(p, S.P[w])))) : p; } if (h.kind === 'spine' || h.kind === 'nape') return S.P[IDX[h.nm]]; return S.P[0]; }
 let fitted = false;
@@ -199,8 +205,8 @@ const fingerVal = (sd, f) => getV(sd, f), setFinger = (sd, f, v) => setV(sd, f, 
 const clearHand = sd => { for (const k of Object.keys(pose.values || {})) if (k.startsWith('hand.' + sd + '.')) delete pose.values[k]; delete pose.rotations['hand_tip.' + sd]; };
 // 손가락 끝 (끝 마디 꼬리)
 function tipPos(sd, f) {
-  if (!MESH) return null; const {T} = boneT(), S2 = sd === 'left' ? 'L' : 'R', k = MESH.bones.findIndex(x => x.name === 'finger' + FNUM[f] + '-3.' + S2);
-  if (k < 0) return null; const b = MESH.bones[k], X = T[k + 1], off = S.P[0]; return add(mv(X.R, add(b.tail, off)), X.t);
+  if (!MESH) return null; const {T, off} = boneNow(), S2 = sd === 'left' ? 'L' : 'R', k = MESH.bones.findIndex(x => x.name === 'finger' + FNUM[f] + '-3.' + S2);
+  if (k < 0) return null; const b = MESH.bones[k], X = T[k + 1]; return add(mv(X.R, add(b.tail, off)), X.t);
 }
 // 손가락 마디 선분 (뼈 머리→꼬리)과 굵기: 겹침·손바닥 관통 검사용
 let FRAD = null;
@@ -213,7 +219,7 @@ function fingerRadii() {   // 쉬는 메시에서 뼈마다 주로 붙은 정점
   for (const [n, d] of Object.entries(acc)) { d.sort((x, y) => x - y); FRAD[n] = d[d.length >> 1]; } return FRAD;
 }
 function fingerSegs(sd) {
-  const {T} = boneT(), S2 = sd === 'left' ? 'L' : 'R', off = S.P[0], R = fingerRadii(), out = {};
+  const {T, off} = boneNow(), S2 = sd === 'left' ? 'L' : 'R', R = fingerRadii(), out = {};
   MESH.bones.forEach((b, k) => { const m = /^finger(\d)-(\d)\.(L|R)$/.exec(b.name); if (!m || m[3] !== S2) return; const X = T[k + 1];
     (out[m[1]] = out[m[1]] || [])[+m[2] - 1] = {a: add(mv(X.R, add(b.head, off)), X.t), b: add(mv(X.R, add(b.tail, off)), X.t), r: R[b.name] || 0.03}; });
   return out;
@@ -800,7 +806,7 @@ function setBuild(mv, fv) {   // 근육량·체지방을 한꺼번에 (몸은 �
   const em = $('mus_m'), ef = $('mus_f'); em.value = mv; ef.value = fv; MUSC = +em.value; FAT = +ef.value;
   $('mus_m_o').value = MUSC.toFixed(2); $('mus_f_o').value = FAT.toFixed(2); markMusBtns(); update(); }
 for (const [id, set] of [['mus_m', v => { MUSC = v; }], ['mus_f', v => { FAT = v; }]]) {
-  const el = $(id), o = $(id + '_o'); el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); markMusBtns(); update(); });
+  const el = $(id), o = $(id + '_o'); if (!D.forms) el.addEventListener('input', () => { set(+el.value); o.value = (+el.value).toFixed(2); markMusBtns(); update(); });
 }
 tog('t_hand', on => { showH = on; });
 function mirror(from, to) {
@@ -826,8 +832,9 @@ function loadPose(p, name) {
   if (!p || p.format !== 'drawsmith.pose/1' || !p.curves || !p.ik) { setMsg('IK 형식의 자세 파일이 아닙니다 (curves·ik 필요)'); return; }
   push(); pose = clone(p); pose.rotations = pose.rotations || {}; $('pname').value = name || ''; reset(); setMsg('불러왔습니다: ' + (name || '') + (hingeNote ? ' · ' + hingeNote : ''));
 }
-psel.addEventListener('change', () => { const v = psel.value; if (!v) return; const d = v[0] === 'p' ? D.presets[+v.slice(1)] : saved[+v.slice(1)]; loadPose(d.pose, d.name); psel.value = ''; });
+psel.addEventListener('change', () => { const v = psel.value; if (!v) return; const d = v[0] === 'p' ? D.presets[+v.slice(1)] : saved[+v.slice(1)]; loadPose(D.forms ? formPose(d) : d.pose, d.name); psel.value = ''; });
 const exportPose = () => { const p = clone(pose); const nm = $('pname').value.trim() || '이름 없는 자세';
+  if (D.forms) p.body = formKey;
   p.reference = {subject: nm, source: '자세 편집기 (총사령관 직접)', license: 'own'}; p.camera = p.camera || {view: 'three_quarter_left'};
   const r6 = a => a.map(x => Math.round(x * 1e5) / 1e5); p.curves.forEach(c => c.points = c.points.map(r6)); for (const k in p.ik) { p.ik[k].target = r6(p.ik[k].target); p.ik[k].pole = r6(p.ik[k].pole); }
   for (const j in p.rotations) { for (const a in p.rotations[j]) p.rotations[j][a] = Math.round(p.rotations[j][a] * 10) / 10; if (!Object.keys(p.rotations[j]).length) delete p.rotations[j]; }
