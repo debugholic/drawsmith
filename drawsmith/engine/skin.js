@@ -71,7 +71,8 @@ function toeThick({I, U, main, end}, X) {   // 발가락마다 길이를 따라 
   return hi.map((a, m) => a.map((v, c) => v > lo[m][c] ? v - lo[m][c] : 0));
 }
 // 발가락을 젖힐 때: 관절 줄 하나에서 꺾지 않고, 발볼 뒤에서 발가락 뿌리까지 둥글게 휨 (발허리뼈 머리를 감아 도는 살). 발가락 줄마다 제 관절을 가운데로 봄
-const TB_FROM = -0.17, TB_TO = 0.3, TB_CUT = 32;   // 휘기 시작하는 자리 (발가락 뿌리 관절에서 뒤로)와 다 휜 자리 (관절에서 발끝까지의 몫)
+const TB_FROM = -0.19, TB_TO = -0.06, TB_AX = -0.015, TB_TOP = 0.8, TB_CUT = 32;   // 휘기 시작하는 자리와 다 휜 자리 (발가락 뿌리에서 뒤로. 발허리뼈 머리는 물갈퀴보다 2~3cm 뒤), 축의 높이, 발등 쪽으로 넓어지는 몫
+const TB_PAD = [0.014, -0.13, 0.06];   // 발볼 살이 뒤아래로 도톰하게 밀리는 만큼, 가운데 자리, 너비 (까치발 사진에 맞춤)
 // 디딘 발의 발가락은 바닥과 나란히 눕는 각도까지 휨 (정한 값이 조금 모자라거나 넘쳐도). 공중의 발은 정한 값대로
 const toeOn = set => Math.max(0, Math.min(1, (set - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])));
 function toeDown(sd, set) {
@@ -87,11 +88,17 @@ function toeBend(out, V, off, T) {
     const deg = set + (toeFlat(sd, F.R) - set) * toeDown(sd, set);
     const H = [1, 2, 3, 4, 5].map(j => restHead(MESH.bones.findIndex(b => b.name === 'toe' + j + '-1.' + X) + 1)), st = 1 / TB_CUT, C = [0], D = [0], th = t => { t = Math.max(0, Math.min(1, t)); return deg / R2D * t * t * (3 - 2 * t); };
     for (let c = 0; c < TB_CUT; c++) { const a = th((c + 0.5) / TB_CUT); C.push(C[c] + Math.cos(a) * st); D.push(D[c] + Math.sin(a) * st); }
-    z.I.forEach((i, n) => { const r = z.R[n], w = r[0] + r[1] + r[2] + r[3] + r[4]; if (w < 0.5) return; let hy = 0, hz = 0, L = -TB_FROM; for (let m = 0; m < 5; m++) { hy += r[m] * H[m][1] / w; hz += r[m] * H[m][2] / w; L += r[m] * z.end[m] * TB_TO / w; }
-      const s = V[3*i+2] - hz, h = V[3*i+1] - hy; if (s <= TB_FROM) return; const q = (s - TB_FROM) / L, a = th(q); let c, d;
+    z.I.forEach((i, n) => { const r = z.R[n], w = r[0] + r[1] + r[2] + r[3] + r[4]; if (w < 0.5) return; let hy = 0, hz = 0; for (let m = 0; m < 5; m++) { hy += r[m] * H[m][1] / w; hz += r[m] * H[m][2] / w;  }
+      hy += TB_AX;
+      const s = V[3*i+2] - hz, e0 = (s - TB_PAD[1]) / TB_PAD[2], low = Math.max(0, Math.min(1, (hy - V[3*i+1]) / 0.05)), pad = Math.abs(e0) > 3 ? 0 : TB_PAD[0] * Math.min(1, deg / 50) * Math.exp(-e0 * e0 / 2) * low * low * (3 - 2 * low), h = V[3*i+1] - hy - pad;
+      const wide = TB_TOP * Math.max(0, Math.min(0.17, h)), from = TB_FROM - wide, L = TB_TO - TB_FROM + 2 * wide;   // 발등 쪽 살은 더 길게 나누어 휘어 접힌 줄이 서지 않음
+      if (s <= from) { if (pad) { const p = mv(F.R, [0, -pad, 0]); for (let j = 0; j < 3; j++) out[3*i+j] += p[j]; } return; }
+      const q = (s - from) / L, a = th(q); let c, d;
       if (q >= 1) { c = C[TB_CUT] + (q - 1) * Math.cos(a); d = D[TB_CUT] + (q - 1) * Math.sin(a); } else { const x = q / st, e = Math.min(TB_CUT - 1, Math.floor(x)); c = C[e] + (C[e+1] - C[e]) * (x - e); d = D[e] + (D[e+1] - D[e]) * (x - e); }
-      c = TB_FROM + c * L; d *= L;
-      const p = add(mv(F.R, [V[3*i] + off[0], hy + d + h * Math.cos(a) + off[1], hz + c - h * Math.sin(a) + off[2]]), F.t); for (let j = 0; j < 3; j++) out[3*i+j] = p[j]; }); }
+      c = from + c * L; d *= L;
+      // 발등은 발목과 섞인 살 위에 휜 만큼만 더하고, 발가락 쪽은 발에 붙은 자리에서 새로 셈함 (발가락 뼈가 이미 돌려 놓은 살이라)
+      const b = [0, hy + d + h * Math.cos(a) - V[3*i+1], hz + c - h * Math.sin(a) - V[3*i+2]], e = Math.max(0, Math.min(1, (s + 0.2) / 0.1)), k = e * e * (3 - 2 * e), move = mv(F.R, b), p = add(mv(F.R, [V[3*i] + off[0], V[3*i+1] + off[1], V[3*i+2] + off[2]]), F.t);
+      for (let j = 0; j < 3; j++) out[3*i+j] += (p[j] - out[3*i+j]) * k + move[j]; }); }
 }
 const X0 = (X, n) => { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = X[3*i+1]; return y; };
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
