@@ -100,6 +100,23 @@ class Marks(unittest.TestCase):
         document.save(document.validate(doc) or doc, self.dir / "line.json")
         return "line.json"
 
+    def test_trim_fills_enclosed_holes(self):
+        fill = {"do": "wash", "part": "cloth", "color": [90, 120, 160], "flow": 0, "pool": 0}
+        box = [[40, 40], [120, 40], [120, 120], [40, 120], [40, 40]]
+        out = [[40, 70], [28, 72], [28, 82], [40, 84]]                         # 면 밖으로 12만큼 나간 선이 둘러싼 구멍
+        shut = self.do(fill, {"do": "trim", "part": "cloth", "file": self.lines([box, out])})
+        self.assertLess(shut[77, 34, 0], 0.5)
+        self.assertGreater(shut[77, 22, 0], 0.95)
+        open_ = self.do(fill, {"do": "trim", "part": "cloth", "file": self.lines([box, out[:3]])})
+        self.assertGreater(open_[77, 34, 0], 0.95)                            # 트인 곳은 바깥이다
+
+    def test_edge_after_trim_keeps_one_line(self):
+        fill = {"do": "wash", "part": "cloth", "color": [90, 120, 160], "flow": 0, "pool": 0}
+        name = self.lines([[[34, 34], [126, 34], [126, 126], [34, 126], [34, 34]]])   # 면보다 6 바깥의 선
+        out = self.do(fill, {"do": "trim", "part": "cloth", "file": name, "fill": 10}, {"do": "lines", "file": name, "color": [0, 0, 0]},
+                      {"do": "edge", "part": "cloth", "width": 2, "color": [255, 0, 0], "gaps": True})
+        self.assertLess((out[80, :, 0] - out[80, :, 2]).max(), 0.3)
+
     def test_lines_and_trim(self):
         box = lambda a, b: [[a, a], [b, a], [b, b], [a, b], [a, a]]
         fill = {"do": "wash", "part": "cloth", "color": [90, 120, 160], "flow": 0, "pool": 0}

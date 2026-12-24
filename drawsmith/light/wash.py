@@ -15,6 +15,7 @@ from .image import blur, resize, wide
 
 GRAIN = ((0.75, 1.0), (0.3, 0.38), (0.1, 0.024))   # 번짐의 결: (세기, 얼룩의 크기가 grain의 몇 배인가)
 BANK = 6.0                                       # 가장자리에 물감이 고이는 폭
+HOLE = 4                                         # 둘러싸인 구멍은 틈의 폭의 이 배수를 한 변으로 하는 넓이까지 메운다
 CELL = 4                                         # 자투리를 셀 때 한 칸의 크기
 
 
@@ -171,11 +172,36 @@ def spilled(on: np.ndarray, ink: np.ndarray, reach: float, k: float) -> np.ndarr
 
 
 def groove(on: np.ndarray, ink: np.ndarray, width: float, k: float) -> np.ndarray:
-    """면과 선 사이에 벌어진 좁은 틈. 폭이 width보다 넓은 틈은 두어 떨어진 것끼리 붙지 않게 한다."""
-    both = Image.fromarray(np.uint8((on > 0.5) | (ink > 0.35)) * 255)
-    turn = 2 * max(int(round(width * k / 2)), 1) + 1
-    shut = np.asarray(both.filter(ImageFilter.MaxFilter(turn)).filter(ImageFilter.MinFilter(turn)), "f4") / 255
-    return np.clip(blur(shut, 0.4 * k) - on, 0, 1)
+    """면과 선 사이에 벌어진 틈. 폭이 width보다 넓은 틈은 두어 떨어진 것끼리 붙지 않게 하되, 선과 면이 둘러싼 작은 구멍은 넓어도 메운다."""
+    shut, turns = (on > 0.5) | (ink > 0.35), max(int(round(width * k / 2)), 1)
+    for turn in (ImageFilter.MaxFilter, ImageFilter.MinFilter):
+        for i in range(turns):                                                       # 네모와 십자를 번갈아 둥글게 넓힌다. 네모만 쓰면 끝이 각진다
+            if i % 2 == 0:
+                shut = np.asarray(Image.fromarray(np.uint8(shut) * 255).filter(turn(3))) > 127
+            else:
+                side = np.pad(shut, 1, mode="edge")
+                side = np.stack([side[1:-1, 1:-1], side[:-2, 1:-1], side[2:, 1:-1], side[1:-1, :-2], side[1:-1, 2:]])
+                shut = side.any(0) if turn is ImageFilter.MaxFilter else side.all(0)
+    step = max(int(round(k)), 1)
+    hole = np.asarray(Image.fromarray(np.uint8(~shut) * 255).reduce(step), "f4") > 127
+    (h, w), done, small = hole.shape, ~hole, np.zeros(hole.shape, bool)
+    for i, j in np.argwhere(hole):
+        if done[i, j]:
+            continue
+        done[i, j] = True
+        line, bit = deque([(i, j)]), []
+        while line:
+            y, x = line.popleft()
+            bit.append((y, x))
+            for u, v in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= u < h and 0 <= v < w and not done[u, v]:
+                    done[u, v] = True
+                    line.append((u, v))
+        if len(bit) * (step / k) ** 2 < (HOLE * width) ** 2:
+            small[tuple(np.array(bit).T)] = True
+    small = Image.fromarray(np.uint8(small) * 255).filter(ImageFilter.MaxFilter(3)).resize((w * step, h * step))
+    shut = shut | (np.asarray(small)[:on.shape[0], :on.shape[1]] > 127)
+    return np.clip(blur(shut.astype("f4"), 0.4 * k) - on, 0, 1)
 
 
 def around(on: np.ndarray, margin: float) -> tuple[slice, slice]:

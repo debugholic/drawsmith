@@ -46,7 +46,7 @@ DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, 
 avoid = near의 색을 떠 올 때 칠할 자리에서 이만큼 떨어진다(그은 선의 색이 묻지 않게), source = near의 색을 떠 올 면(적지 않으면 칠할 자리의 둘레), ends = 획의 양 끝이 가늘어지는 몫(0~0.5).
 wash: light = [어두운 쪽, 밝은 쪽] 받은 빛이 앞의 값보다 어두우면 다 칠하고 뒤의 값보다 밝으면 비운다(그림에서 가장 밝은 곳이 1). 두 값이 가까우면 끊긴 그늘, 멀면 한 번에 번진 먹이 된다.
 even = 빛을 고르는 폭, least = 이보다 작은 조각은 둘레에 넣는다(넓이), flow = 짙고 옅은 정도, pool = 가장자리에 고이는 정도, grain = 얼룩의 크기, fresh = 밑을 흰 종이로 비우고 칠한다.
-pen: root = 가장 굵은 자리. edge: inward = 둘레에서 안으로, beside = 이 부분과 맞닿은 곳에만, shape = 이 면 안에만, gaps = 이미 짙은 선이 있는 곳은 거른다. trim: file = 선이 든 그림 파일, reach = 걷을 깊이, fill = 면과 선 사이의 틈이 이보다 좁으면 곁의 색으로 메운다.
+pen: root = 가장 굵은 자리. edge: inward = 둘레에서 안으로, beside = 이 부분과 맞닿은 곳에만, shape = 이 면 안에만, gaps = 이미 짙은 선이 있는 곳은 거른다. trim: file = 선이 든 그림 파일, reach = 걷을 깊이, fill = 면과 선 사이의 틈이 이보다 좁으면 곁의 색으로 메운다. 선과 면이 둘러싼 작은 구멍은 넓어도 메운다. 같은 부분의 gaps는 메운 뒤의 둘레를 따른다.
 keep = 여기까지를 밑그림으로 삼는다(trim이 걷은 자리에 이것이 드러난다). 적지 않으면 처음 그림이다.
 use: file = 따로 그려 둔 손질 파일, at = 그 파일의 왼쪽 위가 놓일 자리, scale = 줄이는 배수. 자리와 굵기가 함께 준다."""
 LONG = ("width", "reach", "soft", "avoid", "even", "grain", "inward", "fill")          # 크기를 바꾸면 함께 느는 길이
@@ -214,6 +214,9 @@ def broad(img: np.ndarray, first: np.ndarray, m: dict, at: dict, k: float, seen:
         img[here] = lay(img[here], np.float32(m["color"]) / 255, ink[here] * m["strength"], m["outside"])
         return
     on = seen.part(m["part"]) if m["part"] else None
+    face = ("trimmed", *([m["part"]] if isinstance(m["part"], str) else m["part"] or []))
+    if m["do"] == "edge" and m["gaps"]:
+        on = seen.made.get(face, on)                              # 선까지 메운 면의 둘레를 따라야 겹선이 안 생긴다
     if "shape" in at:
         shape = curve(np.concatenate([at["shape"], at["shape"][:1]])) if m.get("smooth") else at["shape"]
         within = cover(img.shape[:2], shape, m.get("soft", 0) * k)
@@ -229,7 +232,10 @@ def broad(img: np.ndarray, first: np.ndarray, m: dict, at: dict, k: float, seen:
         img[here] = np.concatenate([(old[..., :3] * old[..., 3:] * (1 - gone) + was[..., :3] * was[..., 3:] * gone) / np.maximum(a, 1e-4), a], -1)
         if m["fill"]:
             kept = np.clip(on - gone[..., 0], 0, 1)
-            img[here] = lay(img[here], near(img[here], kept > 0.95, (2.5, 6)), groove(kept, ink, m["fill"], k), True)
+            more = groove(kept, ink, m["fill"], k)
+            img[here] = lay(img[here], near(img[here], kept > 0.95, (2.5, 6)), more, True)
+            seen.made[face] = whole = np.zeros(img.shape[:2], "f4")
+            whole[here] = np.clip(kept + more, 0, 1)
     elif m["do"] == "edge":
         mark = rim(on, m["width"], m["inward"], k)
         if "shape" in at:
