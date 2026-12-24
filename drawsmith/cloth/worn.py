@@ -66,31 +66,35 @@ class Worn:
         self.arrays = Follow(self.x, to).whole(self.arrays)
         self.x = to
 
+    def span(self, j: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """조각 j의 (높이, 안쪽 끝, 바깥쪽 끝). 1 cm마다 잰다."""
+        s = self.sheet[self.part == j].reshape(-1, 2)
+        row, low = np.floor(s[:, 1] / .01).astype(int), np.floor(s[:, 1].min() / .01).astype(int)
+        n = row.max() - low + 1
+        a, b = np.full(n, np.inf), np.full(n, -np.inf)
+        np.minimum.at(a, row - low, s[:, 0])
+        np.maximum.at(b, row - low, s[:, 0])
+        ok = np.isfinite(a)
+        return ((np.arange(n) + low + .5) * .01)[ok], a[ok], b[ok]
+
     def corners(self, material: str = "fabric") -> dict:
-        """겉면 삼각형의 꼭짓점마다 {point 자리, panel 조각 번호, height 옷본의 높이, across 조각의 안쪽 0 ~ 바깥쪽 1}."""
+        """겉면 삼각형의 꼭짓점마다 {point 자리, panel 조각 번호, sheet 옷본의 가로 자리, height 옷본의 높이, across 조각의 안쪽 0 ~ 바깥쪽 1}."""
         if "tri:" + material not in self.arrays:
             raise GarmentError(f"없는 재질입니다: {material!r}", "material")
         p, q = self.arrays["tri:" + material].astype(float), self.arrays["round:" + material][:, 9:].reshape(-1, 3, 3)[..., :2] - [2.0, 1.0]
         d, i = Points(self.x[self.t].mean(1)).near(p.mean(1), 8)                    # 솔기 곁에서는 옷본 자리까지 맞는 조각을 고른다
         off = np.linalg.norm(np.abs(self.sheet.mean(1))[i] - np.abs(q.mean(1))[:, None], axis=2)
         part = self.part[np.take_along_axis(i, (d + off).argmin(1)[:, None], 1)[:, 0]]
-        across = np.zeros(q.shape[:2])
+        across, sheet = np.zeros(q.shape[:2]), q[..., 0].copy()
         for j in range(len(self.panels)):
             m = part == j
-            s = self.sheet[self.part == j].reshape(-1, 2)
-            if not m.any() or not len(s):
+            if not m.any() or not (self.part == j).any():
                 continue
-            row, low = np.floor(s[:, 1] / .01).astype(int), np.floor(s[:, 1].min() / .01).astype(int)
-            n = row.max() - low + 1
-            a, b = np.full(n, np.inf), np.full(n, -np.inf)
-            np.minimum.at(a, row - low, s[:, 0])
-            np.maximum.at(b, row - low, s[:, 0])
-            y = (np.arange(n) + low + .5) * .01
-            ok = np.isfinite(a)
-            lo, hi = (np.interp(q[m][..., 1], y[ok], v[ok]) for v in (a, b))
-            x = q[m][..., 0] * (np.sign(np.median(q[m][..., 0])) or 1)
-            across[m] = np.clip((x - lo) / np.maximum(hi - lo, 1e-6), 0, 1)
-        return {"point": p, "panel": part, "height": q[..., 1], "across": across}
+            y, a, b = self.span(j)
+            lo, hi = (np.interp(q[m][..., 1], y, v) for v in (a, b))
+            sheet[m] *= -1 if self.panels[j].endswith("~") else 1
+            across[m] = np.clip((sheet[m] - lo) / np.maximum(hi - lo, 1e-6), 0, 1)
+        return {"point": p, "panel": part, "sheet": sheet, "height": q[..., 1], "across": across}
 
 
 class Follow(Carry):

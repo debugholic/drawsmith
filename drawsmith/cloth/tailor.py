@@ -1,4 +1,4 @@
-"""입힌 옷의 손질(`drawsmith.tailor/1`): 늘어뜨리기, 바램, 깃 달기, 속이 비치는 가죽 (ARCHITECTURE.md D-45)."""
+"""입힌 옷의 손질(`drawsmith.tailor/1`): 움직여 생긴 접힘, 늘어뜨리기, 바램, 깃 달기, 속이 비치는 가죽 (ARCHITECTURE.md D-45)."""
 from __future__ import annotations
 
 import json
@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from .collar import collar
+from .crease import crease
 from .fade import fade
 from .figure import Figure
 from .garment import GarmentError, known, need, read_json
@@ -17,15 +18,16 @@ from .worn import Worn
 
 FORMAT = "drawsmith.tailor/1"
 STEPS = {"hang": {"held", "free", "girth", "extra", "gap", "cross", "down", "bend", "sharpen", "uneven", "seconds", "seed"},
-         "fade": {"material", "keep", "base", "areas", "whiskers", "folds", "seed"},
+         "fade": {"material", "keep", "base", "areas", "folds", "grain", "seed"},
+         "crease": {"material", "tubes", "stiff", "thick", "soft", "wide", "keep", "seed"},
          "collar": {"along", "stand", "leaf", "tip", "wide", "spread", "front", "lean", "thick", "stitch", "round", "snap", "material", "thread", "seconds", "seed"},
          "core": {"materials", "skin", "core", "worn", "bend", "scuffs", "look", "seed"}}
-NEED = {"hang": ("held", "free"), "fade": (), "collar": ("along", "stand", "leaf"), "core": ("materials", "skin", "core")}
+NEED = {"hang": ("held", "free"), "fade": (), "crease": ("tubes",), "collar": ("along", "stand", "leaf"), "core": ("materials", "skin", "core")}
 PARTS = {("fade", "areas"): ({"panel", "side", "high", "across", "edge", "uneven"}, ("panel", "high")),
-         ("fade", "whiskers"): ({"panel", "side", "line", "amount", "wide"}, ("panel", "line")),
+         ("crease", "tubes"): ({"panels", "along", "side", "acts", "from", "to"}, ("panels", "along", "acts")),
          ("core", "scuffs"): ({"material", "at", "size", "amount"}, ("at", "size"))}
-BODY = ("hang", "collar")                                                    # 몸에 부딪히는 일
-CLOTH = ("hang", "fade", "collar")                                           # 옷본의 자리를 알아야 하는 일
+BODY = ("hang", "crease", "collar")                                                    # 몸에 부딪히는 일
+CLOTH = ("hang", "fade", "crease", "collar")                                           # 옷본의 자리를 알아야 하는 일
 
 
 def check(d) -> dict:
@@ -63,8 +65,8 @@ def tailor(worn, path, body=None, over: list = ()) -> tuple[dict, dict]:
     for s in d["steps"]:
         if s["do"] == "hang":
             got = hang(w, s, fig, others)
-        elif s["do"] == "collar":
-            got = collar(w, s, fig)
+        elif s["do"] in ("crease", "collar"):
+            got = {"crease": crease, "collar": collar}[s["do"]](w, s, fig)
         else:
             got = {"fade": fade, "core": core}[s["do"]](w, s)
         report.append({"do": s["do"], **got})

@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from drawsmith.cloth import tailor
+from drawsmith.cloth.crease import crease
 from drawsmith.cloth.fade import fade
 from drawsmith.cloth.garment import GarmentError
 from drawsmith.cloth.hang import cover
@@ -26,13 +27,41 @@ OPEN["panels"]["front"]["outline"].append("open")
 OPEN.update(hold=[], ridges=[], stitches=[], patches=[], studs=[])
 HANG = {"do": "hang", "held": 1.35, "free": 1.25, "seconds": 0.3, "extra": [[0.95, 0], [1.1, 0.03], [1.25, 0]]}
 FADE = {"do": "fade", "areas": [{"panel": "front", "high": [[1.0, 0], [1.1, 0.8], [1.2, 0.8], [1.3, 0]], "across": [[0, 0], [0.5, 1], [1, 0]]}],
-        "whiskers": [{"panel": "front", "side": "left", "line": [[0.9, 1.32], [0.2, 1.31]], "amount": 0.7}], "folds": {"high": [[0.95, 1], [1.4, 1]]}}
+        "folds": {"high": [[0.95, 1], [1.4, 1]]}}
 COLLAR = {"do": "collar", "along": ["front.neck", "back.neck"], "stand": 0.03, "leaf": 0.035, "seconds": 0.6}
 CORE = {"do": "core", "materials": ["fabric"], "skin": [0.003, 0.003, 0.003], "core": [0.1, 0.04, 0.02]}
 
 
 def steps(*s, **more) -> dict:
     return {"format": tailor.FORMAT, "rig": "rig.json", "steps": list(s), **more}
+
+
+class Sleeve:
+    """곧은 소매 하나와 그 속의 팔: 조각 하나를 둥글게 말아 안쪽에서 꿰맨 통."""
+    LONG, ROUND = 0.5, 0.36
+
+    def __init__(self):
+        m, n = 63, 45
+        s, y = np.meshgrid(np.linspace(0, self.ROUND, n + 1), np.linspace(0, self.LONG, m), indexing="xy")
+        a, r = s / self.ROUND * 2 * np.pi, self.ROUND / 2 / np.pi
+        x = np.stack([-r * np.cos(a), -r * np.sin(a), y], -1)
+        i = np.arange(m * (n + 1)).reshape(m, n + 1)
+        q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
+        t = np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]]
+        sheet = np.stack([s, y], -1).reshape(-1, 2)
+        way = np.stack([-np.cos(a), -np.sin(a), 0 * a], -1).reshape(-1, 3)
+        tone = np.c_[sheet + [2, 1], np.zeros(len(sheet))]
+        self.arrays = {"drape_x": x.reshape(-1, 3), "drape_t": t, "drape_s": sheet[t], "drape_p": np.zeros(len(t), int),
+                       "sewn": np.array(json.dumps({"panels": ["sleeve"], "edges": {}})), "materials": np.array("{}"),
+                       "tri:fabric": x.reshape(-1, 3)[t].astype("f4"), "round:fabric": np.concatenate([way[t].reshape(-1, 9), tone[t].reshape(-1, 9)], 1).astype("f4")}
+
+    def joint(self, name: str) -> np.ndarray:
+        return np.array([0, 0, {"shoulder.left": self.LONG, "elbow.left": self.LONG * .5, "wrist.left": 0.}[name]])
+
+    def field(self, lo, hi, memory) -> tuple:
+        size = np.ceil((hi - lo) / .01).astype(int) + 1
+        x, y, _ = np.meshgrid(*(lo[k] + .01 * np.arange(size[k]) for k in range(3)), indexing="ij")
+        return np.r_[lo, .01], size, np.float32(np.hypot(x, y) - .042)
 
 
 class Reading(unittest.TestCase):
@@ -114,6 +143,27 @@ class Tailor(unittest.TestCase):
         z = w.arrays["tri:fabric"][..., 2].mean(1)
         high, body_ = np.sin(z * 2 * np.pi / 0.18), (z > 1.05) & (z < 1.3)
         self.assertGreater(gain[body_ & (high > 0.9)].mean(), gain[body_ & (high < -0.9)].mean() + 0.04)
+
+    def test_bending_leaves_creases_at_the_joint(self):
+        arm = Sleeve()
+        w = Worn(dict(arm.arrays))
+        out = crease(w, {"tubes": [{"panels": ["sleeve"], "along": ["shoulder", "elbow", "wrist"], "side": "left", "acts": [{"flex": [95]}]}], "stiff": .4}, arm)
+        self.assertGreater(out["high"][1], 0.8)                              # 1 mm쯤 솟은 접힘이 있고
+        press, y = w.arrays["press:fabric"], w.corners("fabric")["height"]
+        near, far = np.abs(y - .25) < .06, np.abs(y - .25) > .15
+        self.assertGreater(np.abs(press[:, 3:][near]).mean(), 3 * np.abs(press[:, 3:][far]).mean())      # 굽은 자리에 모인다
+        lit = w.arrays["tri:fabric"].reshape(-1, 3)
+        self.assertGreater(np.abs(np.linalg.norm(lit[:, :2], axis=1) - Sleeve.ROUND / 2 / np.pi).max(), 0.0008)
+        before = w.arrays["round:fabric"][:, [11, 14, 17]].copy()
+        fade(w, {"grain": 0, "folds": {"high": [[0, 1], [1, 1]]}})
+        gain, top = w.arrays["round:fabric"][:, [11, 14, 17]] - before, press[:, :3]
+        self.assertGreater(gain[top > .5].mean(), gain[top < .01].mean() + .1)                            # 접힌 등만 희어진다
+
+    def test_acts_name_every_joint(self):
+        arm = Sleeve()
+        with self.assertRaises(GarmentError) as e:
+            crease(Worn(dict(arm.arrays)), {"tubes": [{"panels": ["sleeve"], "along": ["shoulder", "elbow", "wrist"], "side": "left", "acts": [{"flex": [95, 10]}]}]}, arm)
+        self.assertEqual(e.exception.where, "acts.flex")
 
     def test_collar_is_one_folded_sheet(self):
         code, out, z = self.tailor("open", steps(COLLAR), *self.on())

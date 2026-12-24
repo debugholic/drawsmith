@@ -547,7 +547,8 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 `wear`가 낸 옷은 갓 지은 옷이다. 오래 입은 바지의 늘어짐과 바램, 접힌 깃, 닳은 가죽은 옷본을 고쳐서 나오지 않는다. 명령 `tailor`가 입힌 옷 파일을 읽어 손질 파일(`drawsmith.tailor/1`)의 `steps`를 적힌 차례대로 하고 같은 틀의 파일로 낸다. 도구는 옷의 이름이나 종류를 묻지 않는다. 어디를 얼마나 할지는 손질 파일이 정한다.
 
 - `hang`(늘어뜨리기): `held` 위는 그대로 두고 `free` 아래를 제 무게로 다시 떨어뜨린다. 끝자락을 붙들지 않으므로 천이 살과 신발에 얹혀 접힌다. `girth`는 높이마다의 둘레, `extra`는 남기는 길이다. 옆으로 버티는 힘(`cross`)이 크면 바지가 혼자 선 듯 보이고, 0이면 세로 주름만 선다. 천이 얹힐 신발은 `--over`로 준다. 거리장보다 가는 끈이 뚫고 나온 자리는 마지막에 덮는다(`hang.py`, `hang.cpp`).
-- `fade`(바램): 색을 칠하지 않고 `woven`의 닳은 정도를 옷본의 자리에서 정한다. `areas`는 넓은 바램(높이와 가로의 표, 비스듬한 경계 `edge`), `whiskers`는 폭 2~3 mm의 끊기는 줄, `folds`는 실제로 접힌 등과 골의 차이다. `base`는 바탕의 물, `keep`은 바느질이 준 닳음을 남기는 몫이다(`fade.py`).
+- `crease`(움직여 생긴 접힘): 통(`tubes`: 이어 붙이면 한 바퀴가 되는 조각들과 그 속을 지나는 관절)을 뼈 둘레에 두르고, `acts`에 적은 각대로 굽혔다가 천이 접힌 자리를 읽는다. 앉은 자세(`seated`)는 깔고 앉은 뒤쪽과 무릎 앞이 천을 붙들어 남는 길이가 골반 앞에 모인다. 청바지의 고양이수염과 무릎 위의 접힘이 여기서 난다. 통을 가로지른 접힘만 남긴다. 당겨져 길이로 선 주름은 몸을 펴면 사라진다. 굴곡은 `keep`만큼 천에 남고, 접힌 등의 꼭대기는 `press:<재질>`에 적혀 `fade`가 닳게 한다. `hang`보다 먼저 하면 늘어진 천이 그 자국을 따라 접힌다. 굽힌 결과는 `$DRAW_WORK`에 두어 다시 셈하지 않는다(`crease.py`, `bend.cpp`).
+- `fade`(바램): 색을 칠하지 않고 `woven`의 닳은 정도를 옷본의 자리에서 정한다. `areas`는 넓은 바램(높이와 가로의 표, 비스듬한 경계 `edge`), `folds`는 접힌 등과 골의 차이다. `grain`은 실마다 다르게 닳는 세로결이고, 빼면 물감을 뿌린 듯 뿌옇게 보인다. `base`는 바탕의 물, `keep`은 바느질이 준 닳음을 남기는 몫이다(`fade.py`). 가는 줄을 긋는 기능은 두지 않는다. 굴곡 없이 색만 그은 수염은 낙서로 보인다(2026-12-25 지적).
 - `collar`(깃): 목둘레에 두 조각을 붙이지 않고, 섰다가 접혀 내려오는 한 장을 꿰매어 내려앉힌다. 앞 끝은 바싹 겹치고 아랫단은 몸판 속까지 이어 내린다. 끝이 벌어지거나 아랫단이 겉에서 끊기면 이어 붙인 듯 보인다. `snap`은 깃 끝 안쪽에 숨은 단추이고 겉에는 옅게 눌린 자국만 남는다(`collar.py`).
 - `core`(속이 비치는 가죽): 겉의 색 `skin`과 속의 색 `core`를 받아, 닳은 자리와 볼록하게 굽은 자리에만 속을 비춘다. 평평한 면에 점을 뿌리지 않는다. `scuffs`는 바닥이나 벽에 넓게 쓸린 자리다(`leather.py`).
 - `look`은 재질 값을 덮어쓴다. `woven`에 `vary`가 있으면 실의 굵기와 물든 정도가 올마다 달라 씨실이 비친다. 없으면 지금까지의 그림과 같다.
@@ -588,7 +589,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | engine | `drawsmith/engine/` | 몸 셈 (편집기와 함께 씀, JavaScript) (D-25) | `run.js`, `solver.js`, `checks.js`, `skin.js`, `muscle.js`, `contact.js`, `shape.js`, `head.js` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `paint.cpp`, `paint.py`, `touch.py`, `warp.py`, `shape.py`, `image.py`, `command.py` |
-| cloth | `drawsmith/cloth/` | 옷 입히기 (D-32), 손질 (D-45) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `tailor.py`, `worn.py`, `hang.cpp`, `hang.py`, `fade.py`, `collar.py`, `leather.py`, `uneven.py`, `command.py` |
+| cloth | `drawsmith/cloth/` | 옷 입히기 (D-32), 손질 (D-45) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `tailor.py`, `worn.py`, `hang.cpp`, `hang.py`, `bend.cpp`, `crease.py`, `fade.py`, `collar.py`, `leather.py`, `uneven.py`, `command.py` |
 | pose | `drawsmith/pose/` | 자세와 둘레 검사 (D-34) | `bones.py`, `bend.py`, `figure.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
