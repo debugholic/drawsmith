@@ -96,5 +96,57 @@ class Bend(unittest.TestCase):
         np.testing.assert_allclose(wide, [0.05, 0.1], atol=2e-3)
 
 
+class Soft(unittest.TestCase):
+    """휜 뒤에 겉을 펴고 부풀리기."""
+
+    setUp, write, made = Bend.setUp, Bend.write, Bend.made
+
+    def tube(self):
+        """높이 1.05~1.45의 관. 겉이 우글거린다."""
+        u, h = np.meshgrid(np.arange(48) * 2 * np.pi / 48, np.linspace(1.05, 1.45, 60), indexing="ij")
+        r = 0.05 + 0.002 * np.cos(8 * u) * np.cos(h * 200)
+        v = np.stack([r * np.cos(u), r * np.sin(u), h], -1).reshape(-1, 3)
+        at = lambda i, j: (i % 48) * 60 + j
+        i, j = (k.ravel() for k in np.meshgrid(np.arange(48), np.arange(59), indexing="ij"))
+        t = np.concatenate([np.stack([at(i, j), at(i + 1, j), at(i + 1, j + 1)], 1), np.stack([at(i, j), at(i + 1, j + 1), at(i, j + 1)], 1)])
+        return v[t]
+
+    def put(self, **soft):
+        w = self.made(**({"soft": [{"materials": ["skin"], "groups": ["up"], "follow": ["plate"], **soft}]} if soft else {}))
+        tri = self.tube()
+        more = np.concatenate([np.tile([1.0, 0, 0], (len(tri), 3)), np.ones((len(tri), 9))], 1)
+        lid = np.array([[[0.055, 0, 1.24], [0.055, 0.004, 1.24], [0.055, 0, 1.244]]])
+        s = w.shapes([{"skin": (tri, np.zeros((len(tri), 4)), more)}, {"plate": (lid, np.zeros((1, 4)), None), "down": np.array([[0, 0, 0.5, 0, 0, 0.6, 0.002, 0.001]])}])
+        return w.soften(s)
+
+    def round_(self, s):
+        p = s[0]["skin"][0].reshape(-1, 3)
+        p = p[np.abs(p[:, 2] - np.median(p[:, 2])) < 0.05]
+        return np.linalg.norm(p[:, :2], axis=1)
+
+    def test_smooth_and_puff(self):
+        plain, flat, soft = self.put(), self.put(smooth=0.008), self.put(smooth=0.008, puff=0.003)
+        a, b = self.round_(plain), self.round_(soft)
+        self.assertLess(b.std(), a.std() * 0.5)                                      # 잔 굴곡이 펴지고
+        self.assertAlmostEqual(b.mean() - self.round_(flat).mean(), 0.003, delta=2e-4)   # 그만큼 굵어진다
+        np.testing.assert_allclose(np.linalg.norm(soft[0]["skin"][2][:, :9].reshape(-1, 3), axis=1), 1, atol=1e-5)
+
+    def test_followers_ride_along_unbent(self):
+        plain, soft = self.put(), self.put(smooth=0.008, puff=0.003)
+        a, b = plain[1]["plate"][0], soft[1]["plate"][0]
+        self.assertAlmostEqual((b - a)[..., 0].mean(), 0.003, delta=0.001)
+        np.testing.assert_allclose(b[0] - b[0, 0], a[0] - a[0, 0], atol=5e-4)
+
+    def test_wrong_soft(self):
+        for bad in ({"groups": ["none"]}, {"materials": ["none"]}, {"smoth": 1}):
+            with self.assertRaises(LightError):
+                self.put(smooth=0.001, **bad)
+
+    def test_points_from_many_files(self):
+        self.write("more.json", {"joints": {"p": [1, 0, 0], "q": [3, 2, 0]}})
+        w = self.made(joints=["body.json", "more.json"], points=[{"name": "m", "from": ["p", "q"]}])
+        np.testing.assert_allclose(w.at["m"], [2, 0, 1])
+
+
 if __name__ == "__main__":
     unittest.main()

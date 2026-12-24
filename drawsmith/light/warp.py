@@ -4,16 +4,19 @@
 어떤 토막이 있는지, 얼마나 줄이는지는 모두 파일이 정한다.
 
 비례 파일:
-    {"format": "drawsmith.warp/1", "joints": "body.json", "unit": 0.257,      이음점이 든 몸 파일과 그 길이 단위(m)
+    {"format": "drawsmith.warp/1", "joints": "body.json", "unit": 0.257,      이음점이 든 몸 파일(여럿이면 목록)과 그 길이 단위(m)
      "points": [{"name": "p", "from": "a", "move": [0, 0, -0.05]},               이음점에서 옮겨 만든 점(선택)
-                {"name": "q", "from": "a", "to": "b", "part": 0.5}],             두 이음점 사이의 점
+                {"name": "q", "from": "a", "to": "b", "part": 0.5},              두 이음점 사이의 점
+                {"name": "r", "from": ["a", "b", "c"]}],                         여러 이음점의 가운데
      "start": "a", "ground": "g",                                                제자리에 두고 셈을 시작하는 점, 땅까지의 높이를 지킬 점
      "groups": {"trunk": {"long": 0.7, "wide": 0.8, "reach": 0.14}},             토막 무리마다 길이와 굵기의 배수, 겉까지의 거리(m)
      "bones": [{"from": "a", "to": "b", "group": "trunk"},                       앞에서 놓인 점에서 뻗는 차례로
                {"from": "a", "way": [0, 0, -1], "length": 0.5, "group": "hem"}],  점 대신 쪽을 적으면 그쪽으로 이어진 셈 친다
      "whole": [{"at": "b", "scale": 1, "center": "c", "move": [0, 0, 0], "size": [0.15, 0.19, 0.23]}],   모양을 지키고 크기만 바꿀 덩어리
      "parts": [{"materials": ["top.*"], "groups": ["trunk"], "whole": true},     재질마다 따라갈 무리. 먼저 맞는 줄을 쓴다
-               {"materials": ["*"]}]}
+               {"materials": ["*"]}],
+     "soft": [{"materials": ["skin"], "groups": ["end"], "smooth": 0.006, "puff": 0.002, "follow": ["plate*"]}]}   휜 뒤에 그 토막 둘레의 겉을 펴고 부풀리기(선택)
+soft의 smooth = 이보다 잔 굴곡을 편다(m), puff = 겉에서 바깥으로 붙일 두께(m), follow = 가까운 겉을 따라 함께 옮길 재질. 비례를 바꾼 뒤의 크기로 적는다.
 parts의 줄에 "height": [아래, 위]나 "side": 거리(m)를 적으면 그 높이와 가운데에서 그만큼 떨어진 점만 그 줄을 쓴다. 좌표는 장면 좌표(m)다.
 """
 from __future__ import annotations
@@ -28,9 +31,11 @@ import numpy as np
 from .engine import LightError
 
 FORMAT = "drawsmith.warp/1"
-KEYS = {"format", "note", "joints", "unit", "points", "start", "ground", "groups", "bones", "whole", "parts"}
+KEYS = {"format", "note", "joints", "unit", "points", "start", "ground", "groups", "bones", "whole", "parts", "soft"}
 STEP = 0.01                                   # 미리 셈해 두는 격자의 간격(m)
 ROOM = 0.35                                   # 이음점들 바깥으로 셈해 둘 거리(m)
+WELD = 1e-5                                   # 이보다 가까운 꼭짓점은 같은 점으로 본다(m)
+HOLD = 0.006                                  # 따라가는 것(follow)에서 이만큼 안쪽은 펴지 않는다(m). 펴면 그 위에 얹힌 것이 구겨진다
 SHARP = 3.2                                   # 가까운 토막이 이기는 정도. 낮으면 이음매가 넓게 풀리고 높으면 꺾인다
 
 
@@ -78,13 +83,16 @@ class Warp:
             raise LightError(f"모르는 항목: {', '.join(lost)}", str(path))
         if lost := sorted({"joints", "start", "groups", "bones", "parts"} - set(d)):
             raise LightError(f"필요한 항목이 없습니다: {', '.join(lost)}", str(path))
-        joints = self.read(path.parent / Path(d["joints"]).expanduser()).get("joints")
-        if not isinstance(joints, dict):
-            raise LightError("이음점(joints)이 든 몸 파일이어야 합니다.", "joints")
+        joints = {}
+        for name in [d["joints"]] if isinstance(d["joints"], str) else d["joints"]:
+            got = self.read(path.parent / Path(name).expanduser()).get("joints")
+            if not isinstance(got, dict):
+                raise LightError("이음점(joints)이 든 몸 파일이어야 합니다.", "joints")
+            joints.update(got)
         size = d.get("unit", 1)
         self.at = {k: np.array([v[0], -v[2], v[1]], float) * size for k, v in joints.items()}
         for p in d.get("points", []):
-            a = self.point(p["from"], "points")
+            a = np.mean([self.point(k, "points") for k in ([p["from"]] if isinstance(p["from"], str) else p["from"])], 0)
             if "to" in p:
                 a = a + (self.point(p["to"], "points") - a) * p.get("part", 0.5)
             self.at[p["name"]] = a + np.array(p.get("move", [0, 0, 0]), float)
@@ -209,3 +217,102 @@ class Warp:
                 new[name] = got[:, :3].reshape(-1, 3, 3), value, more
             out.append(new)
         return out
+
+    def near(self, p: np.ndarray, groups) -> np.ndarray:
+        """휜 뒤의 점마다 groups의 토막에 딸린 몫(0~1)."""
+        far = []
+        for _, _, way, length, new, long, wide, reach in self.bones:
+            v = p + [0, 0, self.drop] - new
+            far.append(np.linalg.norm(v - np.outer(np.clip(v @ way, 0, length * long), way), axis=1) / (reach * wide))
+        far = np.array(far)
+        w = np.exp(-SHARP * (far ** 2 - far.min(0) ** 2))
+        return w[[b[0] in groups for b in self.bones]].sum(0) / w.sum(0) * np.clip(3 - far.min(0), 0, 1)
+
+    def soften(self, shapes: list) -> list:
+        """soft에 적은 대로 휜 겉을 펴고 부풀린다. 다 놓인 뒤에 한 번 부른다."""
+        for i, d in enumerate(self.d.get("soft", [])):
+            where = f"soft[{i}]"
+            if lost := sorted(set(d) - {"materials", "groups", "smooth", "puff", "follow"}):
+                raise LightError(f"모르는 항목: {', '.join(lost)}", where)
+            if lost := sorted({"materials", "groups"} - set(d)):
+                raise LightError(f"필요한 항목이 없습니다: {', '.join(lost)}", where)
+            if lost := sorted(set(d["groups"]) - set(self.d["groups"])):
+                raise LightError(f"없는 무리입니다: {', '.join(lost)}", f"{where}.groups")
+            mine = lambda name, key: any(fnmatch.fnmatch(name, m) for m in d.get(key, []))
+            was, moved = [], []
+            held = [v[0].reshape(-1, 3) for s in shapes for name, v in s.items() if not isinstance(v, np.ndarray) and mine(name, "follow")]
+            held = np.unique(np.round(np.concatenate(held) / HOLD * 4), axis=0) * HOLD / 4 if held else np.empty((0, 3))
+            for s in shapes:
+                for name, v in s.items():
+                    if isinstance(v, np.ndarray) or not mine(name, "materials"):
+                        continue
+                    tri, value, more = v
+                    if (got := self.skin(tri, more, d, held)) is not None:
+                        s[name] = got[0], value, got[1]
+                        was.append(got[2])
+                        moved.append(got[3])
+            if not was:
+                raise LightError("그 토막 둘레에 펼 겉이 없습니다.", where)
+            was, moved = np.concatenate(was), np.concatenate(moved)
+            for s in shapes:
+                for name, v in s.items():
+                    if not isinstance(v, np.ndarray) and mine(name, "follow"):
+                        s[name] = v[0] + carried(v[0].reshape(-1, 3), was, moved).reshape(-1, 3, 3), *v[1:]
+        return shapes
+
+    def skin(self, tri: np.ndarray, more, d: dict, held: np.ndarray):
+        """겉 하나를 펴고 부풀린다. (면, 방향, 움직인 점의 옛 자리, 옮긴 만큼). held 가까이는 부풀리기만 한다. 그 토막에 딸린 점이 없으면 None."""
+        p = tri.reshape(-1, 3)
+        w = self.near(p, d["groups"])
+        on = (w > 1e-3).reshape(-1, 3).any(1)
+        if not on.any():
+            return None
+        _, first, name = np.unique(np.round(p.reshape(-1, 3, 3)[on].reshape(-1, 3) / WELD).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+        t, old = name.reshape(-1, 3), tri[on].reshape(-1, 3)[first]
+        w = w.reshape(-1, 3)[on].reshape(-1)[first][:, None]
+        e = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1), axis=0)
+        e = e[e[:, 0] != e[:, 1]]
+        a, b = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]]
+        share = np.maximum(np.bincount(a, minlength=len(old)), 1)[:, None]
+        even = lambda x: np.stack([np.bincount(a, c[b], len(old)) for c in x.T], 1) / share
+        step, new = float(np.sqrt(np.mean(np.sum((old[a] - old[b]) ** 2, 1)))), old
+        loose = w * np.clip((apart(old, held) / HOLD - 0.3) / 0.7, 0, 1)[:, None]
+        for _ in range(int(np.ceil(2 * (d.get("smooth", 0) / step) ** 2))):
+            new = new + loose * (even(new) - new)
+        n = around(new, t)
+        for _ in range(int(np.ceil(2 * (d.get("smooth", 0) / step) ** 2))):
+            n = unit(even(n))
+        new = new + n * w * d.get("puff", 0)
+        out = tri.copy()
+        out[on] = new[t]
+        if more is not None:
+            more = more.copy()
+            k = np.clip(w[t], 0, 1)
+            more[on, :9] = unit(more[on, :9].reshape(-1, 3, 3) * (1 - k) + around(new, t)[t] * k).reshape(-1, 9)
+        return out, more, old, new - old
+
+
+def around(v: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """꼭짓점마다 둘레 면의 방향을 고른 것."""
+    c = v[t]
+    n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])
+    return unit(np.stack([np.bincount(t.ravel(), np.repeat(n[:, k], 3), len(v)) for k in range(3)], 1))
+
+
+def apart(p: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """점 p마다 q의 가장 가까운 점까지의 거리."""
+    if not len(q):
+        return np.full(len(p), np.inf)
+    return np.concatenate([np.sqrt(((p[k:k + 500, None] - q[None]) ** 2).sum(-1).min(1)) for k in range(0, len(p), 500)])
+
+
+def carried(p: np.ndarray, was: np.ndarray, moved: np.ndarray, count: int = 12) -> np.ndarray:
+    """점 p가 가까운 겉의 점들(was)이 옮겨 간 만큼(moved)을 따라가는 양."""
+    q, back = np.unique(p, axis=0, return_inverse=True)
+    out = np.empty_like(q, dtype=float)
+    for k in range(0, len(q), 500):
+        far = ((q[k:k + 500, None] - was[None]) ** 2).sum(-1)
+        i = np.argpartition(far, min(count, len(was) - 1), 1)[:, :count]
+        w = 1 / (np.take_along_axis(far, i, 1) + 1e-8)
+        out[k:k + 500] = (w[..., None] * moved[i]).sum(1) / w.sum(1)[:, None]
+    return out[back.reshape(-1)]
