@@ -1,4 +1,4 @@
-"""`wear`와 `tailor` 명령 (ARCHITECTURE.md D-32, D-45). cli.py는 여기로 넘기기만 한다."""
+"""`wear`, `fit`, `tailor` 명령 (ARCHITECTURE.md D-32, D-45, D-46). cli.py는 여기로 넘기기만 한다."""
 from __future__ import annotations
 
 import json
@@ -17,6 +17,14 @@ def add_parsers(sub) -> None:
     s.add_argument("--was", metavar="몸파일", help="--from의 옷을 입혔던 몸. --on의 몸과 점이 하나씩 짝이 맞아야 한다")
     s.add_argument("--still", action="store_true", help="옮기기만 하고 천 셈은 다시 하지 않는다. 옷이 덮은 자리가 거의 움직이지 않은 자세에")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("fit", help="입힌 옷이 옷답게 지어졌는지 잰다. 하나라도 틀리면 종료 코드 1 (D-46)")
+    s.add_argument("garment", metavar="옷파일")
+    s.add_argument("--worn", required=True, metavar="NPZ", help="그 옷 파일을 wear로 입힌 것")
+    s.add_argument("--on", required=True, metavar="몸파일")
+    s.add_argument("--with", dest="checks", required=True, metavar="검사파일")
+    s.add_argument("--mark", metavar="옷파일", help="가봉한 옷본을 쓸 곳. 입은 자리에서 앞 끝과 밑단과 덧댄 조각을 바르게 표시해 옷본에 옮긴다")
+    s.add_argument("--part", type=float, default=1, metavar="0~1", help="표시한 자리까지 옮기는 몫. 거의 맞은 옷은 0.5 (기본 1)")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("tailor", help="입힌 옷을 손질한다: 늘어뜨리기, 바램, 깃, 속이 비치는 가죽 (D-45)")
     s.add_argument("worn", metavar="NPZ", help="wear로 입힌 옷")
     s.add_argument("--with", dest="steps", required=True, metavar="손질파일")
@@ -27,7 +35,7 @@ def add_parsers(sub) -> None:
 
 
 def run(args) -> int:
-    return {"wear": wear_, "tailor": tailor_}[args.command](args)
+    return {"wear": wear_, "fit": fit_, "tailor": tailor_}[args.command](args)
 
 
 def fail(args, exc) -> int:
@@ -61,6 +69,27 @@ def tailor_(args) -> int:
             print(f"{s['do']}: " + ", ".join(f"{k} {v}" for k, v in s.items() if k != "do"))
         print(f"tailor: → {args.out} ({dt}초)")
     return 0
+
+
+def fit_(args) -> int:
+    """모두 맞으면 0, 하나라도 틀리거나 파일이 잘못되면 1."""
+    from drawsmith.light.engine import LightError
+
+    from .fit import fit
+
+    try:
+        rows = fit(args.garment, args.worn, args.on, args.checks, args.mark, args.part)
+    except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        return fail(args, exc)
+    good = all(r["ok"] for r in rows)
+    if args.json:
+        print(json.dumps({"ok": good, "command": "fit", "checks": rows}, ensure_ascii=False))
+    else:
+        for r in rows:
+            value = f"{r['value'] * 100:.1f} cm" if r["unit"] == "m" else f"{r['value']:.1f}{r['unit']}"
+            print(f"{'맞음' if r['ok'] else '틀림'}  {r['what']} {value}" + (f"  → {r['why']}" if r.get("why") else ""))
+        print(f"fit: {len(rows)}개 가운데 {sum(not r['ok'] for r in rows)}개 틀림")
+    return 0 if good else 1
 
 
 def wear_(args) -> int:

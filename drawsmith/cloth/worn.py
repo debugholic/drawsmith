@@ -66,6 +66,24 @@ class Worn:
         self.arrays = Follow(self.x, to).whole(self.arrays)
         self.x = to
 
+    def at(self, j: int, q) -> np.ndarray:
+        """옷본 자리 q가 입은 옷에서 놓인 자리. 조각 밖이면 가장 가까운 삼각형에서 잇댄다."""
+        q = np.atleast_2d(np.asarray(q, float))
+        m = np.flatnonzero(self.part == j)
+        s = self.sheet[m]
+        flip = -1 if np.median(s[..., 0]) < 0 and np.median(q[:, 0]) > 0 else 1
+        q = q * [flip, 1]
+        _, near = Points(np.c_[s.mean(1), np.zeros(len(m))]).near(np.c_[q, np.zeros(len(q))], min(12, len(m)))
+        out = np.zeros((len(q), 3))
+        for k, p in enumerate(q):
+            a, u, v = s[near[k], 0], s[near[k], 1] - s[near[k], 0], s[near[k], 2] - s[near[k], 0]
+            det, r = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0], p - a
+            b, c = (r[:, 0] * v[:, 1] - r[:, 1] * v[:, 0]) / det, (u[:, 0] * r[:, 1] - u[:, 1] * r[:, 0]) / det
+            i = np.argmax(np.minimum(np.minimum(b, c), 1 - b - c))
+            t = self.x[self.t[m[near[k][i]]]]
+            out[k] = t[0] + b[i] * (t[1] - t[0]) + c[i] * (t[2] - t[0])
+        return out
+
     def span(self, j: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """조각 j의 (높이, 안쪽 끝, 바깥쪽 끝). 1 cm마다 잰다."""
         s = self.sheet[self.part == j].reshape(-1, 2)

@@ -13,6 +13,7 @@ from .figure import Figure
 from .garment import GarmentError, known, need, read_json
 from .hang import hang
 from .leather import core
+from .turn import turn
 from .wear import open_
 from .worn import Worn
 
@@ -20,15 +21,16 @@ FORMAT = "drawsmith.tailor/1"
 STEPS = {"hang": {"held", "free", "girth", "extra", "gap", "cross", "down", "bend", "sharpen", "uneven", "seconds", "seed"},
          "fade": {"material", "keep", "base", "areas", "folds", "grain", "seed"},
          "crease": {"material", "tubes", "stiff", "thick", "soft", "wide", "fold", "straight", "keep", "seed"},
+         "turn": {"along", "wide", "from", "angle", "round"},
          "collar": {"along", "stand", "leaf", "tip", "wide", "spread", "front", "lean", "thick", "stitch", "round", "snap", "material", "thread", "seconds", "seed"},
          "core": {"materials", "skin", "core", "worn", "bend", "scuffs", "look", "seed"}}
-NEED = {"hang": ("held", "free"), "fade": (), "crease": ("tubes",), "collar": ("along", "stand", "leaf"), "core": ("materials", "skin", "core")}
+NEED = {"hang": ("held", "free"), "fade": (), "crease": ("tubes",), "turn": ("along", "wide", "from"), "collar": ("along", "stand", "leaf"), "core": ("materials", "skin", "core")}
 PARTS = {("fade", "areas"): ({"panel", "side", "high", "across", "edge", "uneven"}, ("panel", "high")),
          ("crease", "tubes"): ({"panels", "along", "side", "acts", "from", "to", "layered"}, ("panels", "along", "acts")),
          ("core", "scuffs"): ({"material", "at", "size", "amount"}, ("at", "size"))}
 ACT = {"flex", "out", "twist", "held", "pull", "bunch", "weight", "times", "vary"}
 BODY = ("hang", "crease", "collar")                                                    # 몸에 부딪히는 일
-CLOTH = ("hang", "fade", "crease", "collar")                                           # 옷본의 자리를 알아야 하는 일
+CLOTH = ("hang", "fade", "crease", "turn", "collar")                                   # 옷본의 자리를 알아야 하는 일
 
 
 def check(d) -> dict:
@@ -76,7 +78,7 @@ def tailor(worn, path, body=None, over: list = ()) -> tuple[dict, dict]:
         elif s["do"] in ("crease", "collar"):
             got = {"crease": crease, "collar": collar}[s["do"]](w, s, fig)
         else:
-            got = {"fade": fade, "core": core}[s["do"]](w, s)
+            got = {"fade": fade, "turn": turn, "core": core}[s["do"]](w, s)
         report.append({"do": s["do"], **got})
     for k, v in d.get("look", {}).items():
         if k not in w.materials:

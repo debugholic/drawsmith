@@ -134,6 +134,27 @@ python3 -m drawsmith wear tee.json --on posed.json --from tee.npz --was body.jso
 - 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`, `leather`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).
 - 몸을 뚫거나, 너무 당기거나, 바지통에 세로 주름이 서거나, 밑단에 천이 쌓이면 `주의:`로 알려 줍니다.
 
+그림을 뽑기 전에 `fit`으로 입힌 옷을 재고, 틀린 자리는 입힌 채로 표시해 옷본에 되옮깁니다(D-46). 새 옷본으로 다시 입혀 다시 재기를, 틀린 것이 없을 때까지 되풀이합니다.
+
+```
+python3 -m drawsmith fit jacket.json --worn jacket.npz --on body.json --with checks.json                       # 재기만
+python3 -m drawsmith fit jacket.json --worn jacket.npz --on body.json --with checks.json --mark jacket2.json   # 옷본까지 고치기
+```
+
+```json
+{"format": "drawsmith.fit/1", "items": [
+  {"do": "level", "max": 5, "why": "주머니 입구는 땅과 나란하다"},
+  {"do": "upright", "along": ["front.zip"], "from": 0.92, "to": 1.42, "max": 6, "even": 0.035, "apart": [[0.9, 0.08], [1.42, 0.14]]},
+  {"do": "drop", "along": "front.neck", "end": "front.zip", "min": 0.075, "max": 0.11},
+  {"do": "around", "along": ["back.neck"], "up": 0.02, "max": 0.02, "behind": true},
+  {"do": "flat", "along": ["front.hem", "back.hem"], "max": 0.02},
+  {"do": "ease", "at": 1.2, "min": 0.03, "max": 0.32}
+]}
+```
+
+- 틀린 것이 있으면 종료 코드가 1이고, 적어 둔 `why`를 함께 보여 줍니다.
+- 거의 맞은 옷은 `--part 0.5`로 절반씩 옮깁니다. 열린 앞자락은 조금만 지나쳐도 크게 움직입니다.
+
 입힌 옷은 `tailor`로 손질합니다. 손질 파일의 `steps`를 적힌 차례대로 합니다.
 
 ```
@@ -151,6 +172,7 @@ python3 -m drawsmith tailor jeans.npz --with worn.json --on body.json --over sho
 - `crease`: 옷을 입고 움직인 자국입니다. 통(`tubes`)을 이루는 조각과 그 속의 관절(`along`)을 적고, `acts`에 굽힌 각을 적습니다. 앉고 걷고 선 자세에서 천이 접히는 자리를 셈해 남깁니다. 고양이수염을 손으로 긋지 않습니다. `held`는 앉을 때 깔리거나 팽팽해져 천이 붙들리는 자리, `pull`은 솔기가 모이는 점이 끌려가는 만큼입니다. `times`와 `vary`로 조금씩 다르게 거듭 굽히면 옅은 자국이 여럿 겹칩니다. 천이 두껍고 뻣뻣할수록 `stiff`, `thick`, `fold`, `straight`, `wide`를 키웁니다. 여러 겹이라 접히지 않는 자리는 `layered`에 적습니다.
 - `hang`: 붙든 높이(`held`) 아래를 제 무게로 다시 늘어뜨립니다. 얹힐 신발은 `--over`로 줍니다.
 - `fade`: 넓은 바램(`areas`), 접힌 등의 닳음(`folds`), 실마다 다른 결(`grain`)입니다. 자리는 조각의 (안쪽 0 ~ 바깥쪽 1, 높이 m)로 적습니다.
+- `turn`: 단추를 푼 앞자락(`along`)의 위쪽을 `from`부터 위로 갈수록 넓게, 맨 위에서 `wide`(m)만큼 밖으로 말아 젖힙니다. `collar`보다 먼저 적습니다.
 - `collar`: 앞이 열린 목둘레(`along`)에 한 장으로 접히는 깃을 답니다. `stand`는 서는 높이, `leaf`는 접혀 내려오는 길이(m)입니다.
 - `core`: 닳은 모서리와 접힌 등에 가죽 속의 색을 비춥니다. 겉은 `skin`, 속은 `core`입니다.
 

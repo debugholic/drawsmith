@@ -23,6 +23,10 @@ def held(g: dict, s: Sewn) -> np.ndarray:
         for i in w.items("hold", p):
             for c, _ in w.lines(p, i["along"]):
                 kind[ids[line.near(c, p.points)[0] < i.get("wide", .02)]] = 1 if i.get("pin") else max(2, int(i.get("stiff", 8)))
+        for i in w.items("patches", p):              # 덧댄 자리는 두 겹이라 몸판의 접힘이 그 앞에서 멈춘다
+            if "stiff" in i:
+                on = line.inside(np.concatenate([np.asarray(i["top"], float), np.asarray(i["bottom"], float)[::-1]]), p.points)
+                kind[ids[on]] = np.maximum(kind[ids[on]], int(i["stiff"]))
     return kind
 
 

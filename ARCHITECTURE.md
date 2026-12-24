@@ -551,10 +551,20 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - `crease`(움직여 생긴 접힘): 통(`tubes`: 이어 붙이면 한 바퀴가 되는 조각들과 그 속을 지나는 관절)을 뼈 둘레에 두르고, `acts`에 적은 각대로 굽혔다가 천이 접힌 자리를 읽는다. 굽는 동안 천이 붙들리는 자리는 `held`(뼈 위의 비율과 둘레의 각)로, 솔기가 모이는 점이 끌려가는 만큼은 `pull`로 적는다. 앉은 자세라면 깔고 앉은 뒤쪽과 무릎 앞이 붙들리고, 네 솔기가 만나는 가랑이 가운데가 뒤로 끌려간다. 도구에는 어떤 자세의 값도 두지 않는다. 바지에서 힘을 가장 많이 받는 그 점이 골반 앞의 천을 당겨 접힘이 그리로 모인다. 고양이수염이 여기서 난다. 이 힘을 빼면 접힘이 제멋대로 가로로 선다. 사람은 늘 조금씩 다르게 앉으므로 `times`번을 `vary`도 안팎으로 달리 굽혀 겹친다. 한 번만 굽히면 진한 줄 하나가 남고, 여러 번이면 옅은 자국이 여럿 남는다. 접힌 등은 살이 맞닿아 눌리는 관절에서 가장 많이 닳고 멀어질수록 옅다. 통을 가로지른 접힘만 남긴다. 당겨져 길이로 선 주름은 몸을 펴면 사라진다. 천의 성질은 다섯 값으로 적는다: 뻣뻣함 `stiff`, 두께 `thick`(m), 접힘 하나의 크기 `fold`(m), 굽지 않고 곧게 꺾이는 길이 `straight`(m), 닳는 금의 폭 `wide`(m). 두껍고 뻣뻣한 천일수록 다섯 값이 모두 커져 굵고 곧은 접힘 몇 개만 남는다. 두꺼운 데님은 .25, .0075, .019, .035, .0045였다. 앞단추 덮개처럼 여러 겹인 자리는 접히지 않으므로 통의 `layered`에 옷본 위의 다각형으로 적는다. 굴곡은 `keep`만큼 천에 남고, 접힌 등의 꼭대기는 `press:<재질>`에 적혀 `fade`가 닳게 한다. `hang`보다 먼저 하면 늘어진 천이 그 자국을 따라 접힌다. 굽힌 결과는 `$DRAW_WORK`에 두어 다시 셈하지 않는다(`crease.py`, `bend.cpp`).
 - `fade`(바램): 색을 칠하지 않고 `woven`의 닳은 정도를 옷본의 자리에서 정한다. `areas`는 넓은 바램(높이와 가로의 표, 비스듬한 경계 `edge`), `folds`는 접힌 등과 골의 차이다. `crease`가 적은 등이 있으면 꼭대기만 닳게 하고 옆면은 거의 그대로 둔다. 옆면까지 밝히면 면이 뭉개져 보인다. 이미 넓게 바랜 자리에서는 빠질 물이 없어 굴곡만 보인다. `grain`은 실마다 다르게 닳는 세로결이고, 빼면 물감을 뿌린 듯 뿌옇게 보인다. `base`는 바탕의 물, `keep`은 바느질이 준 닳음을 남기는 몫이다(`fade.py`). 가는 줄을 긋는 기능은 두지 않는다. 굴곡 없이 색만 그은 수염은 낙서로 보인다(2026-12-25 지적).
 - `collar`(깃): 목둘레에 두 조각을 붙이지 않고, 섰다가 접혀 내려오는 한 장을 꿰매어 내려앉힌다. 앞 끝은 바싹 겹치고 아랫단은 몸판 속까지 이어 내린다. 끝이 벌어지거나 아랫단이 겉에서 끊기면 이어 붙인 듯 보인다. `snap`은 깃 끝 안쪽에 숨은 단추이고 겉에는 옅게 눌린 자국만 남는다(`collar.py`).
+- `turn`(풀어 놓은 앞자락): 단추를 푼 옷은 깃과 앞단의 무게가 목둘레 밖에 걸려 위쪽이 밖으로 열린다. 앞 끝을 `from`에서 위로 갈수록 넓게, 맨 위에서 `wide`만큼 반지름 `round`로 말아 젖힌다. 접힌 금은 남기지 않는다. `collar`보다 먼저 해야 깃이 젖혀진 끝을 따라 달린다(`turn.py`).
 - `core`(속이 비치는 가죽): 겉의 색 `skin`과 속의 색 `core`를 받아, 닳은 자리와 볼록하게 굽은 자리에만 속을 비춘다. 평평한 면에 점을 뿌리지 않는다. `scuffs`는 바닥이나 벽에 넓게 쓸린 자리다(`leather.py`).
 - `look`은 재질 값을 덮어쓴다. `woven`에 `vary`가 있으면 실의 굵기와 물든 정도가 올마다 달라 씨실이 비친다. 없으면 지금까지의 그림과 같다.
 - `wear`는 손질에 쓰도록 옷본의 자리(`drape_s`), 조각 번호(`drape_p`), 가장자리의 꼭짓점(`sewn`)을 함께 담는다. 이것이 없는 파일(신발처럼 따로 지은 것)에는 `core`만 할 수 있다.
 - 천 `leather`는 짜지 않은 재질이라 색 자리에 옷본의 자리 대신 밝기의 배율을 담는다.
+
+#### D-46 그리기 전에 재고, 입힌 채로 옷본을 고친다 (2026-12-25)
+옷본에서 반듯한 주머니와 밑단도 입으면 기운다. 앞면의 굴곡이 천을 끌어 올리는 만큼 가운데가 들리고 옆이 처지기 때문이다. 그림을 뽑고 나서 눈으로 찾으면 늦다. 명령 `fit`이 입힌 옷을 검사 파일(`drawsmith.fit/1`)대로 재고, 하나라도 틀리면 종료 코드 1로 끝난다. 무엇을 어디까지 봐 주는지는 검사 파일이 정하고, 도구는 재는 법만 안다. 항목의 `why`는 틀렸을 때 그대로 보여 준다.
+
+- 재는 것: `level`(덧댄 조각의 입구와 옆선이 기운 각), `upright`(열린 앞 끝이 기운 각과, 높이마다 바라는 너비 `apart`에서 벗어난 정도), `flat`(끝의 높낮이), `drop`(두른 선이 앞으로 파인 깊이), `around`(두른 선에서 `up`만큼 위의 살까지 빈 거리), `ease`(여몄을 때의 둘레에서 몸의 둘레를 뺀 것), `within`(뻗은 것의 끝이 관절을 품는지).
+- `--mark`는 가봉이다. `drop`, `upright`, `flat`, `level`이 가리키는 선을 입은 자리에서 바르게 표시해 새 옷 파일에 옮긴다(`mark.py`). 천 위의 한 점이 옷본의 어디인지는 `wear`가 담은 옷본의 자리로 안다. 거울 짝이 있는 선은 양쪽을 고르고, 한쪽에만 있는 덧댐은 그쪽만 본다.
+- 표시한 옷본은 다시 입혀 다시 잰다. 자른 만큼 천이 달리 놓이므로 한 번에 맞지 않는다. 거의 맞은 옷은 `--part 0.5`로 절반씩 옮긴다. 열린 앞자락은 옷본을 1 cm만 옮겨도 6~9 cm를 움직이는 자리가 있어, 지나치면 되돌아오지 못한다.
+- 단추를 푼 앞자락은 위가 아래보다 넓게 벌어진다. 두 끝을 나란히 맞추려고 옷본의 위를 가운데로 넘기면 목은 모이고 배가 벌어진 거꾸로 된 옷이 된다.
+- 덧댐에 `stiff`를 적으면 두 겹인 자리가 몸판보다 덜 접힌다.
 
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
@@ -568,7 +578,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17), 생김새 풀기 (D-36), 치수 맞추기와 재기 (D-37), 손톱 (D-39), 얼굴 고치기 (D-41) | core, geometry. 생김새의 `join`과 치수의 `follow`만 light의 가까운 점 찾기를 부른다 |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
 | light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사물, 사진·그림·명암 마무리, 채색과 덧그리기, 비례 바꾸기 (D-27, D-28, D-29, D-30, D-31, D-33, D-35, D-38, D-40) | geometry |
-| cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32), 입힌 옷의 손질 (D-45) | light |
+| cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32), 입힌 옷의 손질 (D-45), 재기와 가봉 (D-46) | light |
 | pose | 뼈 파일, 몸과 얼굴을 함께 돌리기, 둘레 검사 (D-34) | light |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
@@ -590,7 +600,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | engine | `drawsmith/engine/` | 몸 셈 (편집기와 함께 씀, JavaScript) (D-25) | `run.js`, `solver.js`, `checks.js`, `skin.js`, `muscle.js`, `contact.js`, `shape.js`, `head.js` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `paint.cpp`, `paint.py`, `touch.py`, `warp.py`, `shape.py`, `image.py`, `command.py` |
-| cloth | `drawsmith/cloth/` | 옷 입히기 (D-32), 손질 (D-45) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `tailor.py`, `worn.py`, `hang.cpp`, `hang.py`, `bend.cpp`, `crease.py`, `fade.py`, `collar.py`, `leather.py`, `uneven.py`, `command.py` |
+| cloth | `drawsmith/cloth/` | 옷 입히기 (D-32), 손질 (D-45), 재기와 가봉 (D-46) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `fit.py`, `mark.py`, `tailor.py`, `worn.py`, `hang.cpp`, `hang.py`, `bend.cpp`, `crease.py`, `fade.py`, `turn.py`, `collar.py`, `leather.py`, `uneven.py`, `command.py` |
 | pose | `drawsmith/pose/` | 자세와 둘레 검사 (D-34) | `bones.py`, `bend.py`, `figure.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
@@ -625,6 +635,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith paint <장면 파일 \| NPZ> --style <화풍 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--save-cells NPZ] [--zoom 1\|2\|3] --json` | 화풍 파일대로 칠한 그림 (D-35) |
 | `drawsmith touch <그림> --with <손질 파일> -o <그림> --json` | 그림 위에 덧그리기 (D-35) |
 | `drawsmith wear <옷 파일> --on <몸 파일> -o <NPZ> [--over NPZ]... [--size m] --json` | 옷 입히기와 자동 검사 (D-32) |
+| `drawsmith fit <옷 파일> --worn <NPZ> --on <몸 파일> --with <검사 파일> [--mark <새 옷 파일>] [--part 0~1] --json` | 입힌 옷 재기와 가봉 (D-46). 틀린 것이 있으면 종료 코드 1 |
 | `drawsmith tailor <입은 옷 NPZ> --with <손질 파일> [--on <몸 파일>] [--over NPZ]... -o <NPZ> --json` | 입힌 옷 늘어뜨리기, 바램, 깃 달기, 속이 비치는 가죽 (D-45) |
 | `drawsmith shape <도형 파일> --json` | 중심선 + 굵기 표 → 윤곽 폴리곤 (D-01) |
 | `drawsmith clip <선 파일> --inside \| --outside <폴리곤 파일...> --json` | 폴리곤 클리핑 (D-08) |
@@ -864,3 +875,4 @@ graph TD
 | 2026-12-24 | 설계·개발 | D-39 손끝을 찾아 손톱을 얹음. 명령 `nails`, 사물의 `net` 추가 | 사용자 | 인물마다 손으로 붙이지 않는다 |
 | 2026-12-24 | 설계·개발 | D-40 비례 바꾸기, D-41 얼굴 고치기. 장면에 `warp`, 명령 `reface` 추가 | 사용자 | 다 지은 인물에서 파일 둘만으로 나이와 비례가 다른 인물을 얻는다 |
 | 2026-12-25 | 설계·개발 | D-45 입힌 옷의 손질. 명령 `tailor`, 천 `leather`, `woven`의 `vary` 추가. `wear`가 옷본의 자리를 함께 담음 | 사용자 | 옷마다 따로 짜던 늘어짐, 바램, 깃, 가죽의 닳음을 파일 하나로 되풀이한다 |
+| 2026-12-25 | 설계·개발 | D-46 그리기 전에 재고 입힌 채로 옷본을 고침. 명령 `fit`, 손질 `turn`, 덧댐의 `stiff` 추가 | 사용자 | 기운 주머니와 목에서 뜬 깃을 그림에서 찾지 않고, 입힌 자리에서 재어 옷본에 되옮긴다 |

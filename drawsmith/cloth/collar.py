@@ -226,9 +226,11 @@ def corner(g: np.ndarray, r: float) -> np.ndarray:
 
 def rooted(g: np.ndarray, cloth: Skin) -> np.ndarray:
     """꿰맨 선 아래로 옷의 겉면 속까지 이어 내려, 몸판에서 솟아난 한 장으로 보이게 한다."""
-    rows = []
+    rows, p = [], cloth.p
+    d, i = cloth.near.near(g[0], 24)
+    down = unit(blur(unit((p[i] * (d < .03)[..., None]).sum(1) / np.maximum((d < .03).sum(1), 1)[:, None] - g[0]), 3))      # 몸판이 있는 쪽. 앞단이 젖혀진 자리에서는 아래가 아니다
     for k in range(1, 6):
-        q = g[0] - UP * .0022 * k
+        q = g[0] + down * .0022 * k
         m, high = cloth.above(q)
         rows.append(q - m * ((high + .0006 * k) * ease(0, 5, k))[:, None])
     return np.concatenate([np.array(rows[::-1]), g])
