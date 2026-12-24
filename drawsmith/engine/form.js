@@ -106,12 +106,13 @@ function softFold(V) {   // 팔꿈치·무릎은 접힌 만큼 덜 폄 (접힌 �
     for (let i = 0; i < n; i++) { if (MESH.PJ[i] !== ia && MESH.PJ[i] !== ib) continue; const q = Math.max(0, 1 - Math.hypot(V[3*i] - B[0], V[3*i+1] - B[1], V[3*i+2] - B[2]) / r); out[i] *= 1 - f * q * q * (3 - 2 * q); } }
   return out;
 }
-const CREASE = [1.15, 1.9], CREASE_ITS = 30, CREASE_R = 0.75;
-function softCrease(out, rest, D) {   // 팔을 들면 어깨와 목 사이의 살이 눌려 겹침: 결 길이가 줄어든 만큼 그 둘레를 이웃 평균으로 펴서 둥글게 이음
+const CREASE = {shoulder: [1.15, 1.9, 0.75], wrist: [1.02, 1.3, 0.24]}, CREASE_ITS = 30;   // 관절마다 [펴기 시작하는 눌림, 다 펴는 눌림, 둘레의 반지름]
+function softCrease(out, rest, D) {   // 팔을 들면 어깨와 목 사이의 살이, 손목을 젖히면 손등 쪽 살이 눌려 겹침: 결 길이가 줄어든 만큼 그 둘레를 이웃 평균으로 펴서 둥글게 이음
   const {E, n, deg} = MESH.soft, L0 = new Float32Array(n), L1 = new Float32Array(n), X = new Float32Array(3 * n); for (let i = 0; i < 3 * n; i++) X[i] = out[i] + D[i];
   for (let e = 0; e < E.length; e += 2) { const i = E[e], j = E[e+1], a = 3 * i, b = 3 * j, l0 = Math.hypot(rest[a] - rest[b], rest[a+1] - rest[b+1], rest[a+2] - rest[b+2]), l1 = Math.hypot(X[a] - X[b], X[a+1] - X[b+1], X[a+2] - X[b+2]); L0[i] += l0; L0[j] += l0; L1[i] += l1; L1[j] += l1; }
-  const M = new Float32Array(3 * n), T_ = SIDES.map(s => S.P[IDX['shoulder.' + s]]); let on = false;
-  for (let i = 0; i < n; i++) { const r = Math.min(...T_.map(p => Math.hypot(X[3*i] - p[0], X[3*i+1] - p[1], X[3*i+2] - p[2]))) / CREASE_R; if (r >= 1) continue; const t = Math.max(0, Math.min(1, (L0[i] / (L1[i] || 1e-9) - CREASE[0]) / (CREASE[1] - CREASE[0]))), w = t * t * (3 - 2 * t) * Math.min(1, 3 * (1 - r)); if (w > 0) { on = true; M[3*i] = w; } }
+  const M = new Float32Array(3 * n), T_ = Object.entries(CREASE).flatMap(([j, c]) => SIDES.map(s => ({p: S.P[IDX[j + '.' + s]], c}))); let on = false;
+  for (let i = 0; i < n; i++) for (const {p, c} of T_) { const r = Math.hypot(X[3*i] - p[0], X[3*i+1] - p[1], X[3*i+2] - p[2]) / c[2]; if (r >= 1) continue;
+    const t = Math.max(0, Math.min(1, (L0[i] / (L1[i] || 1e-9) - c[0]) / (c[1] - c[0]))), w = t * t * (3 - 2 * t) * Math.min(1, 3 * (1 - r)); if (w > M[3*i]) { on = true; M[3*i] = w; } }
   if (!on) return; softSmooth(M, 4); const S_ = new Float32Array(3 * n), J = []; for (let i = 0; i < n; i++) if (M[3*i] > 1e-3) J.push(i);
   for (let t = 0; t < CREASE_ITS; t++) { S_.fill(0); for (let e = 0; e < E.length; e += 2) { const i = E[e], j = E[e+1]; if (!(M[3*i] > 1e-3) && !(M[3*j] > 1e-3)) continue; for (let k = 0; k < 3; k++) { S_[3*i+k] += X[3*j+k]; S_[3*j+k] += X[3*i+k]; } }
     for (const i of J) { const g = 0.5 * Math.min(1, 1.6 * M[3*i]); for (let k = 3 * i; k < 3 * i + 3; k++) X[k] += g * (S_[k] / deg[i] - X[k]); } }
