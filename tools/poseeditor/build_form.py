@@ -5,6 +5,7 @@ usage: python3 build_form.py <pack.json> <자료 폴더: mesh.json, form_이름.
 자세 묶음: [{"name": 자세 이름, "pose": {몸 이름: drawsmith.pose/1 자세}}]. 첫 몸이 처음에 보인다.
 """
 import argparse
+import base64
 import json
 import shutil
 from pathlib import Path
@@ -28,10 +29,14 @@ pack, src, out = json.loads(Path(args.pack).read_text(encoding="utf-8")), Path(a
 out.mkdir(parents=True, exist_ok=True)
 presets = json.loads(Path(args.poses).read_text(encoding="utf-8"))
 keys = list(presets[0]["pose"])
-forms = []
+count, forms = json.loads((src / "mesh.json").read_text(encoding="utf-8"))["count"], []
 for key in keys:
     file = f"form_{key}.json"
-    forms.append({"key": key, "name": json.loads((src / file).read_text(encoding="utf-8"))["name"], "file": file})
+    body = json.loads((src / file).read_text(encoding="utf-8"))
+    sizes = {len(base64.b64decode(c["V"])) // 6 for c in body["cells"]}
+    if sizes != {count}:
+        raise SystemExit(f"{file}의 점이 {sorted(sizes)}개로 mesh.json의 {count}개와 다릅니다. 메시와 몸 자료를 한 번에 다시 지으십시오.")
+    forms.append({"key": key, "name": body["name"], "file": file})
     shutil.copyfile(src / file, out / file)
 shutil.copyfile(src / "mesh.json", out / "mesh.json")
 data = {k: v for k, v in pack.items() if k not in ("format", "skeleton", "files", "start", "head", "hair", "expr")}
