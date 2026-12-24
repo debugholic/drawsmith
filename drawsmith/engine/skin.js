@@ -44,7 +44,7 @@ function archSkin(out, V, off, headOf) {
   for (const [sd, g] of Object.entries(S.arch)) Z[sd].I.forEach((i, j) => { const u = [out[3*i] - g.piv[0], out[3*i+1] - g.piv[1], out[3*i+2] - g.piv[2]], r = rodr(g.ax, g.deg * Z[sd].F[j] / R2D, u); for (let k = 0; k < 3; k++) out[3*i+k] = g.piv[k] + r[k]; });
 }
 // 까치발: 뒤꿈치를 들면 발볼 줄이 비스듬해 새끼발가락 쪽이 뜸. 발가락마다 발볼·발가락 배·발끝을 재서 뜬 만큼 내려, 앞꿈치와 다섯 발가락이 모두 바닥에 닿게 함 (뜬 높이는 발허리로 가며 스러짐)
-const TF_DEG = [8, 25], TF_AIR = [0.08, 0.2], TF_BACK = 0.34, TF_TIP = 0.82, TF_PRESS = 0.018;   // 발가락을 젖힌 각도에 따라 켜짐, 다른 발보다 이만큼 높으면 꺼짐, 발볼 뒤로 스러지는 길이, 발끝으로 보는 자리
+const TF_DEG = [8, 25], TF_AIR = [0.08, 0.2], TF_BACK = 0.34, TF_TIP = 0.82, TF_PRESS = 0.004, TF_CUT = 7, TF_FULL = 1.4;   // 발가락을 젖힌 각도에 따라 켜짐, 다른 발보다 이만큼 높으면 꺼짐, 발볼 뒤로 스러지는 길이, 발끝으로 보는 자리, 바닥에 눌리는 살(1mm), 발가락 두께를 재는 칸, 두께를 되살리는 한도
 function toeRays(V) {   // 쉬는 발에서 정점마다 발가락 줄의 몫(R)과 줄을 따라간 자리(U: 0 발볼, 1 발가락 배)
   const Z = MESH.rays && MESH.rays.V === V ? MESH.rays : (MESH.rays = {V}); if (Z.left) return Z;
   for (const [sd, X] of [['left', 'L'], ['right', 'R']]) {
@@ -61,8 +61,14 @@ function toeRays(V) {   // 쉬는 발에서 정점마다 발가락 줄의 몫(R)
       const m = r.indexOf(Math.max(...r)); if (w > 0.5) { far[m] = Math.max(far[m], u[m]); if (u[m] > 0.04 && y < low[m]) { let b = 0, q = 0; for (let k = K * i; k < K * i + K; k++) if (MESH.BW[k] > q) { q = MESH.BW[k]; b = MESH.BI[k]; } if (b === last[m]) { low[m] = y; pad[m] = u[m]; } } }
       I.push(i); R.push(r); U.push(u); main.push(w + wf > 0.5 ? m : -1); }
     const tip = pad.map((p, j) => Math.max(p + 0.02, p + (far[j] - p) * TF_TIP)), rise = Array(5).fill(Infinity); I.forEach((i, n) => { const m = main[n]; if (m >= 0 && U[n][m] >= tip[m]) rise[m] = Math.min(rise[m], V[3*i+1] - low[m]); });
-    Z[sd] = {I, R, U, main, pad, tip, rise: rise.map(v => v < Infinity ? Math.max(0, v) : 0)}; }
+    const end = far.map(v => v + 1e-3), thick = toeThick({I, U, main, end}, V);
+    Z[sd] = {I, R, U, main, pad, tip, end, thick, rise: rise.map(v => v < Infinity ? Math.max(0, v) : 0)}; }
   return Z;
+}
+function toeThick({I, U, main, end}, X) {   // 발가락마다 길이를 따라 나눈 칸의 두께 (비면 0)
+  const hi = Array.from({length: 5}, () => Array(TF_CUT).fill(-Infinity)), lo = hi.map(a => a.map(() => Infinity));
+  I.forEach((i, n) => { const m = main[n]; if (m < 0 || U[n][m] < 0) return; const c = Math.min(TF_CUT - 1, Math.floor(U[n][m] / end[m] * TF_CUT)), y = X[3*i+1]; hi[m][c] = Math.max(hi[m][c], y); lo[m][c] = Math.min(lo[m][c], y); });
+  return hi.map((a, m) => a.map((v, c) => v > lo[m][c] ? v - lo[m][c] : 0));
 }
 const X0 = (X, n) => { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = X[3*i+1]; return y; };
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
@@ -77,7 +83,10 @@ function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V
     const drop = (m, u) => { if (u <= 0) { const t = Math.max(0, 1 + u / TF_BACK); return d0[m] * t * t * (3 - 2 * t); } if (u < z.pad[m]) { const t = u / z.pad[m]; return d0[m] + (d1[m] - d0[m]) * t * t * (3 - 2 * t); } return d1[m] + (d2[m] - d1[m]) * Math.min(1, (u - z.pad[m]) / (z.tip[m] - z.pad[m])); };
     z.I.forEach((i, n) => { let d = 0; for (let m = 0; m < 5; m++) if (z.R[n][m]) d += z.R[n][m] * drop(m, z.U[n][m]); out[3*i+1] -= s * d; });
     let base = Infinity; for (const i of z.I) base = Math.min(base, out[3*i+1]); base += TF_PRESS * s;   // 몸무게에 눌린 살: 바닥에 닿은 데가 납작해짐
-    z.I.forEach((i, n) => { const h = out[3*i+1] - base, r = TF_PRESS; if (h < r && Math.max(...z.U[n]) > -0.2) out[3*i+1] = base + (h <= -r ? 0 : (h + r) * (h + r) / (4 * r)) * s + (1 - s) * h; }); }
+    z.I.forEach((i, n) => { const h = out[3*i+1] - base, r = TF_PRESS; if (h < r && Math.max(...z.U[n]) > -0.2) out[3*i+1] = base + (h <= -r ? 0 : (h + r) * (h + r) / (4 * r)) * s + (1 - s) * h; });
+    const now = toeThick(z, out), full = z.thick.map((a, m) => a.map((v, c) => v && now[m][c] ? Math.max(1, Math.min(TF_FULL, v / now[m][c])) : 1));   // 바닥에 맞추며 얇아진 발가락은 쉬는 발의 두께로
+    z.I.forEach((i, n) => { let f = 0; for (let m = 0; m < 5; m++) { const u = z.U[n][m]; if (!z.R[n][m] || u <= 0) continue; const t = Math.max(0, Math.min(TF_CUT - 1, u / z.end[m] * TF_CUT - 0.5)), c = Math.min(TF_CUT - 2, Math.floor(t)), k = Math.min(1, u / (0.4 * z.pad[m])); f += z.R[n][m] * k * k * (3 - 2 * k) * (full[m][c] + (full[m][c+1] - full[m][c]) * (t - c) - 1); }
+      const h = out[3*i+1] - base; if (f && h > 0) out[3*i+1] = base + h * (1 + s * f); }); }
   if (FN) { const D = new Float32Array(MESH.total); for (let i = 0; i < n0; i++) D[i] = out[3*i+1] - was[i]; for (let j = 0; j < FN.n; j++) { const d = D[n0+j] = (D[FN.P[2*j]] + D[FN.P[2*j+1]]) / 2; if (d) out[3*(n0+j)+1] += d; } }   // 잘게 나눈 자리는 두 부모의 몫을 나눠 받음
 }
 function boneT() {
