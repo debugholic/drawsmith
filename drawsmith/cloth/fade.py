@@ -79,7 +79,7 @@ class Fader:
                 self.worn[m] = np.where(v > 1e-4, np.cbrt(np.maximum(was, 0) ** 3 + v ** 3) + np.minimum(was, 0) * .6, was)
 
     def folds(self, d: dict) -> None:
-        """실제로 접힌 등은 먼저 닳고 골은 물이 남는다. 이미 바랜 자리일수록 차이가 크다."""
+        """실제로 접힌 등은 먼저 닳고 골은 물이 남는다. 접힌 금은 물이 남은 자리에서 또렷하고, 이미 바랜 자리에서는 빠질 물이 없어 굴곡만 보인다."""
         near_, i = Points(self.w.x).near(self.p.reshape(-1, 3), 4)
         k = 1 / (near_ + .0025) ** 2
         high = ((self.w.swell()[i] * k).sum(1) / k.sum(1)).reshape(-1, 3) / .0016
@@ -92,7 +92,7 @@ class Fader:
         else:
             line, side, deep = 0, (.08, .36), (.025, .26)
         up, down, v = np.clip(high, 0, 1.3), np.clip(-high, 0, 1.3), self.worn
-        self.worn = v + table(d["high"], self.y) * (up * (side[0] + side[1] * np.clip(v, 0, .6)) - down * (deep[0] + deep[1] * np.clip(v, 0, .7)) + line * (.55 + .3 * np.clip(v, 0, .6)))
+        self.worn = v + table(d["high"], self.y) * (up * (side[0] + side[1] * np.clip(v, 0, .6)) - down * (deep[0] + deep[1] * np.clip(v, 0, .7)) + line * .62 * np.clip(1 - 1.55 * v, .12, 1))
 
     def done(self) -> dict:
         self.worn = np.clip(self.worn, LOW, HIGH)

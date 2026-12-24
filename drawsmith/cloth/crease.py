@@ -20,6 +20,7 @@ from .worn import Worn, table
 ROW, COLUMN, FRAMES = .0045, .0034, 70                                       # 줄 사이, 칸 사이(m), 장면 수
 SLIP, SHEAR, WEIGHT, DAMP = .10, .35, 4., .03
 SEAT, SPAN = (.25, .77), (55, 33)                                            # 깔고 앉아 붙들리는 자리: 뼈 위의 비율, 무릎 앞과 허벅지 뒤의 반각(도)
+PULL, NEAR = (-.010, .016, -.010), .024                                       # 앉으면 가랑이 가운데가 당겨지는 만큼(안쪽, 뒤, 아래 m)과 그 솔기가 붙드는 너비
 SOURCE = Path(__file__).with_name("bend.cpp")
 _LIB: C.CDLL | None = None
 
@@ -136,12 +137,13 @@ class Tube:
         J, wide = list(self.level), list(self.wide)
         root = self.y[0] - J[0] > .05                                         # 첫 관절 위에도 천이 있으면 그 위는 움직이지 않는 뼈다
         if root:
-            J, wide = [self.y[0] + .02, J[0] - wide[0] * .9, *J[1:]], [wide[0] * .87, *wide]      # 배와 허벅지의 살이 맞닿아 접히는 선은 관절보다 허벅지 굵기만큼 아래다
+            J, wide = [self.y[0] + .02, J[0] - wide[0] * .9 + r.normal(0, act.get("vary", 0) * .0012), *J[1:]], [wide[0] * .87, *wide]      # 배와 허벅지의 살이 맞닿아 접히는 선은 관절보다 허벅지 굵기만큼 아래다
         J[-1] = min(J[-1], self.y[-1] - .03)
         K, flex = len(J), [*act["flex"]]
         if len(flex) != K - 2:
             raise GarmentError(f"flex에는 굽는 관절 {K - 2}개의 각을 적습니다: {flex}", "acts.flex")
-        flex = [0, *(np.radians(f + r.normal(0, 5)) for f in flex)]
+        loose = 5 + act.get("vary", 0)                                       # 같은 자세라도 앉을 때마다 각이 조금씩 다르다
+        flex = [0, *(np.radians(f + r.normal(0, loose) * (abs(f) > 20 or .5)) for f in flex)]
         out = [0, *(np.radians(f + r.normal(0, 4)) for f in act.get("out", [0] * (K - 2)))]
         twist = np.radians(act.get("twist", 0) + r.normal(0, 5))
         rx = lambda a: np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])
@@ -175,6 +177,9 @@ class Tube:
         tied[self.open, 0] = 0
         if act.get("seated"):
             tied[self.seated()] = K - 3
+            fork = self.fork()                                                # 네 솔기가 만나는 가랑이 가운데는 깔고 앉은 뒤쪽에 끌려간다. 골반 앞의 천이 그 점으로 당겨지며 접힌다
+            tied[fork > .2] = 0
+            still = still + fork[..., None] * PULL
         local = np.zeros((m, n, 3))
         for i, j in np.argwhere(tied >= 0):
             local[i, j] = A[0, tied[i, j]].T @ (still[i, j] - P[0, tied[i, j]])
@@ -216,6 +221,25 @@ class Tube:
                 out[:, i * self.k:(i + 1) * self.k] += on
         return 1 - blur(np.minimum(out, 1), 1.2) if out.any() else 1 - out
 
+    def fork(self) -> np.ndarray:
+        """옆 통과 갈라지는 솔기 점에서 1, NEAR 밖에서 0. 갈라지지 않는 통이면 모두 0."""
+        if not self.open.any() or self.open.all():
+            return np.zeros((len(self.y), self.n))
+        at = self.y[np.flatnonzero(self.open).max()]
+        side = np.minimum(self.u, self.round[:, None] - self.u)
+        return np.exp(-(side ** 2 + (self.y[:, None] - at) ** 2) / NEAR ** 2)
+
+    def nip(self, act: dict) -> np.ndarray:
+        """줄마다 접힌 등이 눌리고 쓸리는 세기. 살이 맞닿는 관절에서 1이고 멀어지면 옅은 자국만 남는다."""
+        J, wide, out = list(self.level), self.wide, np.zeros(len(self.y))
+        if self.y[0] - J[0] > .05:
+            J[0] -= wide[0] * .9
+        else:
+            J, wide = J[1:], wide[1:]
+        for j, r, f in zip(J, wide, act["flex"]):
+            out = np.maximum(out, np.clip(abs(f) / 60, 0, 1) * np.exp(-((self.y - j) / (.04 + .3 * r)) ** 2))
+        return .3 + .7 * out
+
     # ---------- 접힘 읽기
     def read(self, shapes: list, acts: list, seed: int, soft: float, wide: float, straight: float = 0, fold: float = .0145, layered: list = ()) -> None:
         """(높이 high, 접힌 등의 꼭대기 crest, 골 deep)를 줄 × 칸으로 적어 둔다."""
@@ -232,14 +256,14 @@ class Tube:
             press = blur(np.random.default_rng(seed + 31 * k).normal(0, 1, (m, n)), 11)
             press = np.clip(1 + .55 * press / press.std(), .15, 2)            # 자리마다 눌린 세기가 다르다
             if act.get("seated"):                                             # 붙들린 칸의 테두리는 접힌 자국이 아니다
-                press = press * np.clip(1 - 1.6 * blur(self.seated().astype(float), 3), 0, 1)
+                press = press * np.clip(1 - 4 * blur(self.seated().astype(float), 3), 0, 1)
             a, h = (np.clip(relief(x, k * fold / ROW), -.45 * fold, .45 * fold) for k in (1, .7))
             h = blur(h, .6)
             press = press * across(a, dy, dx)
             if straight:
                 a, h = (pulled(v, dy, dx, straight) for v in (a, h))
             high += by / total * a * press * edge
-            more.append((h, by / max(a.get("weight", 1) for a in acts), press * edge))
+            more.append((h, by / max(a.get("weight", 1) for a in acts) * act.get("share", 1), press * edge * self.nip(act)[:, None]))
         up = 4                                                                # 등의 꼭대기는 실 몇 올 폭이라 네 배 촘촘한 칸에서 찾는다
         fine = np.zeros((m * up, n * up))
         for h, by, press in more:
@@ -251,8 +275,9 @@ class Tube:
             th = .5 * np.arctan2(2 * gyx, gxx - gyy) + np.pi / 2
             off = np.abs(gx * np.cos(th) + gy * np.sin(th)) / np.maximum(-l, 1e-3)
             line = (.72 * np.exp(-(off / wide) ** 2) + .28 * np.exp(-(off / wide / 2.4) ** 2)) * np.clip((-l - 6) / 45, 0, 1) ** .7 * (l < 0) * np.clip(a / .0011 - .25, 0, 1)      # 얕은 떨림은 닳지 않는다
-            fine = np.maximum(fine, by * line * np.clip(finer(press, up), 0, 1.3))
-        self.high, self.crest = blur(high, soft), fine
+            fine = 1 - (1 - fine) * (1 - np.clip(by * line * np.clip(finer(press, up), 0, 1.3), 0, 1))      # 같은 자리가 거듭 접히면 짙어진다
+        high = blur(high, soft)
+        self.high, self.crest = fold * .3 * np.tanh(high / fold / .3), fine      # 여러 자세의 굴곡이 겹쳐도 접힘 하나보다 높아지지 않는다
         self.up = up
 
     def at(self, a: np.ndarray, y: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -307,6 +332,7 @@ def crease(w: Worn, step: dict, body) -> dict:
     field = np.float32(field[0]), np.int32(field[1]), field[2]
     tubes, jobs = [], []
     for k, item in enumerate(step["tubes"]):
+        item = item | {"acts": [a | {"weight": a.get("weight", 1) / a.get("times", 1) ** .5, "share": a.get("times", 1) ** -.1} for a in item["acts"] for _ in range(a.get("times", 1))]}
         for s in ("left", "right") if item.get("side") is None else (item["side"],):
             tube = Tube(w, item, s, body, field)
             own = seed + 100 * k + (50 if s == "right" else 0)

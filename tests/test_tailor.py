@@ -157,7 +157,22 @@ class Tailor(unittest.TestCase):
         before = w.arrays["round:fabric"][:, [11, 14, 17]].copy()
         fade(w, {"grain": 0, "folds": {"high": [[0, 1], [1, 1]]}})
         gain, top = w.arrays["round:fabric"][:, [11, 14, 17]] - before, press[:, :3]
-        self.assertGreater(gain[top > .5].mean(), gain[top < .01].mean() + .1)                            # 접힌 등만 희어진다
+        self.assertGreater(gain[top > .2].mean(), gain[top < .01].mean() + .08)                            # 접힌 등만 희어진다
+
+    def test_sitting_many_times_leaves_many_faint_folds(self):
+        arm = Sleeve()
+        lit = {}
+        for times in (1, 4):
+            w = Worn(dict(arm.arrays))
+            crease(w, {"tubes": [{"panels": ["sleeve"], "along": ["shoulder", "elbow", "wrist"], "side": "left", "acts": [{"flex": [95], "times": times, "vary": 9}]}]}, arm)
+            press = w.arrays["press:fabric"]
+            lit[times] = (press[:, :3] > .05).mean()
+            self.assertLess(np.abs(press[:, 3:]).max(), .0145 * .31)         # 겹쳐도 접힘 하나보다 높지 않다
+        self.assertGreater(lit[4], 1.5 * lit[1])
+
+    def test_acts_are_known(self):
+        code, out, _ = self.tailor("knit", steps({"do": "crease", "tubes": [{"panels": ["front"], "along": ["shoulder"], "acts": [{"flex": [9], "time": 3}]}]}), *self.on())
+        self.assertEqual((code, out["where"]), (1, "steps[0].tubes.acts"))
 
     def test_layered_cloth_does_not_fold(self):
         arm, tall = Sleeve(), {"high": [[0, 1], [1, 1]]}

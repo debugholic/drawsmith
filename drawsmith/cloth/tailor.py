@@ -26,6 +26,7 @@ NEED = {"hang": ("held", "free"), "fade": (), "crease": ("tubes",), "collar": ("
 PARTS = {("fade", "areas"): ({"panel", "side", "high", "across", "edge", "uneven"}, ("panel", "high")),
          ("crease", "tubes"): ({"panels", "along", "side", "acts", "from", "to", "layered"}, ("panels", "along", "acts")),
          ("core", "scuffs"): ({"material", "at", "size", "amount"}, ("at", "size"))}
+ACT = {"flex", "out", "twist", "seated", "bunch", "weight", "times", "vary"}
 BODY = ("hang", "crease", "collar")                                                    # 몸에 부딪히는 일
 CLOTH = ("hang", "fade", "crease", "collar")                                           # 옷본의 자리를 알아야 하는 일
 
@@ -43,6 +44,9 @@ def check(d) -> dict:
         need(s, NEED[what], at)
         if what == "hang" and s["free"] >= s["held"]:
             raise GarmentError("놓아 주는 높이(free)는 붙드는 높이(held)보다 낮아야 합니다.", at)
+        for act in (a for tube in s.get("tubes", []) for a in tube.get("acts", [])):
+            known(act, ACT, f"{at}.tubes.acts")
+            need(act, ("flex",), f"{at}.tubes.acts")
         for (do, key), (keys, must) in PARTS.items():
             for m, item in enumerate(s.get(key, []) if do == what else []):
                 known(item, keys, f"{at}.{key}[{m}]")
