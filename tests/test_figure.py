@@ -525,6 +525,25 @@ class JointTest(unittest.TestCase):
         self.assertEqual([p["id"] for p in json.loads((tmp / "p.json").read_text())["polygons"]], ["up", "lo", "el"])
 
 
+class EditorPoseTest(unittest.TestCase):
+    """곧게 편 팔다리를 손·발 목표로 바꿔도 뿌리 관절이 돌아가지 않음."""
+
+    def test_straight_limb_keeps_root_rotation(self):
+        from drawsmith.figure.figure import editor_pose
+        from drawsmith.skeleton.schema import parse_pose, parse_skeleton
+        from drawsmith.skeleton.solve import solve
+        sk = parse_skeleton(json.loads((FIX / "stick.skeleton.json").read_text()))
+        for twist in (0, 35):
+            for bend in (0, 0.2, 40):
+                src = {"format": "drawsmith.pose/1", "rotations": {"arm.left.a": {"flex": 20, "abduct": 10, "twist": twist}, "arm.left.b": {"flex": bend}}}
+                a = solve(sk, parse_pose(src, sk))
+                b = solve(sk, parse_pose(editor_pose(src, sk), sk))
+                r, m, _ = sk.chains["arm.left"]
+                for i in (r, m):
+                    turn = np.degrees(np.arccos(np.clip((np.trace(a.rotations[i].T @ b.rotations[i]) - 1) / 2, -1, 1)))
+                    self.assertLess(turn, 4, (twist, bend, i))   # 곧은 팔은 풀이가 2도쯤 굽혀 둠
+
+
 class TurnTest(unittest.TestCase):
     """mass 식 turn: 기준 자세 방향을 관절 월드 회전으로 돌림."""
 
