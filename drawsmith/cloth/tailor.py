@@ -26,7 +26,7 @@ NEED = {"hang": ("held", "free"), "fade": (), "crease": ("tubes",), "collar": ("
 PARTS = {("fade", "areas"): ({"panel", "side", "high", "across", "edge", "uneven"}, ("panel", "high")),
          ("crease", "tubes"): ({"panels", "along", "side", "acts", "from", "to", "layered"}, ("panels", "along", "acts")),
          ("core", "scuffs"): ({"material", "at", "size", "amount"}, ("at", "size"))}
-ACT = {"flex", "out", "twist", "seated", "bunch", "weight", "times", "vary"}
+ACT = {"flex", "out", "twist", "held", "pull", "bunch", "weight", "times", "vary"}
 BODY = ("hang", "crease", "collar")                                                    # 몸에 부딪히는 일
 CLOTH = ("hang", "fade", "crease", "collar")                                           # 옷본의 자리를 알아야 하는 일
 
@@ -47,6 +47,10 @@ def check(d) -> dict:
         for act in (a for tube in s.get("tubes", []) for a in tube.get("acts", [])):
             known(act, ACT, f"{at}.tubes.acts")
             need(act, ("flex",), f"{at}.tubes.acts")
+            for key, keys, must in (("held", {"bone", "along", "around"}, ("along", "around")), ("pull", {"by", "wide"}, ("by", "wide"))):
+                for item in act.get(key, []) if key == "held" else [act[key]] if key in act else []:
+                    known(item, keys, f"{at}.tubes.acts.{key}")
+                    need(item, must, f"{at}.tubes.acts.{key}")
         for (do, key), (keys, must) in PARTS.items():
             for m, item in enumerate(s.get(key, []) if do == what else []):
                 known(item, keys, f"{at}.{key}[{m}]")

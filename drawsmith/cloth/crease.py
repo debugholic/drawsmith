@@ -19,8 +19,6 @@ from .worn import Worn, table
 
 ROW, COLUMN, FRAMES = .0045, .0034, 70                                       # 줄 사이, 칸 사이(m), 장면 수
 SLIP, SHEAR, WEIGHT, DAMP = .10, .35, 4., .03
-SEAT, SPAN = (.25, .77), (55, 33)                                            # 깔고 앉아 붙들리는 자리: 뼈 위의 비율, 무릎 앞과 허벅지 뒤의 반각(도)
-PULL, NEAR = (-.010, .016, -.010), .024                                       # 앉으면 가랑이 가운데가 당겨지는 만큼(안쪽, 뒤, 아래 m)과 그 솔기가 붙드는 너비
 SOURCE = Path(__file__).with_name("bend.cpp")
 _LIB: C.CDLL | None = None
 
@@ -175,11 +173,12 @@ class Tube:
         tied = np.full((m, n), -1)
         tied[:2], tied[-1] = 0, K - 2
         tied[self.open, 0] = 0
-        if act.get("seated"):
-            tied[self.seated()] = K - 3
-            fork = self.fork()                                                # 네 솔기가 만나는 가랑이 가운데는 깔고 앉은 뒤쪽에 끌려간다. 골반 앞의 천이 그 점으로 당겨지며 접힌다
+        for item in act.get("held", []):
+            tied[self.held(item)] = item.get("bone", 0) + root
+        if pull := act.get("pull"):                                           # 솔기가 모이는 점은 힘을 가장 많이 받는다. 둘레의 천이 그 점으로 당겨지며 접힌다
+            fork = self.fork(pull["wide"])
             tied[fork > .2] = 0
-            still = still + fork[..., None] * PULL
+            still = still + fork[..., None] * pull["by"]
         local = np.zeros((m, n, 3))
         for i, j in np.argwhere(tied >= 0):
             local[i, j] = A[0, tied[i, j]].T @ (still[i, j] - P[0, tied[i, j]])
@@ -196,12 +195,13 @@ class Tube:
         np.save(kept, given[2])
         return given[2]
 
-    def seated(self) -> np.ndarray:
-        """앉으면 천이 붙들리는 칸: 깔고 앉은 뒤쪽과 팽팽한 관절 앞. 그래서 남는 길이가 앞으로 모인다."""
-        top, low = self.level[-3], self.level[-2]
-        gone, turn = (top - self.y) / (top - low), np.degrees(np.mod(self.angle, 2 * np.pi))
-        out = np.outer((gone > SEAT[0]) & (gone < SEAT[1]), np.abs(turn - 270) < SPAN[1])
-        return out | np.outer(np.abs(self.y - low - .005) < .012, np.abs(turn - 90) < SPAN[0])
+    def held(self, item: dict) -> np.ndarray:
+        """몸이 굽는 동안 천이 붙들리는 칸(깔리거나 팽팽한 자리). along은 그 뼈(bone) 위의 비율, around는 (안쪽 0, 앞 90인 각, 반각)이다. 그래서 남는 길이가 다른 쪽으로 모인다."""
+        b = item.get("bone", 0)
+        top, low = self.level[b], self.level[b + 1]
+        gone, turn = (top - self.y) / (top - low), np.degrees(self.angle)
+        (a, z), (way, half) = item["along"], item["around"]
+        return np.outer((gone > a) & (gone < z), np.abs(np.mod(turn - way + 180, 360) - 180) < half)
 
     def layered(self, items: list) -> np.ndarray:
         """여러 겹이라 접히지 않는 자리(앞단추 덮개, 덧단)는 0, 나머지는 1. 옷본 위의 다각형으로 받는다."""
@@ -221,13 +221,13 @@ class Tube:
                 out[:, i * self.k:(i + 1) * self.k] += on
         return 1 - blur(np.minimum(out, 1), 1.2) if out.any() else 1 - out
 
-    def fork(self) -> np.ndarray:
-        """옆 통과 갈라지는 솔기 점에서 1, NEAR 밖에서 0. 갈라지지 않는 통이면 모두 0."""
+    def fork(self, wide: float) -> np.ndarray:
+        """옆 통과 갈라지는 솔기 점에서 1, wide(m) 밖에서 0. 갈라지지 않는 통이면 모두 0."""
         if not self.open.any() or self.open.all():
             return np.zeros((len(self.y), self.n))
         at = self.y[np.flatnonzero(self.open).max()]
         side = np.minimum(self.u, self.round[:, None] - self.u)
-        return np.exp(-(side ** 2 + (self.y[:, None] - at) ** 2) / NEAR ** 2)
+        return np.exp(-(side ** 2 + (self.y[:, None] - at) ** 2) / wide ** 2)
 
     def nip(self, act: dict) -> np.ndarray:
         """줄마다 접힌 등이 눌리고 쓸리는 세기. 살이 맞닿는 관절에서 1이고 멀어지면 옅은 자국만 남는다."""
@@ -255,8 +255,9 @@ class Tube:
             x, by = x.reshape(m, n, 3).astype(float), act.get("weight", 1)
             press = blur(np.random.default_rng(seed + 31 * k).normal(0, 1, (m, n)), 11)
             press = np.clip(1 + .55 * press / press.std(), .15, 2)            # 자리마다 눌린 세기가 다르다
-            if act.get("seated"):                                             # 붙들린 칸의 테두리는 접힌 자국이 아니다
-                press = press * np.clip(1 - 4 * blur(self.seated().astype(float), 3), 0, 1)
+            if act.get("held"):                                               # 붙들린 칸의 테두리는 접힌 자국이 아니다
+                on = np.any([self.held(item) for item in act["held"]], 0)
+                press = press * np.clip(1 - 4 * blur(on.astype(float), 3), 0, 1)
             a, h = (np.clip(relief(x, k * fold / ROW), -.45 * fold, .45 * fold) for k in (1, .7))
             h = blur(h, .6)
             press = press * across(a, dy, dx)
