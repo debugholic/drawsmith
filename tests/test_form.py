@@ -29,6 +29,10 @@ class FormTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr[-500:])
         return json.loads(out.stdout)
 
+    def test_fine_points_keep_the_remainder(self):
+        got = self.js("""globalThis.b64 = (s, T) => T.from(s); const F = formData({fine: [1], cells: [{q: 0.5, V: [2, 2, 2, 4, 4, 4], low: [125, 0, -125]}]}); return Array.from(F.cells[0].V);""")
+        self.assertEqual(got, [1, 1, 1, 2.25, 2, 1.75])
+
     def test_mix_between_cells(self):
         got = self.js("""const c = v => ({V: Float32Array.of(v), P: [[v, 0, 0]], hands: {}}), F = {joints: ['pelvis'], muscle: [0, 1], fat: [0, 2], cells: [c(0), c(4), c(8), c(12)]};
           return [formMix(F, 0, 0), formMix(F, 0.5, 1), formMix(F, 9, 9)].map(m => [m.V[0], m.P.pelvis[0]]);""")

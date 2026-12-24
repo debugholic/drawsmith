@@ -8,8 +8,9 @@ const TRUNK = ['pelvis', 'waist', 'chest', 'neck', 'head', 'head_top'].filter(n 
 const inv3 = A => { const [a, b, c] = A[0], [d, e, f] = A[1], [g, h, i] = A[2], q = 1 / (a * (e*i - f*h) - b * (d*i - f*g) + c * (d*h - e*g));
   return [[(e*i - f*h) * q, (c*h - b*i) * q, (b*f - c*e) * q], [(f*g - d*i) * q, (a*i - c*g) * q, (c*d - a*f) * q], [(d*h - e*g) * q, (b*g - a*h) * q, (a*e - b*d) * q]]; };
 const after = (X, X0) => { const R = mm(X.R, inv3(X0.R)); return {R, t: sub(X.t, mv(R, X0.t))}; };   // X · X0⁻¹
-function formData(m) {   // form_*.json → 격자
-  return {...m, cells: m.cells.map(c => { const q = b64(c.V, Int16Array), V = new Float32Array(q.length); for (let i = 0; i < q.length; i++) V[i] = q[i] * c.q; return {...c, V}; })};
+function formData(m) {   // form_*.json → 격자. m.fine: 더 잘게 적은 점의 번호, 칸의 low: 그 점들의 나머지 (q의 1/250). 발톱처럼 매끈한 면은 q(0.05mm) 간격에도 계단이 보임
+  const at = m.fine ? b64(m.fine, Uint16Array) : [];
+  return {...m, cells: m.cells.map(c => { const q = b64(c.V, Int16Array), V = new Float32Array(q.length); for (let i = 0; i < q.length; i++) V[i] = q[i] * c.q; const low = c.low && b64(c.low, Int8Array); if (low) at.forEach((p, k) => { for (let a = 0; a < 3; a++) V[3*p+a] += low[3*k+a] * c.q / 250; }); return {...c, V}; })};
 }
 function formMix(F, muscle, fat) {   // 근육량·체지방 → 이웃한 네 칸을 섞은 몸
   const at = (L, v) => { v = Math.max(L[0], Math.min(L[L.length-1], v)); let k = 0; while (k < L.length - 2 && v > L[k+1]) k++; return [k, (v - L[k]) / (L[k+1] - L[k])]; };

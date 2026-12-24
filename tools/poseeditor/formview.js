@@ -5,7 +5,7 @@ const formGot = {}, suitU = {suitC: {value: 0}, suitT: {value: 0}, suitP: {value
 const formLeg = P => norm(sub(P['hip.left'], P['knee.left'])) + norm(sub(P['knee.left'], P['ankle.left']));
 async function formLoad(key) {   // 몸 자료를 받아 뼈대에 맞춤 (한 번 받은 몸은 다시 안 받음)
   const it = D.forms.find(f => f.key === key);
-  if (!formGot[key]) { const r = await fetch(it.file); if (!r.ok) throw new Error('몸 자료 ' + r.status); const j = await r.json(), f = s => b64(s, Float32Array); formGot[key] = {...formData(j), suit: {...j.suit, at: f(j.suit.at), on: f(j.suit.on), nail: j.suit.nail ? f(j.suit.nail) : null}}; }
+  if (!formGot[key]) { const r = await fetch(it.file); if (!r.ok) throw new Error('몸 자료 ' + r.status); const j = await r.json(), f = s => b64(s, Float32Array); formGot[key] = {...formData(j), suit: {...j.suit, at: f(j.suit.at), on: f(j.suit.on), nail: j.suit.nail ? f(j.suit.nail) : null, fold: j.suit.fold ? f(j.suit.fold) : null}}; }
   const F = FORMS = formGot[key]; formKey = key; $('musbox').hidden = false;
   for (const [id, L] of [['mus_m', F.muscle], ['mus_f', F.fat]]) { const e = $(id); e.min = L[0]; e.max = L[L.length - 1]; if (e.dataset.set !== '1') { e.value = 0; e.dataset.set = '1'; } $(id + '_o').value = (+e.value).toFixed(2); }
   formBuild(); formSize = formLeg(FORM.P); suitShow();
@@ -49,15 +49,26 @@ vec2 suit() {
   float brief = ax < 14.6 ? min(y - low, high - y) : -9., side = ax >= 13.6 ? .4 - abs(y - 86.6) : -9.;
   return vOn > .6 ? vec2(max(cup, brief), max(max(band, neck), side)) : vec2(-9.);
 }`;
+// 발가락 마디의 살 주름: 격자(1mm)보다 가늘어 높이로 셈해 면의 방향만 기울임. vFold = (발톱 뿌리에서 뒤로, 옆 -1~1, 세기), 돌려주는 높이는 cm
+const FOLD = `
+varying vec3 vFold;
+float foldLine(float d, float at, float deep, float px) { float w = max(.026, px); return -deep * .026 / w * exp(-(d - at) * (d - at) / (w * w)); }
+float foldHigh() {
+  float p = vFold.y, d = vFold.x - .07 * p * p, px = fwidth(vFold.x) * .8, j = .016 * sin(5. * p + 1.) , k = .02 * sin(4. * p + 3.), l = smoothstep(.5, -.3, p), r = smoothstep(-.5, .3, p);   // l, r: 옆까지 이어지지 않는 골
+  float h = foldLine(d, .58 - j, .6 * r, px) + foldLine(d, 1.16 + k, .6 * l, px) + foldLine(d, 1.30 - j, 1., px) + foldLine(d, 1.45 - k, .7 * r, px) + foldLine(d, 1.60 + j, .5 * l, px);
+  return h * .011 * vFold.z;
+}`;
 function suitInit() {
-  geo.setAttribute('suitAt', new THREE.BufferAttribute(FORMS.suit.at.slice(), 4)); geo.setAttribute('suitOn', new THREE.BufferAttribute(FORMS.suit.on.slice(), 1)); geo.setAttribute('nailAt', new THREE.BufferAttribute(FORMS.suit.nail ? FORMS.suit.nail.slice() : new Float32Array(FORMS.suit.on.length).fill(-1), 1));   // nailAt: 발톱 가장자리까지의 거리(cm), 안쪽이 +
+  geo.setAttribute('suitAt', new THREE.BufferAttribute(FORMS.suit.at.slice(), 4)); geo.setAttribute('suitOn', new THREE.BufferAttribute(FORMS.suit.on.slice(), 1)); geo.setAttribute('nailAt', new THREE.BufferAttribute(FORMS.suit.nail ? FORMS.suit.nail.slice() : new Float32Array(FORMS.suit.on.length).fill(-1), 1)); geo.setAttribute('foldAt', new THREE.BufferAttribute(FORMS.suit.fold ? FORMS.suit.fold.slice() : new Float32Array(3 * FORMS.suit.on.length), 3));   // nailAt: 발톱 가장자리까지의 거리(cm), 안쪽이 +
   body.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, suitU);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 suitAt; attribute float suitOn; attribute float nailAt; varying vec4 vAt; varying float vOn; varying float vNail;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = suitAt; vOn = suitOn; vNail = nailAt;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vNail;\n' + SUIT).replace('#include <color_fragment>', `#include <color_fragment>
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 suitAt; attribute float suitOn; attribute float nailAt; attribute vec3 foldAt; varying vec3 vFold; varying vec4 vAt; varying float vOn; varying float vNail;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = suitAt; vOn = suitOn; vNail = nailAt; vFold = foldAt;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vNail;\n' + FOLD + SUIT).replace('#include <color_fragment>', `#include <color_fragment>
 { vec2 s = suit(); float e = max(s.x, s.y), w = max(fwidth(e), .02); diffuseColor.rgb *= e < 0. ? 1. - .2 * exp(-e * e * 8.) : 1.;
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.10, .17, .30), vec3(.80, .82, .85), max(smoothstep(-w, w, s.y), 1. - smoothstep(.4, .4 + w, s.x))), smoothstep(-w, w, e));
-  float n = max(fwidth(vNail), .01); diffuseColor.rgb *= mix(vec3(1.), vec3(1.16, 1.09, 1.09), smoothstep(-n, n, vNail)) * (1. - .22 * exp(-vNail * vNail * 500.)); }`); };
+  float n = max(fwidth(vNail), .01); diffuseColor.rgb *= mix(vec3(1.), vec3(1.16, 1.09, 1.09), smoothstep(-n, n, vNail)) * (1. - .22 * exp(-vNail * vNail * 500.)) * (1. + 9. * foldHigh()); }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float g = max(.03, fwidth(vNail)), h = (foldHigh() - .012 * .03 / g * exp(-vNail * vNail / (g * g))) / 25.7; vec3 q = -vViewPosition, X = dFdx(q), Y = dFdy(q), a = cross(Y, normal), b = cross(normal, X); float D = dot(X, a) * faceDirection;
+  if (abs(vFold.z) + step(-.2, vNail) > 0.) normal = normalize(abs(D) * normal - sign(D) * (dFdx(h) * a + dFdy(h) * b)); }`); };
   body.material.needsUpdate = true; suitShow();
 }
 function suitShow() { const s = FORMS && FORMS.suit; if (!s) return; suitU.suitC.value = s.crotch; suitU.suitT.value = s.top; suitU.suitP.value = s.peak;
-  if (geo && geo.attributes.suitAt) { geo.attributes.suitAt.array.set(s.at); geo.attributes.suitOn.array.set(s.on); geo.attributes.suitAt.needsUpdate = geo.attributes.suitOn.needsUpdate = true; if (s.nail) { geo.attributes.nailAt.array.set(s.nail); geo.attributes.nailAt.needsUpdate = true; } } }
+  if (geo && geo.attributes.suitAt) { geo.attributes.suitAt.array.set(s.at); geo.attributes.suitOn.array.set(s.on); geo.attributes.suitAt.needsUpdate = geo.attributes.suitOn.needsUpdate = true; if (s.nail) { geo.attributes.nailAt.array.set(s.nail); geo.attributes.nailAt.needsUpdate = true; } if (s.fold) { geo.attributes.foldAt.array.set(s.fold); geo.attributes.foldAt.needsUpdate = true; } } }
