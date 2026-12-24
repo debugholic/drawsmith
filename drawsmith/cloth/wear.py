@@ -30,6 +30,22 @@ def held(g: dict, s: Sewn) -> np.ndarray:
     return kind
 
 
+def led(g: dict, s: Sewn) -> np.ndarray:
+    """꼭짓점마다 입힌 뒤 손으로 매만져 이끌 가로 자리(m). 열린 앞 끝의 hold에 apart = [[높이, 두 끝의 너비], …]를 적은 자리만 있고 나머지는 NaN이다.
+    풀어 놓은 앞자락은 떨어질 때마다 다른 데 멈춘다. 사람도 옷을 걸치면 앞을 한 번 매만진다. 손은 셈이 끝나기 전에 떠나므로 그 자리에 머물지는 천이 정한다."""
+    out, w = np.full(s.count, np.nan), Work(g, s.panels)
+    for p, ids in zip(s.panels, s.ids):
+        for i in w.items("hold", p):
+            if "apart" not in i:
+                continue
+            z, wide = np.array(sorted(i["apart"]), float).T
+            for c, _ in w.lines(p, i["along"]):
+                far = line.near(c, p.points)[0]
+                on = far < i.get("wide", .02)
+                out[ids[on]] = (-1 if p.mirror else 1) * (np.interp(p.points[on, 1], z, wide) / 2 + far[on])
+    return out
+
+
 def worn_in(g: dict, s: Sewn) -> np.ndarray:
     """삼각형마다 (가로, 세로) 배율. 여러 번 입어 몸에 맞게 줄고 늘어난 정도."""
     c, out, wear = s.sheet.mean(1), np.ones((len(s.faces), 2)), g["wear"]
@@ -85,7 +101,7 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
     work = {k: f[k] for k in ("weight", "stretch", "shear", "friction", "crease")} | {"stiff": f["bend"] * 1e-6, "seconds": g["seconds"], "space": h, "thick": .0022}
     if fig.fork:
         work |= {k: v for k, v in fig.fork.items() if k != "root_x"}
-    x, report = drape(x, s.faces, s.sheet, kind, worn_in(g, s), field, work)
+    x, report = drape(x, s.faces, s.sheet, kind, worn_in(g, s), field, work, led(g, s))
     if not np.isfinite(x).all():
         raise GarmentError("입히기 셈이 흩어졌습니다. size를 키우거나 천의 stretch를 낮추십시오.", "옷")
     flat = mesh.iron(x, s.faces, s.sheet, kind > 0, f["iron"])

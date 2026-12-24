@@ -17,7 +17,7 @@ RIG = {"fork": {"joints", "reach", "root_band", "bend_band", "seat", "soft", "bu
 LOOSE = {"other"}            # 적지 않아도 되는 항목
 """두르기 파일(`drawsmith.rig/1`)의 항목. 몸의 부위와 치수는 도구가 갖지 않고 이 파일이 적는다.
 fork 두 갈래로 갈라진 몸, trunk 몸통, tube 몸통에서 뻗은 것 하나(joints는 뿌리에서 끝까지 차례대로 둘 이상, other는 거울 짝의 관절). 길이는 m."""
-ITEMS = {"hold": {"panel", "along", "wide", "pin", "stiff"}, "ridges": {"panel", "along", "high", "wide", "open", "above", "below", "worn", "rib", "lap", "under"},
+ITEMS = {"hold": {"panel", "along", "wide", "pin", "stiff", "apart"}, "ridges": {"panel", "along", "high", "wide", "open", "above", "below", "worn", "rib", "lap", "under"},
          "stitches": {"panel", "along", "at", "thread", "above", "below", "kind", "under"}, "tacks": {"panel", "from", "to", "wide", "thread", "lift"},
          "patches": {"panel", "top", "bottom", "high", "material", "rows", "lines", "worn", "tacks", "puff", "open", "stiff", "thread", "lines_thread"},
          "studs": {"panel", "at", "kind", "size", "material", "lift"}, "bumps": {"panel", "at", "size", "high", "worn"},

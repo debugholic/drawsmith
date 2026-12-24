@@ -9,9 +9,12 @@ import numpy as np
 
 from drawsmith.cloth import garment
 from drawsmith.cloth.figure import Figure
+from drawsmith.cloth.drape import drape
 from drawsmith.cloth.fit import FORMAT, Fit, check, hull
 from drawsmith.cloth.garment import GarmentError
 from drawsmith.cloth.mark import sides
+from drawsmith.cloth.pattern import sew
+from drawsmith.cloth.wear import led
 from drawsmith.cloth.worn import Worn
 from tests.test_cloth import RIG, body
 from tests.test_figure import run
@@ -112,6 +115,33 @@ class Fitting(unittest.TestCase):
         f, d = self.measure(), json.loads((self.dir / "marked.json").read_text())["panels"]["front"]["edges"]["open"]
         x = sides(f, "front", np.linspace(*[np.array(p) for p in (d[0], d[-1])], 9)[4:8])[0][:, 0]                  # 좌우의 평균
         self.assertLess(np.abs(x - .065).max(), .01)
+
+    def test_hands_lead_the_cloth_and_let_go(self):
+        n, h = 9, .02
+        u, v = (a.reshape(-1) * h for a in np.meshgrid(np.arange(n), np.arange(n), indexing="ij"))
+        x = np.c_[u, v, np.full(n * n, .012)]
+        i = (np.arange(n - 1)[:, None] * n + np.arange(n - 1)).reshape(-1)
+        t = np.r_[np.c_[i, i + n, i + 1], np.c_[i + 1, i + n, i + n + 1]]
+        lo, size = np.array([-.3, -.3, -.05, .01]), (80, 80, 20)
+        flat = np.broadcast_to(lo[2] + .01 * np.arange(20) - .005, size).copy()                                    # 평평한 상 위의 천 한 장
+        work = {"weight": .3, "stretch": 300, "shear": 30, "stiff": 1e-5, "friction": .1, "crease": 0, "seconds": 3, "space": h, "thick": .002}
+        lead = np.where(v < .1, u + .06, np.nan)
+        end = [drape(x, t, np.c_[u, v][t], np.zeros(n * n, int), np.ones((len(t), 2)), (lo, size, flat), work, k)[0] for k in (None, lead)]
+        self.assertLess(np.abs(end[0][:, 0] - u).mean(), .005)
+        self.assertAlmostEqual((end[1][:, 0] - u).mean(), .05, delta=.02)      # 손을 뗀 뒤에도 옮긴 자리에 머문다
+
+    def test_hands_know_where_each_side_goes(self):
+        d = copy.deepcopy(CROOKED)
+        d["hold"] = [{"panel": "front", "along": "open", "wide": .02, "apart": [[1.0, .1], [1.4, .14]]}]
+        (self.dir / "led.json").write_text(json.dumps(d))
+        s = sew(garment.read(self.dir / "led.json"), .03)
+        x = led(garment.read(self.dir / "led.json"), s)
+        for p, ids in zip(s.panels, s.ids):
+            on = np.isfinite(x[ids])
+            self.assertEqual(on.any(), p.name.startswith("front"))
+            if on.any():
+                side = -1 if p.name.endswith("~") else 1
+                self.assertTrue(((x[ids][on] * side > .049) & (x[ids][on] * side < .095)).all())
 
     def test_open_edge_rolls_outward(self):
         (self.dir / "turn.json").write_text(json.dumps({"format": "drawsmith.tailor/1", "steps": [{"do": "turn", "along": "front.open", "from": 1.2, "wide": .05, "angle": 90}]}))

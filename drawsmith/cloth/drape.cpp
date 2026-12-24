@@ -81,9 +81,9 @@ struct Body {
     }
 };
 extern "C" {
-/** 천을 입힌다. x는 첫 자리를 받아 마지막 자리로 바꾼다. sheet = 삼각형마다 옷본 자리 여섯, kind = 1 붙든 허리단, 2부터는 뻣뻣한 단(굽힘의 배수), grow = 삼각형마다 가로·세로 배율.
+/** 천을 입힌다. x는 첫 자리를 받아 마지막 자리로 바꾼다. sheet = 삼각형마다 옷본 자리 여섯, kind = 1 붙든 허리단, 2부터는 뻣뻣한 단(굽힘의 배수), grow = 삼각형마다 가로·세로 배율, lead = 손으로 이끌 가로 자리(9 m 넘으면 두는 곳).
  * report = 남은 빠르기, 늘어난 비율 1%·50%·99%, 몸 안에 든 점의 수. */
-void drape(const Work *work, int n, int m, V *x, const int *t, const float *sheet, const int *kind, const float *grow, const float *lo, const int *size, const float *S, float *report) {
+void drape(const Work *work, int n, int m, V *x, const int *t, const float *sheet, const int *kind, const float *grow, const float *lead, const float *lo, const int *size, const float *S, float *report) {
     const Work &w = *work;
     Body body{lo, size, S, w};
     std::vector<V> p, v(n, V{0, 0, 0});
@@ -176,8 +176,10 @@ void drape(const Work *work, int n, int m, V *x, const int *t, const float *shee
                 }
             }
             float drag = now < .5f ? 18 : now > w.seconds - .4f ? 6 : 1.2f;
+            float hands = 1 - ease((now - w.seconds + 1.6f) / .8f); // 매만지던 손은 마지막 0.8초에는 떠나 있다
             for (int i = 0; i < n; i++) {
                 v[i] = v[i] * (1 - std::min(.9f, drag * dt)), v[i].z -= 9.81f * dt * std::min(1.f, .2f + now);
+                if (hands > 0 && lead[i] < 9) v[i].x += (90 * hands * (lead[i] - x[i].x) - 8 * hands * v[i].x) * dt;
                 p[i] = x[i], x[i] = x[i] + v[i] * dt;
                 if (kind[i] == 1) x[i].z = p[i].z;
             }
