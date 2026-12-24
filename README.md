@@ -131,8 +131,26 @@ python3 -m drawsmith wear tee.json --on posed.json --from tee.npz --was body.jso
 
 장면에는 `{"use": "garment", "file": "jeans.npz"}`로 놓습니다. 맨 나중에 입힌 옷에 `"body": "재질 이름"`을 적으면 같은 자세의 몸도 함께 놓입니다. 재질은 `materials`에서 `"jeans.fabric"`처럼 이름을 붙여 바꿉니다.
 
-- 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).
+- 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`, `leather`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).
 - 몸을 뚫거나, 너무 당기거나, 바지통에 세로 주름이 서거나, 밑단에 천이 쌓이면 `주의:`로 알려 줍니다.
+
+입힌 옷은 `tailor`로 손질합니다. 손질 파일의 `steps`를 적힌 차례대로 합니다.
+
+```
+python3 -m drawsmith tailor jeans.npz --with worn.json --on body.json --over shoes.npz -o jeans-worn.npz
+```
+
+```json
+{"format": "drawsmith.tailor/1", "rig": "rig.json", "steps": [
+  {"do": "hang", "held": 0.93, "free": 0.82, "girth": [[0.13, 0.49], [0.44, 0.52], [0.8, 0.69]], "extra": [[0.09, 0], [0.13, 0.03], [0.5, 0.045], [0.66, 0]]},
+  {"do": "fade", "areas": [{"panel": "front", "high": [[0.3, 0], [0.5, 0.5], [0.7, 0.6], [0.8, 0]], "across": [[0, 0], [0.5, 1], [1, 0]]}], "folds": {"high": [[0.1, 0.5], [0.8, 1]]}}
+]}
+```
+
+- `hang`: 붙든 높이(`held`) 아래를 제 무게로 다시 늘어뜨립니다. 얹힐 신발은 `--over`로 줍니다.
+- `fade`: 넓은 바램(`areas`), 고양이수염(`whiskers`), 접힌 등의 닳음(`folds`)입니다. 자리는 조각의 (안쪽 0 ~ 바깥쪽 1, 높이 m)로 적습니다.
+- `collar`: 앞이 열린 목둘레(`along`)에 한 장으로 접히는 깃을 답니다. `stand`는 서는 높이, `leaf`는 접혀 내려오는 길이(m)입니다.
+- `core`: 닳은 모서리와 접힌 등에 가죽 속의 색을 비춥니다. 겉은 `skin`, 속은 `core`입니다.
 
 ## 문서
 

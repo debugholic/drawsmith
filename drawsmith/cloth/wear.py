@@ -88,7 +88,11 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
     look = Sewing(g, s.panels, flat, s.faces, s.sheet, s.part, [p.mirror != (p.data.get("face") == "back") for p in s.panels])
     look.everything()
     mats = fabric.materials(f)
-    out = {"format": np.array(FORMAT), "drape_x": np.float32(flat), "drape_t": np.int32(s.faces), "stance": np.array(json.dumps(stance))}
+    if f["look"].get("kind") != "woven":
+        for k in {"fabric", "fabric-back"} & set(look.solids):
+            look.solids[k] = [(a, hide(b)) for a, b in look.solids[k]]
+    out = {"format": np.array(FORMAT), "drape_x": np.float32(flat), "drape_t": np.int32(s.faces), "stance": np.array(json.dumps(stance)),
+           "drape_s": np.float32(s.sheet), "drape_p": np.int16(s.part), "sewn": np.array(sewn(s))}
     for k, v in look.solids.items():
         out[f"tri:{k}"], out[f"round:{k}"] = (np.concatenate([a[i] for a in v]) for i in (0, 1))
     for k, v in look.threads.items():
@@ -98,6 +102,17 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
     out["body"] = fig.bare([(flat, s.faces.astype(np.int64)), *((v, t.astype(np.int64)) for v, t in fig.under)])
     report |= {"triangles": sum(len(v) for k, v in out.items() if k.startswith("tri:")), "threads": sum(len(v) for k, v in out.items() if k.startswith("ends:"))}
     return out, report
+
+
+def hide(r: np.ndarray) -> np.ndarray:
+    """짜지 않은 천(가죽)은 색 자리에 옷본의 자리 대신 닳은 만큼 밝아진 배율을 담는다."""
+    worn = r[:, [11, 14, 17]]
+    return np.concatenate([r[:, :9], np.repeat(np.where(worn > 0, 1 + 1.6 * worn, np.exp(np.minimum(worn, 0))), 3, 1)], 1).astype("f4")
+
+
+def sewn(s: Sewn) -> str:
+    """손질(`tailor`)이 쓸 조각의 이름과 가장자리의 꼭짓점."""
+    return json.dumps({"panels": [p.name for p in s.panels], "edges": {f"{p.name}.{k}": ids[v].tolist() for p, ids in zip(s.panels, s.ids) for k, v in p.on.items()}}, ensure_ascii=False)
 
 
 def moved(g: dict, out: dict, fig: Figure, over: list) -> tuple[dict, dict]:

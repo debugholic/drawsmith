@@ -1339,7 +1339,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "pose":
         from drawsmith.pose import command
         return command.run(args)
-    if args.command == "wear":
+    if args.command in ("wear", "tailor"):
         from drawsmith.cloth import command
         return command.run(args)
     if args.command in ("light", "skins", "paint", "touch"):

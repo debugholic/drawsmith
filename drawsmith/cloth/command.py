@@ -1,4 +1,4 @@
-"""`wear` 명령 (ARCHITECTURE.md D-32). cli.py는 여기로 넘기기만 한다."""
+"""`wear`와 `tailor` 명령 (ARCHITECTURE.md D-32, D-45). cli.py는 여기로 넘기기만 한다."""
 from __future__ import annotations
 
 import json
@@ -17,9 +17,53 @@ def add_parsers(sub) -> None:
     s.add_argument("--was", metavar="몸파일", help="--from의 옷을 입혔던 몸. --on의 몸과 점이 하나씩 짝이 맞아야 한다")
     s.add_argument("--still", action="store_true", help="옮기기만 하고 천 셈은 다시 하지 않는다. 옷이 덮은 자리가 거의 움직이지 않은 자세에")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("tailor", help="입힌 옷을 손질한다: 늘어뜨리기, 바램, 깃, 속이 비치는 가죽 (D-45)")
+    s.add_argument("worn", metavar="NPZ", help="wear로 입힌 옷")
+    s.add_argument("--with", dest="steps", required=True, metavar="손질파일")
+    s.add_argument("--on", metavar="몸파일", help="옷을 입은 몸. 늘어뜨리거나 깃을 달 때 적는다")
+    s.add_argument("--over", action="append", default=[], metavar="NPZ", help="바짓단이 얹히는 신발처럼 옷이 닿는 다른 것")
+    s.add_argument("-o", "--out", required=True, metavar="NPZ")
+    s.add_argument("--json", action="store_true")
 
 
 def run(args) -> int:
+    return {"wear": wear_, "tailor": tailor_}[args.command](args)
+
+
+def fail(args, exc) -> int:
+    message, where = getattr(exc, "message", f"값이 형식에 맞지 않습니다 ({type(exc).__name__}: {exc})"), getattr(exc, "where", "")
+    if args.json:
+        print(json.dumps({"ok": False, "command": args.command, "error": message, "where": where}, ensure_ascii=False))
+    else:
+        print(f"drawsmith {args.command}: {where + ': ' if where else ''}{message}", file=sys.stderr)
+    return 1
+
+
+def tailor_(args) -> int:
+    """성공하면 0, 손질 파일이나 옷이나 몸의 잘못이면 1."""
+    import numpy as np
+
+    from drawsmith.light.engine import LightError
+
+    from .tailor import tailor
+
+    t0 = time.perf_counter()
+    try:
+        arrays, info = tailor(args.worn, args.steps, args.on, args.over)
+        np.savez(args.out, **arrays)
+    except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        return fail(args, exc)
+    dt = round(time.perf_counter() - t0, 2)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "tailor", "out": args.out, **info, "seconds": dt}, ensure_ascii=False))
+    else:
+        for s in info["steps"]:
+            print(f"{s['do']}: " + ", ".join(f"{k} {v}" for k, v in s.items() if k != "do"))
+        print(f"tailor: → {args.out} ({dt}초)")
+    return 0
+
+
+def wear_(args) -> int:
     """성공하면 0, 옷 파일이나 몸 파일이나 실행 환경의 잘못이면 1."""
     import numpy as np
 
@@ -32,12 +76,7 @@ def run(args) -> int:
         arrays, info = wear(args.garment, args.on, args.size, args.over, args.start, args.was, args.still)
         np.savez(args.out, **arrays)
     except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
-        message, where = getattr(exc, "message", f"값이 형식에 맞지 않습니다 ({type(exc).__name__}: {exc})"), getattr(exc, "where", "")
-        if args.json:
-            print(json.dumps({"ok": False, "command": "wear", "error": message, "where": where}, ensure_ascii=False))
-        else:
-            print(f"drawsmith wear: {where + ': ' if where else ''}{message}", file=sys.stderr)
-        return 1
+        return fail(args, exc)
     dt = round(time.perf_counter() - t0, 2)
     if args.json:
         print(json.dumps({"ok": True, "command": "wear", "out": args.out, **info, "seconds": dt}, ensure_ascii=False))

@@ -1,0 +1,90 @@
+"""입힌 옷의 손질(`drawsmith.tailor/1`): 늘어뜨리기, 바램, 깃 달기, 속이 비치는 가죽 (ARCHITECTURE.md D-45)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from .collar import collar
+from .fade import fade
+from .figure import Figure
+from .garment import GarmentError, known, need, read_json
+from .hang import hang
+from .leather import core
+from .wear import open_
+from .worn import Worn
+
+FORMAT = "drawsmith.tailor/1"
+STEPS = {"hang": {"held", "free", "girth", "extra", "gap", "cross", "down", "bend", "sharpen", "uneven", "seconds", "seed"},
+         "fade": {"material", "keep", "base", "areas", "whiskers", "folds", "seed"},
+         "collar": {"along", "stand", "leaf", "tip", "wide", "spread", "front", "lean", "thick", "stitch", "round", "snap", "material", "thread", "seconds", "seed"},
+         "core": {"materials", "skin", "core", "worn", "bend", "scuffs", "look", "seed"}}
+NEED = {"hang": ("held", "free"), "fade": (), "collar": ("along", "stand", "leaf"), "core": ("materials", "skin", "core")}
+PARTS = {("fade", "areas"): ({"panel", "side", "high", "across", "edge", "uneven"}, ("panel", "high")),
+         ("fade", "whiskers"): ({"panel", "side", "line", "amount", "wide"}, ("panel", "line")),
+         ("core", "scuffs"): ({"material", "at", "size", "amount"}, ("at", "size"))}
+BODY = ("hang", "collar")                                                    # 몸에 부딪히는 일
+CLOTH = ("hang", "fade", "collar")                                           # 옷본의 자리를 알아야 하는 일
+
+
+def check(d) -> dict:
+    if not isinstance(d, dict) or d.get("format") != FORMAT:
+        raise GarmentError(f"format은 {FORMAT!r}이어야 합니다.", "format")
+    known(d, {"format", "title", "rig", "steps", "look"}, "손질")
+    need(d, ("steps",), "손질")
+    for n, s in enumerate(d["steps"]):
+        at, what = f"steps[{n}]", s.get("do") if isinstance(s, dict) else None
+        if what not in STEPS:
+            raise GarmentError(f"do는 {', '.join(STEPS)} 가운데 하나여야 합니다: {what!r}", at)
+        known(s, STEPS[what] | {"do"}, at)
+        need(s, NEED[what], at)
+        if what == "hang" and s["free"] >= s["held"]:
+            raise GarmentError("놓아 주는 높이(free)는 붙드는 높이(held)보다 낮아야 합니다.", at)
+        for (do, key), (keys, must) in PARTS.items():
+            for m, item in enumerate(s.get(key, []) if do == what else []):
+                known(item, keys, f"{at}.{key}[{m}]")
+                need(item, must, f"{at}.{key}[{m}]")
+    return d
+
+
+def tailor(worn, path, body=None, over: list = ()) -> tuple[dict, dict]:
+    """(파일에 담을 배열, 단계마다 잰 값). body = 옷을 입은 몸 파일, over = 옷이 얹히는 신발 같은 것의 파일."""
+    d, w = check(read_json(path)), Worn(open_(worn))
+    if not w.panels and any(s["do"] in CLOTH for s in d["steps"]):
+        raise GarmentError("옷본의 자리가 없는 파일입니다. wear로 다시 입히십시오.", str(worn))
+    fig = None
+    if any(s["do"] in BODY for s in d["steps"]):
+        if body is None or "rig" not in d:
+            raise GarmentError("늘어뜨리거나 깃을 달려면 몸 파일(--on)과 손질 파일의 rig가 있어야 합니다.", "--on")
+        fig = Figure(body, read_json(Path(path).parent / Path(d["rig"]).expanduser()))
+    others = [solid(p) for p in over]
+    report = []
+    for s in d["steps"]:
+        if s["do"] == "hang":
+            got = hang(w, s, fig, others)
+        elif s["do"] == "collar":
+            got = collar(w, s, fig)
+        else:
+            got = {"fade": fade, "core": core}[s["do"]](w, s)
+        report.append({"do": s["do"], **got})
+    for k, v in d.get("look", {}).items():
+        if k not in w.materials:
+            raise GarmentError(f"없는 재질입니다: {k!r}", "look")
+        w.materials[k] = {**w.materials[k], **v}
+    w.arrays["materials"] = np.array(json.dumps(w.materials, ensure_ascii=False))
+    return w.arrays, {"steps": report}
+
+
+def solid(path) -> dict:
+    """겉면(`tri:`)과 방향(`round:`)이 있는 파일."""
+    try:
+        z = np.load(path)
+        out = {k: z[k] for k in z.files if k.startswith(("tri:", "round:"))}
+    except FileNotFoundError:
+        raise GarmentError("파일이 없습니다.", str(path)) from None
+    except (OSError, ValueError):
+        raise GarmentError("겉면이 있는 NPZ가 아닙니다.", str(path)) from None
+    if not any(k.startswith("tri:") for k in out):
+        raise GarmentError("겉면(tri:)이 없습니다.", str(path))
+    return out

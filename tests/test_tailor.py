@@ -1,0 +1,146 @@
+"""입힌 옷의 손질 (D-45). 앞이 열린 조끼 하나를 입혀 늘어뜨리고, 바래게 하고, 깃을 달고, 속의 색을 비춘다."""
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from drawsmith.cloth import tailor
+from drawsmith.cloth.fade import fade
+from drawsmith.cloth.garment import GarmentError
+from drawsmith.cloth.hang import cover
+from drawsmith.cloth.worn import Worn
+from tests.test_cloth import RIG, VEST, body
+from tests.test_figure import run
+
+OPEN = copy.deepcopy(VEST)
+"""앞이 열린 가죽 조끼."""
+OPEN["fabric"] = "leather"
+OPEN["panels"]["front"].pop("fold")
+OPEN["panels"]["front"]["edges"]["neck"] = [[0.07, 1.5], [0.05, 1.45], [0.01, 1.44]]
+OPEN["panels"]["front"]["edges"]["hem"] = [[0.01, 0.95], [0.21, 0.95]]
+OPEN["panels"]["front"]["edges"]["open"] = [[0.01, 1.44], [0.01, 0.95]]
+OPEN["panels"]["front"]["outline"].append("open")
+OPEN.update(hold=[], ridges=[], stitches=[], patches=[], studs=[])
+HANG = {"do": "hang", "held": 1.35, "free": 1.25, "seconds": 0.3, "extra": [[0.95, 0], [1.1, 0.03], [1.25, 0]]}
+FADE = {"do": "fade", "areas": [{"panel": "front", "high": [[1.0, 0], [1.1, 0.8], [1.2, 0.8], [1.3, 0]], "across": [[0, 0], [0.5, 1], [1, 0]]}],
+        "whiskers": [{"panel": "front", "side": "left", "line": [[0.9, 1.32], [0.2, 1.31]], "amount": 0.7}], "folds": {"high": [[0.95, 1], [1.4, 1]]}}
+COLLAR = {"do": "collar", "along": ["front.neck", "back.neck"], "stand": 0.03, "leaf": 0.035, "seconds": 0.6}
+CORE = {"do": "core", "materials": ["fabric"], "skin": [0.003, 0.003, 0.003], "core": [0.1, 0.04, 0.02]}
+
+
+def steps(*s, **more) -> dict:
+    return {"format": tailor.FORMAT, "rig": "rig.json", "steps": list(s), **more}
+
+
+class Reading(unittest.TestCase):
+    def bad(self, d) -> str:
+        with self.assertRaises(GarmentError) as e:
+            tailor.check(d)
+        return e.exception.where
+
+    def test_mistakes_are_named(self):
+        self.assertEqual(self.bad({"format": "drawsmith.garment/1"}), "format")
+        self.assertEqual(self.bad(steps({"do": "wash"})), "steps[0]")
+        self.assertEqual(self.bad(steps(FADE, {**CORE, "colour": 1})), "steps[1]")
+        self.assertEqual(self.bad(steps({**HANG, "free": 1.4})), "steps[0]")
+        self.assertEqual(self.bad(steps({**FADE, "areas": [{"panel": "front"}]})), "steps[0].areas[0].high")
+
+
+class Tailor(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        for name, d in (("rig", RIG), ("body", body()), ("knit", {**VEST, "stitches": [], "studs": [], "patches": []}), ("open", OPEN)):
+            (cls.dir / f"{name}.json").write_text(json.dumps(d))
+        for name in ("knit", "open"):
+            code, out = run("wear", str(cls.dir / f"{name}.json"), "--on", str(cls.dir / "body.json"), "-o", str(cls.dir / f"{name}.npz"))
+            if code:
+                raise AssertionError(out)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def tailor(self, worn: str, d: dict, *more) -> tuple[int, dict, dict]:
+        (self.dir / "do.json").write_text(json.dumps(d))
+        code, out = run("tailor", str(self.dir / f"{worn}.npz"), "--with", str(self.dir / "do.json"), *more, "-o", str(self.dir / "done.npz"), "--json")
+        return code, json.loads(out), dict(np.load(self.dir / "done.npz")) if code == 0 else {}
+
+    def on(self) -> tuple:
+        return "--on", str(self.dir / "body.json")
+
+    def test_hang_moves_only_what_is_let_go(self):
+        code, out, z = self.tailor("knit", steps(HANG), *self.on())
+        self.assertEqual(code, 0, out)
+        was = np.load(self.dir / "knit.npz")["drape_x"]
+        moved = np.linalg.norm(z["drape_x"] - was, axis=1)
+        self.assertLess(moved[was[:, 2] > 1.38].max(), 0.002)
+        self.assertGreater(moved[was[:, 2] < 1.15].max(), 0.003)
+        self.assertLess(moved.max(), 0.08)
+        self.assertTrue(np.isfinite(z["tri:fabric"]).all())
+        self.assertEqual({k: (v == self.tailor("knit", steps(HANG), *self.on())[2][k]).all() for k, v in z.items() if k == "drape_x"}, {"drape_x": True})
+
+    def test_cloth_covers_what_pokes_through(self):
+        w = Worn(dict(np.load(self.dir / "knit.npz")))
+        i = np.argmin(np.linalg.norm(w.x - w.x[np.abs(w.x[:, 2] - 1.15) < 0.02][0], axis=1))
+        p, n = w.x[i], w.normals[i]
+        over = [{"tri:lace": np.tile(p + n * 0.004, (3, 1))[None]}]
+        y = cover(w, w.x, over, np.zeros(0, int), np.ones(len(w.x), bool))
+        self.assertGreater(((y[i] - p) @ n), 0.0055)
+        self.assertLess(np.abs(y - w.x)[np.linalg.norm(w.x - p, axis=1) > 0.1 * 4].max(initial=0), 1e-9)
+
+    def test_fade_wears_where_it_is_told(self):
+        a = dict(np.load(self.dir / "knit.npz"))
+        was, before = Worn(a).corners("fabric"), a["round:fabric"][:, 9:].reshape(-1, 3, 3)[..., 2]
+        code, out, z = self.tailor("knit", steps({k: v for k, v in FADE.items() if k != "folds"}))
+        self.assertEqual(code, 0, out)
+        worn = z["round:fabric"][:, 9:].reshape(-1, 3, 3)[..., 2]
+        front = np.isin(was["panel"], [i for i, k in enumerate(json.loads(str(z["sewn"]))["panels"]) if k.startswith("front")])[:, None]
+        middle = front & (np.abs(was["height"] - 1.15) < 0.03) & (np.abs(was["across"] - 0.5) < 0.1)
+        self.assertGreater(worn[middle].mean(), 0.35)
+        self.assertLess(np.abs(worn - before)[~front[:, 0]].mean(), 0.05)
+
+    def test_folds_wear_on_the_ridge(self):
+        w = Worn(dict(np.load(self.dir / "knit.npz")))
+        wave = np.sin(w.x[:, 2] * 2 * np.pi / 0.18)
+        w.reshape(w.x + w.normals * 0.012 * wave[:, None])
+        before = w.arrays["round:fabric"][:, [11, 14, 17]].mean(1)
+        fade(w, {"folds": FADE["folds"]})
+        gain = w.arrays["round:fabric"][:, [11, 14, 17]].mean(1) - before
+        z = w.arrays["tri:fabric"][..., 2].mean(1)
+        high, body_ = np.sin(z * 2 * np.pi / 0.18), (z > 1.05) & (z < 1.3)
+        self.assertGreater(gain[body_ & (high > 0.9)].mean(), gain[body_ & (high < -0.9)].mean() + 0.04)
+
+    def test_collar_is_one_folded_sheet(self):
+        code, out, z = self.tailor("open", steps(COLLAR), *self.on())
+        self.assertEqual(code, 0, out)
+        new = z["tri:fabric"][len(np.load(self.dir / "open.npz")["tri:fabric"]):].reshape(-1, 3)
+        self.assertGreater(len(new), 3000)
+        self.assertGreater(out["steps"][0]["high"], 20)                      # 섰다가 (mm)
+        self.assertLess(out["steps"][0]["high"], 45)                         # 접혀 내려온다. 접히지 않으면 60을 넘는다
+        self.assertTrue(len(z["ends:thread-gold"]))
+
+    def test_collar_needs_an_open_front(self):
+        code, out, _ = self.tailor("knit", steps(COLLAR), *self.on())
+        self.assertEqual((code, out["where"]), (1, "along"))
+
+    def test_core_shows_only_where_it_is_worn_or_bent(self):
+        code, out, z = self.tailor("open", steps(COLLAR, CORE), *self.on())
+        self.assertEqual(code, 0, out)
+        red = (z["round:fabric"][:, 9:].reshape(-1, 3, 3) * [0.1, 0.04, 0.02])[..., 0].mean(1)
+        self.assertLess(np.median(red), 0.006)                               # 평평한 면은 겉의 색
+        self.assertGreater(red.max(), 0.03)
+        self.assertEqual(self.tailor("knit", steps(CORE))[1]["where"], "core.materials")
+
+    def test_wrong_files(self):
+        self.assertEqual(self.tailor("open", steps(COLLAR))[1]["where"], "--on")
+        self.assertEqual(self.tailor("open", steps(CORE, look={"silk": {}}))[1]["where"], "look")
+        self.assertEqual(self.tailor("none", steps(CORE))[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

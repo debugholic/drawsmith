@@ -880,6 +880,16 @@ static Out trace(V o, V d, Rnd &R, int depth) {
                     float worn = m.noise * (perlin(V{tone.x * (q.warp > 0 ? 900.f : 60.f), tone.y * (q.warp > 0 ? 60.f : 900.f), 3}) + (q.tone - .5f));
                     col = thread * (1 + worn) * (1 - .75f * q.deep);
                     n = unit(n + U * (q.su * m.bump) + W * (q.sv * m.bump));
+                    if (m.vary > 0) { // 고르지 않은 실: 굵기가 제각각인 날실, 비스듬한 능선, 군데군데 비치는 씨실
+                        float x = tone.x + perlin(V{tone.x * 90.f, tone.y * 45.f, 9}) * .0011f, y = tone.y, wear = min(1.f, max(0.f, tone.z));
+                        float a = perlin(V{x * 1350.f, y * 300.f, 1}), b = perlin(V{(x + y * .7f) * 820.f, (y - x * .7f) * 330.f, 5}),
+                              c = perlin(V{x * 260.f, y * 100.f, 7}), e = perlin(V{x * 700.f, y * 120.f, 11}), g = 1.0f * a + .9f * b + .5f * c + .55f * e;
+                        float pale = max(0.f, g - .22f) * m.vary;
+                        col = col * max(.25f, 1 + 1.15f * m.vary * g);
+                        col = mix(col, V{.33f, .40f, .50f}, min(.6f, pale * (.13f + .62f * wear)));
+                        n = unit(n + U * (m.vary * .42f * (perlin(V{x * 820.f, y * 300.f, 21}) + .6f * perlin(V{x * 300.f, y * 190.f, 23}))) +
+                                 W * (m.vary * .42f * (perlin(V{x * 520.f, y * 430.f, 25}) + .6f * perlin(V{x * 210.f, y * 230.f, 27}))));
+                    }
                 }
             } else
                 col = col * tone;
