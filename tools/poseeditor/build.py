@@ -196,7 +196,7 @@ if ARGS.head and ARGS.hair: shutil.copyfile(ARGS.hair, od / "hair.json"); out["h
 page = (HERE / "page.html").read_text(encoding="utf-8")
 ENGINE = HERE.parent.parent / "drawsmith" / "engine"   # 몸 셈 엔진: 그림 도구(drawsmith figure)와 같은 파일을 씀
 js = lambda d, names: "\n".join((d / x).read_text(encoding="utf-8") for x in names)
-for key, text in (("__SOLVER__", js(ENGINE, ("solver.js",))), ("__CHECKS__", js(ENGINE, ("checks.js", "skin.js", "form.js", "feet.js", "muscle.js", "contact.js", "shape.js", "head.js"))),
+for key, text in (("__SOLVER__", js(ENGINE, ("solver.js",))), ("__CHECKS__", js(ENGINE, ("checks.js", "skin.js", "form.js", "feet.js", "muscle.js", "contact.js", "shape.js", "head.js", "arms.js"))),
                   ("__APP__", js(HERE, ("bodytex.js", "app.js", "headview.js", "sculpt.js", "formview.js")))):
     page = page.replace(key, text)
 # 그림 도구(drawsmith figure)가 읽는 몸 꾸러미: 이 폴더의 pack.json + mesh·feet·head·hair·expr.json

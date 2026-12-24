@@ -56,7 +56,8 @@ function formT() {   // 선 자세에서 지금 자세까지의 움직임. boneT
     const ang = (((A.AL[k] ? A.AL[k].ang : 0) - (B.AL[k] ? B.AL[k].ang : 0)) % 360 + 540) % 360 - 180, h = MESH.bones[k - 1].head, ax = A.AL[k] ? A.AL[k].ax : unit(mv(Y.R, g.ax)), piv = add(mv(X.R, h), X.t), U = axisAngle(ax, -ang), un = Q => ({R: mm(U, Q.R), t: add(mv(U, sub(Q.t, piv)), piv)});
     T0.push(un(Y)); TS0.push(un(Z)); AL.push(Math.abs(ang) > 1e-9 ? {ax, ang, piv} : null);
   });
-  return {T, TS, T0, TS0, AL, abs: A};
+  const FW = {}; for (const [k, g] of Object.entries(A.raw.FW)) FW[k] = {ax: g.ax, ang: ((g.ang - (B.raw.FW[k] ? B.raw.FW[k].ang : 0)) % 360 + 540) % 360 - 180};   // 선 자세에서 더 돈 몫만
+  return {T, TS, T0, TS0, AL, FW, abs: A};
 }
 // 허리 뒤의 오목한 곳(선 자세에서 엉덩이와 등 사이): 몸통을 앞으로 말면 척추가 펴지며 메워짐. 정점마다 메울 깊이를 선 자세의 옆 윤곽에서 읽어 둠
 function formHollow(F) {

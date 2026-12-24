@@ -1,5 +1,5 @@
 // 몸 셈 엔진을 화면 없이 돌림 (drawsmith figure가 부름): node run.js <일감.json> <나올 파일>
-// 일감: {pack: 몸 꾸러미 폴더, pose, muscle, fat, face(번호나 이름), hair}
+// 일감: {pack: 몸 꾸러미 폴더, pose, muscle, fat, face(번호나 이름), hair, unwring(false면 꼬인 팔을 그대로 둠)}
 // 나올 파일: 첫 줄 JSON 머리말({parts: [{name, verts, tris}]}), 이어서 덩어리마다 정점(f32 ×3), 색(f32 ×3), 관절 번호(u8), 삼각형(u32 ×3)
 // 엔진 파일들은 편집기 쪽에서도 한 모듈로 이어 붙여 씀 (tools/poseeditor/build.py). 여기서도 같은 차례로 이어 붙임.
 'use strict';
@@ -12,10 +12,12 @@ const N = D.names, PAR = D.parents, OFF = D.offsets, FR = D.frames, CH = D.chain
 ${src('solver.js')}
 const clone = o => JSON.parse(JSON.stringify(o));
 let pose = clone(job.pose), S = solve(pose); const SIDES = ['left', 'right'], locks = new Set();
-${['checks.js', 'skin.js', 'form.js', 'feet.js', 'muscle.js', 'contact.js', 'shape.js', 'head.js'].map(src).join('\n')}
+${['checks.js', 'skin.js', 'form.js', 'feet.js', 'muscle.js', 'contact.js', 'shape.js', 'head.js', 'arms.js'].map(src).join('\n')}
 const m = rd(F.mesh); if (F.feet) m.feet = rd(F.feet); meshLoad(m); MUS = musLoad(m.muscle);
 const st = D.start || (MUS && MUS.start) || [1, 1]; MUSC = job.muscle ?? st[0]; FAT = job.fat ?? st[1];
-meshFine(); if (MESH.feet) S = solve(pose); const X = new Float32Array(3 * MESH.all); let T = feetTris(MUS && MUS.fine ? MUS.fine.T : MESH.I); const parts = [];
+meshFine(); if (MESH.feet) S = solve(pose);
+const unwrung = []; if (job.unwring !== false) for (const s of SIDES) { const w = armWring(s); if (Math.abs(w) > WRING.bad && unwring(s)) unwrung.push({arm: s, from: Math.round(Math.abs(w)), to: Math.round(Math.abs(armWring(s)))}); }   // 어깨에서 짜인 팔만 풂
+const X = new Float32Array(3 * MESH.all); let T = feetTris(MUS && MUS.fine ? MUS.fine.T : MESH.I); const parts = [];
 if (F.head) { headData(rd(F.head)); if (F.expr) exprData(rd(F.expr)); if (F.hair && job.hair !== false) hairData(rd(F.hair));
   if (job.face !== undefined && job.face !== null) { FACE = typeof job.face === 'number' ? job.face : HEAD.FC.findIndex(f => f.name === job.face); if (!HEAD.FC[FACE]) throw new Error('얼굴형이 없습니다: ' + job.face + ' (있는 것: ' + HEAD.FC.map(f => f.name).join(', ') + ')'); }
   T = headTris(T); }
@@ -26,9 +28,9 @@ if (HEAD) { const H = HEAD; headUpdate(X);
     J: Uint8Array.from({length: H.n}, (_, i) => MESH.PJ[H.I[3*i]]), T: Uint32Array.from(H.T)});
   if (HAIR) { const n = HAIR.X.length / 3, Y = new Float32Array(3 * n); for (let i = 0; i < n; i++) { const q = add(mv(HAIR.A, [HAIR.X[3*i], HAIR.X[3*i+1], HAIR.X[3*i+2]]), HAIR.t); Y[3*i] = q[0]; Y[3*i+1] = q[1]; Y[3*i+2] = q[2]; }
     parts.push({name: 'hair', V: Y, C: HAIR.C, groups: HAIR.groups, J: new Uint8Array(n).fill(IDX['head']), T: HAIR.T}); } }
-return {parts, joints: S.P, checks: checks().out, muscle: MUSC, fat: FAT, face: HEAD && HEAD.FC[FACE] ? HEAD.FC[FACE].name : null};
+return {parts, joints: S.P, checks: checks().out, unwrung, muscle: MUSC, fat: FAT, face: HEAD && HEAD.FC[FACE] ? HEAD.FC[FACE].name : null};
 `;
 const out = new Function('D', 'F', 'job', 'rd', main)(D, F, job, rd);
 const bytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
-const head = {muscle: out.muscle, fat: out.fat, face: out.face, joints: out.joints, checks: out.checks, parts: out.parts.map(p => ({name: p.name, verts: p.V.length / 3, tris: p.T.length / 3, ...(p.groups ? {groups: p.groups} : {})}))};
+const head = {muscle: out.muscle, fat: out.fat, face: out.face, joints: out.joints, checks: out.checks, unwrung: out.unwrung, parts: out.parts.map(p => ({name: p.name, verts: p.V.length / 3, tris: p.T.length / 3, ...(p.groups ? {groups: p.groups} : {})}))};
 fs.writeFileSync(process.argv[3], Buffer.concat([Buffer.from(JSON.stringify(head) + '\n', 'utf8'), ...out.parts.flatMap(p => [bytes(p.V), bytes(p.C), bytes(p.J), bytes(p.T)])]));
