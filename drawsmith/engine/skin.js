@@ -136,6 +136,17 @@ function littleToe(z, out, base, s) {
 }
 // 까치발의 엄지등: 발볼에서 휘며 뿌리에 접힌 골이 서면 엄지가 길고 납작해 보임. 발톱 뒤부터 발등까지 한 줄로 비스듬히 올라가게 채움 (까치발 사진에서 잰 높이)
 const BT_RISE = [[1.9, 1.72], [2.5, 2.15], [3.1, 2.5], [3.9, 2.8], [4.4, 2.95], [4.8, 3.05]], BT_CM = 25.7, BT_CUT = 48, BT_END = 6.6;   // cm: 발끝에서 뒤로 간 거리, 바닥에서의 높이
+// 젖힌 엄지뿌리의 등에서 남는 살이 접힘: 꺾이는 자리에 깊은 골 하나, 발가락 쪽으로 갈수록 얕고 짧은 골. 골 사이의 살은 도톰하게 밀려 오름
+const BT_FOLD = [[5.20, 0.25, 1.9, 0.08], [4.50, 0.24, 1.7, -0.06], [3.90, 0.09, 1.2, 0.12]], BT_SLIT = 0.18;   // cm: 발끝에서 뒤로 간 자리, 깊이, 옆으로 뻗은 반너비, 기울기. 골의 반너비
+function toeFold(z, out, along, across, s) {   // along, across: 점마다 발끝에서 뒤로, 옆으로 간 거리(cm). 살의 법선을 따라 옮겨야 골이 옆면까지 감김
+  const So = MESH.soft; if (!So || !So.ring) return; const {ring, N} = So; for (const i of So.at) N[3*i] = N[3*i+1] = N[3*i+2] = 0;
+  for (let t = 0; t < ring.length; t += 3) { const p = [0, 1, 2].map(k => [0, 1, 2].map(c => out[3*ring[t+k]+c])), n = cross(sub(p[1], p[0]), sub(p[2], p[0])); for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) N[3*ring[t+k]+c] += n[c]; }
+  let mid = 0, c = 0; z.I.forEach((i, n) => { const o = along(i), l = Math.hypot(N[3*i], N[3*i+1], N[3*i+2]); if (z.R[n][0] > 0.75 && o > 3.8 && o < 5 && N[3*i+1] > 0.85 * l) { mid += across(i); c++; } }); mid /= c || 1;   // 등의 가운데
+  const move = []; z.I.forEach((i, n) => { const r = z.R[n][0]; if (r < 0.05 || !So.link.has(i)) return; const o = along(i), x = across(i) - mid, l = Math.hypot(N[3*i], N[3*i+1], N[3*i+2]) || 1, up = Math.max(0, Math.min(1, (N[3*i+1] / l + 0.1) / 0.5));
+    let h = 0; for (const [at, deep, half, lean] of BT_FOLD) { const u = (o - at - lean * x + 0.10 * x * x) / BT_SLIT; h += deep * Math.exp(-Math.pow(Math.abs(x) / half, 3)) * (0.45 * Math.exp(-u * u / 6) - Math.exp(-u * u)); }
+    if (Math.abs(h) > 1e-4) move.push([i, h * s * up * Math.min(1, r / 0.5) / BT_CM / l]); });
+  for (const [i, d] of move) for (let k = 0; k < 3; k++) out[3*i+k] += d * N[3*i+k];
+}
 // 젖힌 엄지뿌리의 접힌 골에 빨래판처럼 서는 잔주름을 폄: 이웃한 점의 가운데로 조금씩 당김 (잘게 나눈 메시에서만)
 const BT_CALM = 28;
 function toeCalm(z, out, near, s) {
@@ -145,7 +156,7 @@ function toeCalm(z, out, near, s) {
   for (let c = 0; c < BT_CALM; c++) { const to = []; for (const [i, w] of on) { const L = So.link.get(i), m = [0, 0, 0]; for (const j of L) for (let k = 0; k < 3; k++) m[k] += out[3*j+k] / L.length; to.push([i, m.map((v, k) => (v - out[3*i+k]) * w * s * 0.6)]); } for (const [i, d] of to) for (let k = 0; k < 3; k++) out[3*i+k] += d[k]; }
 }
 // 젖힌 엄지를 당기는 긴엄지폄근의 힘줄은 관절의 오목한 데를 따라 눕지 않고, 엄지 등에서 발등으로 팽팽하게 건너가며 솟음
-const BT_BOW = [[3.1, 2.5], [3.9, 2.95], [4.4, 3.3], [4.8, 3.65], [5.2, 4.0]], BT_WIDE = 1.0;   // cm: 힘줄의 등 높이 (까치발 사진에서 잼), 반너비
+const BT_BOW = [[3.1, 2.5], [3.9, 2.8], [4.4, 3.0], [4.8, 3.15], [5.2, 3.28]], BT_WIDE = 1.0;   // cm: 힘줄의 등 높이 (힘을 뺀 까치발이라 접힌 골 위로 살짝만), 반너비
 function bigToe(z, out, base, s) {
   const mid = (a, b) => { const p = [0, 0]; let c = 0; z.I.forEach((i, n) => { const u = z.U[n][0]; if (z.main[n] === 0 && u >= a && u <= b) { p[0] += out[3*i]; p[1] += out[3*i+2]; c++; } }); return c ? [p[0] / c, p[1] / c] : null; };
   const a = mid(-0.02, 0.04), b = mid(z.end[0] * 0.75, 1); if (!a || !b) return;
@@ -160,6 +171,7 @@ function bigToe(z, out, base, s) {
   z.I.forEach((i, n) => { const r = z.R[n][0], o = tip - x(i); if (r < 0.05 || o < 0 || o > BT_END) return; const t = Math.max(0, Math.min(BT_CUT - 1.001, bin(o))), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), y = (out[3*i+1] - base) * BT_CM, q = Math.max(0, Math.min(1, (y / Math.max(0.5, at(top)) - 0.25) / 0.6));
     const f = Math.min(1, (BT_END - o) / 1.8), e = f * f * (3 - 2 * f), side = (((out[3*i] - a[0]) * d[1] - (out[3*i+2] - a[1]) * d[0]) * BT_CM) / BT_WIDE;   // 발등 쪽 끝에서 스러지지 않으면 긴 발가락의 뿌리에 턱이 섬. side: 힘줄 줄에서 옆으로 떨어진 거리
     out[3*i+1] += s * e * (at(up) * r * r * (3 - 2 * r) + at(bow) * Math.exp(-side * side) * Math.min(1, r / 0.5)) * q * q * (3 - 2 * q) / BT_CM; });
+  toeFold(z, out, i => tip - x(i), i => ((out[3*i] - a[0]) * d[1] - (out[3*i+2] - a[1]) * d[0]) * BT_CM, s);
 }
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
   const Q = SIDES.map(sd => { const k = 'foot.' + sd + '.toes', v = (pose.values || {})[k] ?? AUTO[k] ?? 0; return {sd, on: Math.max(0, Math.min(1, (-v - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])))}; }); if (!Q.some(q => q.on)) return; const Z = toeRays(V);
