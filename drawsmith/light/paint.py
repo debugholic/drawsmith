@@ -23,12 +23,12 @@ from .finish import broad
 from .image import blur, middle, resize, wide
 
 LUMA = np.float32([0.2126, 0.7152, 0.0722])
-PART = {"cuts": [0.2, 0.42, 0.62, 0.82], "tones": [0.08, 0.3, 0.52, 0.76, 0.96], "soft": 0.03, "keep": 0.4, "by": "light", "thin": 0, "range": [3, 88], "even": 0, "bright": 1.15,
+PART = {"cuts": [0.2, 0.42, 0.62, 0.82], "tones": [0.08, 0.3, 0.52, 0.76, 0.96], "soft": 0.03, "keep": 0.4, "by": "light", "thin": 0, "comb": 0, "strand": 0, "range": [3, 88], "even": 0, "bright": 1.15,
         "shade": [[0, [80, 80, 80]], [0.5, [175, 175, 175]], [1, [255, 255, 255]]],
         "vivid": 1.05, "brush": 6.5, "gloss": 0, "gloss_from": 1.15, "gloss_soft": 0, "gloss_rough": 0, "pattern": 0, "line": 1, "fold": 0, "valley": 0, "rim": 0}
 """부분 하나를 칠하는 법의 기본값.
 cuts = 명암을 끊는 자리(0 = 가장 어두운 곳, 1 = 밝은 곳), tones = 끊긴 단마다의 밝기(cuts보다 하나 많음), soft = 단 사이의 무름, keep = 본래의 부드러운 굴곡을 남기는 몫,
-by = 명암을 읽는 곳(light = 받은 빛, color = 바탕색까지 든 밝기. 털처럼 올 하나하나가 명암인 것에 쓴다), thin = 올 사이로 밑이 비치는 성긴 것(1). 밑의 부분에서 올의 색을 걷어 내고, 올 하나하나를 뭉개지 않고 얹는다,
+by = 명암을 읽는 곳(light = 받은 빛, color = 바탕색까지 든 밝기. 털처럼 올 하나하나가 명암인 것에 쓴다), thin = 올 사이로 밑이 비치는 성긴 것(1). 밑의 부분에서 올의 색을 걷어 내고, 올 하나하나를 뭉개지 않고 얹는다, comb = 올의 밝기를 결 따라 고르는 길이(부분 두께의 천분율. by가 color일 때), strand = 고른 뒤에도 남길 낱올의 몫(0~1),
 range = 가장 어두운 곳과 밝은 곳으로 볼 자리(그 부분의 화소를 밝기로 줄 세운 백분율), even = 바탕색의 잔무늬를 지우는 몫(0~1. 땀구멍처럼 그림에서는 얼룩이 되는 것), bright = 바탕색을 밝히는 배수(사진기의 노출처럼, 재질의 본디 색은 눈에 보이는 것보다 어둡다),
 shade = 밝기마다 바탕색에 곱하는 색(0~255), vivid = 색의 짙기, brush = 붓의 크기(부분 두께의 천분율), gloss·gloss_from = 반짝임의 세기와 시작하는 밝기, gloss_soft = 반짝임이 퍼지는 폭(부분 두께의 천분율. 0이면 거울처럼 또렷함),
 gloss_rough = 겉의 잔 굴곡이 반짝임을 깨는 정도(0~1), pattern = 점과 줄무늬처럼 붓질에 뭉개진 바탕무늬를 되살리는 몫(0~1),
@@ -82,6 +82,26 @@ def way_of(p: dict, name: str) -> dict:
 def smooth(a: float, b: float, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
+
+
+def comb(x: np.ndarray, weight: np.ndarray, way: np.ndarray, reach: float) -> np.ndarray:
+    """결을 따라 앞뒤로 reach(화소)만큼 고른다. 결을 가로질러서는 섞지 않아 다발의 갈래가 남는다."""
+    turn = 0.5 * np.arctan2(way[..., 1], way[..., 0])
+    way = np.cos(turn), np.sin(turn)
+    h, w = x.shape
+    y0, x0 = np.mgrid[0:h, 0:w].astype("f4")
+    total, sum_ = (x * weight).astype("f8"), weight.astype("f8")
+    for side in (1, -1):
+        y, xx, dx, dy = y0.copy(), x0.copy(), side * way[0], side * way[1]
+        for i in range(1, max(int(reach), 1) + 1):
+            xx, y = np.clip(xx + dx, 0, w - 1), np.clip(y + dy, 0, h - 1)
+            j, k = np.rint(y).astype(int), np.rint(xx).astype(int)
+            flip = np.where(way[0][j, k] * dx + way[1][j, k] * dy < 0, -1, 1)
+            dx, dy = way[0][j, k] * flip, way[1][j, k] * flip
+            f = weight[j, k] * np.exp(-2 * (i / reach) ** 2)
+            total += x[j, k] * f
+            sum_ += f
+    return (total / np.maximum(sum_, 1e-6)).astype("f4")
 
 
 def steps(v: np.ndarray, cuts, tones, soft: float) -> np.ndarray:
@@ -217,8 +237,8 @@ def lines(q: dict, cells: np.ndarray, shares: np.ndarray, ways: list, level: np.
     return inner, np.clip(blur(np.clip(rim, 0, 1), size) * full * press, 0, 1)
 
 
-def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[str], style: dict, shine: np.ndarray | None = None) -> np.ndarray:
-    """color = 점을 지운 색, cells = 화소마다의 값, shares = 화소마다 부분들이 차지한 몫(0~1, 이름의 차례대로), shine = 겉에서 튄 빛의 색(color에 든 몫). 주면 명암에서 빼고 반짝임으로만 쓴다. 칠한 그림을 준다."""
+def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[str], style: dict, shine: np.ndarray | None = None, way: np.ndarray | None = None) -> np.ndarray:
+    """color = 점을 지운 색, cells = 화소마다의 값, shares = 화소마다 부분들이 차지한 몫(0~1, 이름의 차례대로), shine = 겉에서 튄 빛의 색(color에 든 몫). 주면 명암에서 빼고 반짝임으로만 쓴다. way = 올이 그림 위에서 누운 쪽(각을 두 배 한 코사인과 사인에 덮은 몫을 곱한 것). comb이 쓴다. 칠한 그림을 준다."""
     p = recipe(style)
     ways, (h, w) = [way_of(p, n) for n in names], color.shape[:2]
     shares = shares.astype("f4")
@@ -271,6 +291,13 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
         marks += here * v["pattern"] * (own ** (1 / 2.2) - wide((own ** (1 / 2.2)).astype("f4"), max(sizes[i] / 110, 1.5)))
         if v["by"] == "color":                                           # 올마다의 밝기가 곧 명암이다. 바탕색은 한 가지로 모은다
             bright = brush(np.clip(color, 0, 1) ** (1 / 2.2), here[..., 0] * sizes[i] * v["brush"] / 1000, max(sizes[i] / 400, 0.8)) @ LUMA
+            if v["comb"] and way is not None:                                                # 낱올의 알갱이를 다발의 붓결로 모은다
+                kin = sum(mix[..., j] for j, o in enumerate(ways) if o is v)                                   # 색이 다른 올도 같은 다발이다
+                gray = np.clip(color, 0, 1) ** (1 / 2.2) @ LUMA
+                size_ = thickness(kin)
+                hold = (kin * (kin > 0.3)).astype("f4")
+                soft = comb(gray, hold, blur(way, 1.0), max(size_ * v["comb"] / 1000, 1.5))
+                bright = soft * (1 - v["strand"]) + bright * v["strand"]
             a, b = np.percentile(bright[sure], [2, 98]) if sure.any() else (0, 1)
             tone = np.clip((bright - a) / max(b - a, 1e-4), 0, 1)
             own = np.broadcast_to(np.median(base[sure], 0) if sure.any() else base.mean((0, 1)), base.shape)
@@ -297,6 +324,7 @@ def paint(color: np.ndarray, cells: np.ndarray, shares: np.ndarray, names: list[
         under = spread(np.where(fine[..., None] < 0.7, under, 0), np.where(fine < 0.7, 1, 0).astype("f4"), (2, 6, 18, 54, 162))
         flat = np.stack([blur(shares[..., i], 1.0) if v["thin"] else under[..., i] * np.clip(on, 0, 1) for i, v in enumerate(ways)], -1)
     inner, rim = lines(q, cells, flat, ways, np.clip(level, 0, 1.2), n, thick)
+    inner = inner * (1 - np.clip(blur(fine, 2.5) * 2.5 - 0.5, 0, 1))                                    # 올이 덮은 밑의 경계는 보이지 않는다
     ink = np.float32(q["ink"]) / 255
     inner = (inner * q["strength"])[..., None]
     img = img * (1 - inner) + np.clip(img * ink, 0, 1) * inner

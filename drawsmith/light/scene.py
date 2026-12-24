@@ -48,6 +48,7 @@ LAMP = np.array([1, 0.62, 0.28]) * 420
 """가로등 하나의 빛."""
 SUN_SIZE = math.radians(0.266)
 FAR_EYE = 400.0              # 직교 투영을 흉내 낼 때 물러서는 거리(m). 이만큼 떨어지면 원근 차이가 1/400 아래다
+WAYS = 32                                    # 올이 누운 쪽을 나누는 칸 수
 
 
 def layer(under: dict, over: dict) -> dict:
@@ -246,6 +247,21 @@ class Scene:
             out.append(light.render(camera, width, height, rays, 1, c.get("lens", 0), c.get("focus", 1))[..., 4:7])
         return np.clip(np.concatenate(out, -1)[..., :len(names)], 0, 1), names
 
+    def flow(self, width: int, height: int, camera: list, rays: int = 16) -> np.ndarray:
+        """화소마다 올이 그림 위에서 누운 쪽: (cos 2a, sin 2a) x 덮은 몫. 올에는 앞뒤가 없어 각을 두 배로 한다. shares처럼 엔진에 든 장면은 지워진다."""
+        c = self.d["camera"]
+        seen = self.load({}, True).render(camera, width, height, rays, 1, c.get("lens", 0), c.get("focus", 1))[..., 4:7]
+        return seen[..., :2] * 2 - seen[..., 2:]
+
+    def lean(self, ends: np.ndarray, at: tuple) -> np.ndarray:
+        """토막마다 그림 위에서 누운 쪽의 칸 번호(0~WAYS-1). at = 심은 자리(x, y, z, 각, 크기)."""
+        c, s = math.cos(at[3]), math.sin(at[3])
+        p = ends[:, :6].reshape(-1, 3) @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) * at[4] + at[:3] - self.at
+        far, u, v = np.linalg.solve(np.stack([self.corner, self.across, self.down], 1), p.T)
+        spot = np.stack([u / far * self.size[0], v / far * self.size[1]], 1).reshape(-1, 2, 2)
+        d = spot[:, 1] - spot[:, 0]
+        return np.rint(np.arctan2(d[:, 1], d[:, 0]) / np.pi * WAYS).astype(int) % WAYS
+
     # ---------- 엔진에 넣기
     def table(self, names: list[str], paints: list[str]) -> np.ndarray:
         out = np.zeros(len(names), MAT)
@@ -296,8 +312,8 @@ class Scene:
             shapes = [{"building": building.building, "tree": tree.tree, "car": town.car}[use](**more)]
         return shapes, [(i, *t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for i in range(len(shapes))], lamps
 
-    def load(self, marks: dict | None = None) -> Light:
-        """장면을 엔진에 넣는다. marks = 재질마다 대신 칠할 색. 주면 무늬와 결 없이 그 색만 칠해, 화소마다 어느 재질인지 읽을 수 있다."""
+    def load(self, marks: dict | None = None, ways: bool = False) -> Light:
+        """장면을 엔진에 넣는다. marks = 재질마다 대신 칠할 색. 주면 무늬와 결 없이 그 색만 칠해, 화소마다 어느 재질인지 읽을 수 있다. ways = 올을 누운 쪽마다 다른 색으로 칠한다."""
         shapes, places, lamps = [], [], []
         for i, t in enumerate(self.d["things"]):
             new, at, more = self.put(t, f"things[{i}]")
@@ -321,12 +337,20 @@ class Scene:
             table = np.zeros(len(used), MAT)
             table["color"], table["dark"] = ([marks.get(m, (0, 0, 0)) for m in used] for _ in range(2))
             table["paint"], table["rough"], table["octaves"] = -1, 1, 1
+        if ways:
+            turn, extra = np.arange(WAYS) / WAYS * 2 * np.pi, np.repeat(table[:1], WAYS)
+            extra["color"] = extra["dark"] = np.stack([np.cos(turn) / 2 + 0.5, np.sin(turn) / 2 + 0.5, np.ones(WAYS)], 1)
+            table = np.concatenate([table, extra])
         light.materials(table)
         for color, high, bounds in paints.values():
             light.paint(color, high, bounds)
-        for s in shapes:
+        for i, s in enumerate(shapes):
             if all(isinstance(v, np.ndarray) for v in s.values()):              # 털
-                light.strands(np.concatenate(list(s.values())), np.concatenate([np.full(len(v), used.index(m)) for m, v in s.items()]))
+                ends = np.concatenate(list(s.values()))
+                if ways:
+                    light.strands(ends, len(used) + self.lean(ends, next((p[1:] for p in places if p[0] == i), (0, 0, 0, 0, 1))))
+                    continue
+                light.strands(ends, np.concatenate([np.full(len(v), used.index(m)) for m, v in s.items()]))
                 continue
             bend = None
             if any(r is not None for _, _, r in s.values()):

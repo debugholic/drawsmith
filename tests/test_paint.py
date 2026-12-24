@@ -105,6 +105,15 @@ class Paint(unittest.TestCase):
         off = lambda img: np.abs(img.astype(int) - bare).max(-1)[15:45, 15:45].mean()
         self.assertLess(off(clear), 0.6 * off(stained))
 
+    def test_comb_smooths_along_the_way_only(self):
+        """결 따라서는 알갱이가 고르게 되고, 결을 가로지르는 갈래는 남는다."""
+        noise = np.random.default_rng(1).random((60, 60)).astype("f4") * 0.4
+        x = noise + (np.arange(60) // 6 % 2 * 0.5).astype("f4")                   # 세로로 누운 다발
+        way = np.stack([np.full((60, 60), -1, "f4"), np.zeros((60, 60), "f4")], -1)       # 90도의 두 배
+        out = paint.comb(x, np.ones((60, 60), "f4"), way, 12)[15:45, 15:45]
+        self.assertLess(out.std(0).mean(), 0.45 * x[15:45, 15:45].std(0).mean())
+        self.assertGreater(out.mean(0).std(), 0.9 * x[15:45, 15:45].mean(0).std())
+
     def test_without_is_read_and_defaults_to_nothing(self):
         self.assertEqual(paint.recipe({"paint": {"without": ["down"]}})["without"], ["down"])
         self.assertEqual(paint.recipe({"paint": {}})["without"], [])
@@ -201,6 +210,20 @@ class Commands(unittest.TestCase):
         marks = self.put("t.json", {"format": "drawsmith.touch/1", "size": [80, 60], "marks": [{"do": "line", "path": [[10, 30], [70, 30]], "width": 3, "color": [0, 0, 0]}]})
         self.assertEqual(self.run_cli("touch", a, "--with", marks, "-o", b)[0], 0)
         self.assertLess(np.asarray(Image.open(b))[30, 40].max(), 20)
+
+    def test_flow_reads_how_strands_lie(self):
+        """화면에서 가로로 누운 올과 세로로 선 올의 방향을 읽는다. 놓을 때 돌리고 옮긴 것도 셈한다."""
+        from drawsmith.light.scene import Scene
+
+        scene = Scene(self.put("s.json", {"format": "drawsmith.scene/1", "size": [60, 60], "camera": {"at": [0, -6, 1], "look": [0, 0, 1], "view": 20}, "sky": {"even": 1},
+                                          "things": [{"use": "ground", "material": "concrete", "area": [-9, 9, -9, 9]}]}))
+        across, upright = [[0, -0.5, z, 0, 0.5, z, 0.03, 0.03] for z in np.arange(0.1, 0.6, 0.05)], [[0, y, 0, 0, y, 1, 0.03, 0.03] for y in np.arange(-0.2, 0.2, 0.05)]
+        for ends, want in ((across, 1), (upright, -1)):
+            scene.put = lambda t, where: ([{"concrete": np.float32(ends)}], [(0, 0, 0, 0.7, np.pi / 2, 1, 0.5)], [])
+            way = scene.flow(*scene.view(1, [0, 0, 1, 1]))
+            self.assertGreater((way[..., 0] * want).max(), 0.95)
+            self.assertGreater((way[..., 0] * want).min(), -0.01)
+            self.assertLess(np.abs(way[..., 1]).max(), 0.2)
 
     def test_errors_say_where(self):
         code, info = self.run_cli("paint", "없음.npz", "--style", self.put("y.json", {"format": "drawsmith.style/1"}), "-o", str(self.dir / "a.png"))

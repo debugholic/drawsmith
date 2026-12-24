@@ -93,24 +93,26 @@ def _paint(args) -> dict:
         look = style.load(args.style)
     except style.StyleError as exc:
         raise LightError(exc.message, exc.where or args.style) from None
-    without = paint.recipe(look)["without"]                                                                  # 빛을 뽑기 전에 화풍 파일의 잘못부터 알린다
+    recipe = paint.recipe(look)
+    without = recipe["without"]                                                                  # 빛을 뽑기 전에 화풍 파일의 잘못부터 알린다
     if args.source.lower().endswith(".npz"):
         try:
             z = np.load(args.source)
             color, cells, shares, names = z["color"], z["cells"], z["shares"] / np.float32(255), z["names"].tolist()
         except (OSError, KeyError, ValueError):
             raise LightError("paint --save-cells로 남긴 파일이 아닙니다.", args.source) from None
-        shine, warnings = z["shine"] if "shine" in z.files else None, []
+        shine, way, warnings = *(z[k] if k in z.files else None for k in ("shine", "way")), []
     else:
         scene = Scene(args.source, args.when)
         scene.without = without
         color, cells = shoot(scene, args.rays, args.scale, args.part, "paint")
         shares, names = scene.shares(*scene.view(args.scale, args.part))
+        way = scene.flow(*scene.view(args.scale, args.part)) if any(paint.way_of(recipe, n)["comb"] for n in names) else None
         shares = np.uint8(shares * 255 + 0.5) / np.float32(255)                         # 남긴 값으로 다시 칠해도 같은 그림이 나오게
         shine, warnings = None, scene.warnings()
     if args.save_cells:
-        np.savez(args.save_cells, color=color, cells=cells, shares=np.uint8(shares * 255 + 0.5), names=names)
-    img = paint.paint(color, cells, shares, names, look, shine)
+        np.savez(args.save_cells, color=color, cells=cells, shares=np.uint8(shares * 255 + 0.5), names=names, **({} if way is None else {"way": way}))
+    img = paint.paint(color, cells, shares, names, look, shine, way)
     image.save(args.out, img)
     return {"size": [img.shape[1], img.shape[0]], "parts": names, "warnings": warnings}
 
