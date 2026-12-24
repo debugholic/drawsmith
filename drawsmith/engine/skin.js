@@ -44,7 +44,7 @@ function archSkin(out, V, off, headOf) {
   for (const [sd, g] of Object.entries(S.arch)) Z[sd].I.forEach((i, j) => { const u = [out[3*i] - g.piv[0], out[3*i+1] - g.piv[1], out[3*i+2] - g.piv[2]], r = rodr(g.ax, g.deg * Z[sd].F[j] / R2D, u); for (let k = 0; k < 3; k++) out[3*i+k] = g.piv[k] + r[k]; });
 }
 // 까치발: 뒤꿈치를 들면 발볼 줄이 비스듬해 새끼발가락 쪽이 뜸. 발가락마다 발볼·발가락 배·발끝을 재서 뜬 만큼 내려, 앞꿈치와 다섯 발가락이 모두 바닥에 닿게 함 (뜬 높이는 발허리로 가며 스러짐)
-const TF_DEG = [8, 25], TF_AIR = [0.08, 0.2], TF_BACK = 0.34, TF_TIP = 0.82, TF_PRESS = 0.004, TF_CUT = 7, TF_FULL = 1.4;   // 발가락을 젖힌 각도에 따라 켜짐, 다른 발보다 이만큼 높으면 꺼짐, 발볼 뒤로 스러지는 길이, 발끝으로 보는 자리, 바닥에 눌리는 살(1mm), 발가락 두께를 재는 칸, 두께를 되살리는 한도
+const TF_DEG = [8, 25], TF_AIR = [0.08, 0.2], TF_BACK = 0.34, TF_REACH = 0.62, TF_TIP = 0.82, TF_PRESS = 0.004, TF_CUT = 7, TF_FULL = 1.4;   // 발가락을 젖힌 각도에 따라 켜짐, 다른 발보다 이만큼 높으면 꺼짐, 발볼 뒤로 스러지는 길이, 발끝으로 보는 자리, 바닥에 눌리는 살(1mm), 발가락 두께를 재는 칸, 두께를 되살리는 한도
 function toeRays(V) {   // 쉬는 발에서 정점마다 발가락 줄의 몫(R)과 줄을 따라간 자리(U: 0 발볼, 1 발가락 배)
   const Z = MESH.rays && MESH.rays.V === V ? MESH.rays : (MESH.rays = {V}); if (Z.left) return Z;
   for (const [sd, X] of [['left', 'L'], ['right', 'R']]) {
@@ -57,7 +57,7 @@ function toeRays(V) {   // 쉬는 발에서 정점마다 발가락 줄의 몫(R)
       const r = [0, 0, 0, 0, 0]; let w = 0, wf = 0; for (let k = K * i; k < K * i + K; k++) { const b = MESH.BI[k], q = MESH.BW[k]; if (!q) continue; if (b === foot) wf += q; else if (ray[b] !== undefined) { r[ray[b]] += q; w += q; } }
       if (w + wf < 0.02) continue; const x = V[3*i], y = V[3*i+1], z = V[3*i+2];
       if (wf) { const c = across(x, z) * sg; let j = 0; while (j < 3 && c > C[j+1] * sg) j++; const t = Math.max(0, Math.min(1, (c - C[j] * sg) / ((C[j+1] - C[j]) * sg))); r[j] += wf * (1 - t); r[j+1] += wf * t; }
-      const u = H.map(h => along(x, z, h)); if (Math.max(...u) < -TF_BACK) continue;
+      const u = H.map(h => along(x, z, h)); if (Math.max(...u) < -TF_REACH) continue;
       const m = r.indexOf(Math.max(...r)); if (w > 0.5) { far[m] = Math.max(far[m], u[m]); if (u[m] > 0.04 && y < low[m]) { let b = 0, q = 0; for (let k = K * i; k < K * i + K; k++) if (MESH.BW[k] > q) { q = MESH.BW[k]; b = MESH.BI[k]; } if (b === last[m]) { low[m] = y; pad[m] = u[m]; } } }
       I.push(i); R.push(r); U.push(u); main.push(w + wf > 0.5 ? m : -1); }
     const tip = pad.map((p, j) => Math.max(p + 0.02, p + (far[j] - p) * TF_TIP)), rise = Array(5).fill(Infinity); I.forEach((i, n) => { const m = main[n]; if (m >= 0 && U[n][m] >= tip[m]) rise[m] = Math.min(rise[m], V[3*i+1] - low[m]); });
@@ -84,7 +84,8 @@ function footFine(out) {
 }
 // 발가락을 젖힐 때: 관절 줄 하나에서 꺾지 않고, 발볼 뒤에서 발가락 뿌리까지 둥글게 휨 (발허리뼈 머리를 감아 도는 살). 발가락 줄마다 제 관절을 가운데로 봄
 const TB_FROM = -0.17, TB_TO = -0.03, TB_AX = -0.015, TB_TOP = 0.8, TB_LEAN = [0.6, 1.6], TB_CUT = 32;   // 휘기 시작하는 자리와 다 휜 자리 (발가락 뿌리에서 뒤로. 발허리뼈 머리는 물갈퀴보다 2~3cm 뒤), 축의 높이, 발등 쪽으로 넓어지는 몫 (뒤, 앞)
-const TB_PAD = [0.012, -0.19, 0.05];   // 발볼 살이 뒤아래로 도톰하게 밀리는 만큼, 가운데 자리, 너비 (까치발 사진에 맞춤)
+const TB_PAD = [0.018, -0.17, 0.045];   // 발볼 살이 뒤아래로 도톰하게 밀리는 만큼, 가운데 자리, 너비 (까치발 사진에 맞춤)
+const TB_TUCK = [0.030, -0.33, 0.085];   // 발가락이 젖혀지면 발바닥의 힘줄이 당겨져 발볼 바로 뒤가 오목해짐: 깊이, 가운데 자리, 너비
 // 디딘 발의 발가락은 바닥과 나란히 눕는 각도까지 휨 (정한 값이 조금 모자라거나 넘쳐도). 공중의 발은 정한 값대로
 const toeOn = set => Math.max(0, Math.min(1, (set - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])));
 function toeDown(sd, set) {
@@ -102,7 +103,7 @@ function toeBend(out, V, off, T) {
     for (let c = 0; c < TB_CUT; c++) { const a = th((c + 0.5) / TB_CUT); C.push(C[c] + Math.cos(a) * st); D.push(D[c] + Math.sin(a) * st); }
     z.I.forEach((i, n) => { const r = z.R[n], w = r[0] + r[1] + r[2] + r[3] + r[4]; if (w < 0.5) return; let hy = 0, hz = 0; for (let m = 0; m < 5; m++) { hy += r[m] * H[m][1] / w; hz += r[m] * H[m][2] / w;  }
       hy += TB_AX;
-      const s = V[3*i+2] - hz, e0 = (s - TB_PAD[1]) / TB_PAD[2], low = Math.max(0, Math.min(1, (hy - V[3*i+1]) / 0.05)), pad = Math.abs(e0) > 3 ? 0 : TB_PAD[0] * Math.min(1, deg / 50) * Math.exp(-e0 * e0 / 2) * low * low * (3 - 2 * low), h = V[3*i+1] - hy - pad;
+      const s = V[3*i+2] - hz, e0 = (s - TB_PAD[1]) / TB_PAD[2], low = Math.max(0, Math.min(1, (hy - V[3*i+1]) / 0.05)), e1 = (s - TB_TUCK[1]) / TB_TUCK[2], pad = ((Math.abs(e0) > 3 ? 0 : TB_PAD[0] * Math.exp(-e0 * e0 / 2)) - (Math.abs(e1) > 3 ? 0 : TB_TUCK[0] * Math.exp(-e1 * e1 / 2))) * Math.min(1, deg / 50) * Math.min(1, (w - 0.5) / 0.3) * low * low * (3 - 2 * low), h = V[3*i+1] - hy - pad;
       const wide = TB_TOP * Math.max(0, Math.min(0.17, h)), from = TB_FROM - wide * TB_LEAN[0], L = TB_TO - from + wide * TB_LEAN[1];   // 발등 쪽 살은 더 길게 나누어 휘어 접힌 줄이 서지 않음
       if (s <= from) { if (pad) { const p = mv(F.R, [0, -pad, 0]); for (let j = 0; j < 3; j++) out[3*i+j] += p[j]; } return; }
       const q = (s - from) / L, a = th(q); let c, d;
