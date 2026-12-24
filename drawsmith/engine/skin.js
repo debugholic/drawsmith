@@ -136,18 +136,30 @@ function littleToe(z, out, base, s) {
 }
 // 까치발의 엄지등: 발볼에서 휘며 뿌리에 접힌 골이 서면 엄지가 길고 납작해 보임. 발톱 뒤부터 발등까지 한 줄로 비스듬히 올라가게 채움 (까치발 사진에서 잰 높이)
 const BT_RISE = [[1.9, 1.72], [2.5, 2.15], [3.1, 2.5], [3.9, 2.8], [4.4, 2.95], [4.8, 3.05]], BT_CM = 25.7, BT_CUT = 48, BT_END = 6.6;   // cm: 발끝에서 뒤로 간 거리, 바닥에서의 높이
+// 젖힌 엄지뿌리의 접힌 골에 빨래판처럼 서는 잔주름을 폄: 이웃한 점의 가운데로 조금씩 당김 (잘게 나눈 메시에서만)
+const BT_CALM = 28;
+function toeCalm(z, out, near, s) {
+  const So = MESH.soft; if (!So || !So.ring) return; const on = new Map();
+  if (!So.link) { So.link = new Map(); for (let t = 0; t < So.ring.length; t += 3) for (let k = 0; k < 3; k++) { const i = So.ring[t+k]; if (!So.link.has(i)) So.link.set(i, new Set()); So.link.get(i).add(So.ring[t+(k+1)%3]).add(So.ring[t+(k+2)%3]); } for (const [i, L] of So.link) So.link.set(i, [...L]); }
+  z.I.forEach((i, n) => { const w = near(i) * Math.min(1, z.R[n][0] / 0.4); if (w > 0.01 && So.link.has(i)) on.set(i, w); });
+  for (let c = 0; c < BT_CALM; c++) { const to = []; for (const [i, w] of on) { const L = So.link.get(i), m = [0, 0, 0]; for (const j of L) for (let k = 0; k < 3; k++) m[k] += out[3*j+k] / L.length; to.push([i, m.map((v, k) => (v - out[3*i+k]) * w * s * 0.6)]); } for (const [i, d] of to) for (let k = 0; k < 3; k++) out[3*i+k] += d[k]; }
+}
+// 젖힌 엄지를 당기는 긴엄지폄근의 힘줄은 관절의 오목한 데를 따라 눕지 않고, 엄지 등에서 발등으로 팽팽하게 건너가며 솟음
+const BT_BOW = [[3.1, 2.5], [3.9, 2.95], [4.4, 3.3], [4.8, 3.65], [5.2, 4.0]], BT_WIDE = 1.0;   // cm: 힘줄의 등 높이 (까치발 사진에서 잼), 반너비
 function bigToe(z, out, base, s) {
   const mid = (a, b) => { const p = [0, 0]; let c = 0; z.I.forEach((i, n) => { const u = z.U[n][0]; if (z.main[n] === 0 && u >= a && u <= b) { p[0] += out[3*i]; p[1] += out[3*i+2]; c++; } }); return c ? [p[0] / c, p[1] / c] : null; };
   const a = mid(-0.02, 0.04), b = mid(z.end[0] * 0.75, 1); if (!a || !b) return;
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], x = i => (out[3*i] * d[0] + out[3*i+2] * d[1]) * BT_CM;
   let tip = -Infinity; z.I.forEach((i, n) => { if (z.main[n] === 0 && z.U[n][0] > 0.05) tip = Math.max(tip, x(i)); });
+  toeCalm(z, out, i => { const o = tip - x(i), g = (v, a, b) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }; return g(o, 2.9, 3.7) * g(o, 6.4, 5.4) * g((out[3*i+1] - base) * BT_CM, 1.3, 2.1); }, s);
   const top = Array(BT_CUT).fill(0), bin = o => o / BT_END * BT_CUT - 0.5;
   z.I.forEach((i, n) => { if (z.R[n][0] < 0.75) return; const c = Math.round(bin(tip - x(i))); for (let k = c - 1; k <= c + 1; k++) if (k >= 0 && k < BT_CUT) top[k] = Math.max(top[k], (out[3*i+1] - base) * BT_CM); });
-  const want = o => { const R = BT_RISE; if (o <= R[0][0]) return 0; for (let k = 1; k < R.length; k++) if (o <= R[k][0]) return R[k-1][1] + (R[k][1] - R[k-1][1]) * (o - R[k-1][0]) / (R[k][0] - R[k-1][0]); return R[R.length-1][1]; };
-  let up = top.map((t, c) => Math.max(0, want((c + 0.5) / BT_CUT * BT_END) - t)); for (let k = 0; k < 6; k++) up = up.map((v, c) => (up[Math.max(0, c-1)] + 2 * v + up[Math.min(BT_CUT-1, c+1)]) / 4);
+  const want = (R, o) => { if (o <= R[0][0]) return 0; for (let k = 1; k < R.length; k++) if (o <= R[k][0]) return R[k-1][1] + (R[k][1] - R[k-1][1]) * (o - R[k-1][0]) / (R[k][0] - R[k-1][0]); return R[R.length-1][1]; };
+  const soft = (A, m = 6) => { for (let k = 0; k < m; k++) A = A.map((v, c) => (A[Math.max(0, c-1)] + 2 * v + A[Math.min(BT_CUT-1, c+1)]) / 4); return A; }, lack = R => soft(top.map((t, c) => Math.max(0, want(R, (c + 0.5) / BT_CUT * BT_END) - t)), 14);
+  const up = lack(BT_RISE), bow = lack(BT_BOW).map((v, c) => Math.max(0, v - up[c]));
   z.I.forEach((i, n) => { const r = z.R[n][0], o = tip - x(i); if (r < 0.05 || o < 0 || o > BT_END) return; const t = Math.max(0, Math.min(BT_CUT - 1.001, bin(o))), c = Math.floor(t), at = A => A[c] + (A[c+1] - A[c]) * (t - c), y = (out[3*i+1] - base) * BT_CM, q = Math.max(0, Math.min(1, (y / Math.max(0.5, at(top)) - 0.25) / 0.6));
-    const f = Math.min(1, (BT_END - o) / 1.8);   // 발등 쪽 끝에서 스러지지 않으면 긴 발가락의 뿌리에 턱이 섬
-    out[3*i+1] += s * f * f * (3 - 2 * f) * at(up) * r * r * (3 - 2 * r) * q * q * (3 - 2 * q) / BT_CM; });
+    const f = Math.min(1, (BT_END - o) / 1.8), e = f * f * (3 - 2 * f), side = (((out[3*i] - a[0]) * d[1] - (out[3*i+2] - a[1]) * d[0]) * BT_CM) / BT_WIDE;   // 발등 쪽 끝에서 스러지지 않으면 긴 발가락의 뿌리에 턱이 섬. side: 힘줄 줄에서 옆으로 떨어진 거리
+    out[3*i+1] += s * e * (at(up) * r * r * (3 - 2 * r) + at(bow) * Math.exp(-side * side) * Math.min(1, r / 0.5)) * q * q * (3 - 2 * q) / BT_CM; });
 }
 function toeFloor(out, V) {   // out: 다 지은 살 (제자리에서 고침), V: 쉬는 살
   const Q = SIDES.map(sd => { const k = 'foot.' + sd + '.toes', v = (pose.values || {})[k] ?? AUTO[k] ?? 0; return {sd, on: Math.max(0, Math.min(1, (-v - TF_DEG[0]) / (TF_DEG[1] - TF_DEG[0])))}; }); if (!Q.some(q => q.on)) return; const Z = toeRays(V);
