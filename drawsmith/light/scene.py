@@ -236,6 +236,14 @@ class Scene:
         x = (0.5 - np.arctan2(d[..., 1], d[..., 0]) / (2 * np.pi)) % 1 * img.shape[1] - 0.5
         return image.read(img, x, np.arccos(np.clip(d[..., 2], -1, 1)) / np.pi * img.shape[0] - 0.5, wrap_x=True)
 
+    def shares(self, width: int, height: int, camera: list, rays: int = 16) -> tuple[np.ndarray, list[str]]:
+        """(화소마다 재질들이 차지한 몫 0~1, 재질 이름). 빨강·초록·파랑에 재질을 하나씩 맡겨 셋씩 뽑는다. load를 부른 뒤에 쓰며, 엔진에 든 장면은 지워진다."""
+        names, out, c = list(self.used), [], self.d["camera"]
+        for i in range(0, len(names), 3):
+            light = self.load({n: np.eye(3)[k] for k, n in enumerate(names[i:i + 3])})
+            out.append(light.render(camera, width, height, rays, 1, c.get("lens", 0), c.get("focus", 1))[..., 4:7])
+        return np.clip(np.concatenate(out, -1)[..., :len(names)], 0, 1), names
+
     # ---------- 엔진에 넣기
     def table(self, names: list[str], paints: list[str]) -> np.ndarray:
         out = np.zeros(len(names), MAT)
@@ -286,7 +294,8 @@ class Scene:
             shapes = [{"building": building.building, "tree": tree.tree, "car": town.car}[use](**more)]
         return shapes, [(i, *t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for i in range(len(shapes))], lamps
 
-    def load(self) -> Light:
+    def load(self, marks: dict | None = None) -> Light:
+        """장면을 엔진에 넣는다. marks = 재질마다 대신 칠할 색. 주면 무늬와 결 없이 그 색만 칠해, 화소마다 어느 재질인지 읽을 수 있다."""
         shapes, places, lamps = [], [], []
         for i, t in enumerate(self.d["things"]):
             new, at, more = self.put(t, f"things[{i}]")
@@ -298,9 +307,14 @@ class Scene:
         used = sorted({m for s in shapes for m in s})
         if lost := [m for m in used if m not in self.mats]:
             raise LightError(f"재질표에 없는 재질: {', '.join(lost)}", "materials")
-        paints = facade.kept([k for k in building.KINDS if f"{k}-wall" in used])
-        light = Light()
-        light.materials(self.table(used, list(paints)))
+        self.used = used
+        paints = facade.kept([k for k in building.KINDS if f"{k}-wall" in used]) if marks is None else {}
+        light, table = Light(), self.table(used, list(paints))
+        if marks is not None:
+            table = np.zeros(len(used), MAT)
+            table["color"], table["dark"] = ([marks.get(m, (0, 0, 0)) for m in used] for _ in range(2))
+            table["paint"], table["rough"], table["octaves"] = -1, 1, 1
+        light.materials(table)
         for color, high, bounds in paints.values():
             light.paint(color, high, bounds)
         for s in shapes:
@@ -310,6 +324,8 @@ class Scene:
             bend = None
             if any(r is not None for _, _, r in s.values()):
                 bend = np.concatenate([np.zeros((len(v), 18)) if r is None else r for _, v, r in s.values()])
+                if marks is not None:
+                    bend = np.where(np.arange(18) >= 9, 1, bend)              # 꼭짓점마다의 색도 지운다
             light.mesh(np.concatenate([t.reshape(-1, 9) for t, _, _ in s.values()]), np.concatenate([np.full(len(v), used.index(m)) for m, (_, v, _) in s.items()]),
                        np.concatenate([v for _, v, _ in s.values()]), bend)
         light.copies([p[0] for p in places], [p[1:] for p in places])

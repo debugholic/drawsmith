@@ -1,0 +1,193 @@
+"""채색과 덧그리기 (ARCHITECTURE.md D-35)."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from drawsmith import cli
+from drawsmith.light import paint, touch
+from drawsmith.light.engine import CELLS, LightError
+
+SIDE = 120
+
+
+def ball(size: int = SIDE, radius: float = 0.38, shine: float = 0.0):
+    """왼쪽 위에서 빛을 받는 공 하나의 (색, 값, 몫, 튄 빛)."""
+    y, x = (np.mgrid[0:size, 0:size] + 0.5) / size - 0.5
+    x, y = x / radius, y / radius
+    on = (x * x + y * y < 1).astype("f4")
+    z = np.sqrt(np.clip(1 - x * x - y * y, 0, 1))
+    n = np.stack([x, -z, -y], -1) * on[..., None]
+    light = np.clip(n @ np.float32([-0.5, -0.6, 0.62]), 0, 1) * 0.95 + 0.05
+    base = np.float32([0.5, 0.1, 0.1]) * on[..., None]
+    glare = (np.hypot(x + 0.35, y + 0.35) < 0.18)[..., None] * np.ones(3, "f4") * shine
+    cells = np.zeros((size, size, CELLS), "f4")
+    cells[..., 3], cells[..., 4:7], cells[..., 7:10], cells[..., 11] = on, base, n, np.where(on > 0, 5 - z, 1e6)
+    color = (base * light[..., None] + glare).astype("f4")
+    return color, cells, on[..., None], glare.astype("f4")
+
+
+def style(**part) -> dict:
+    return {"format": "drawsmith.style/1", "paint": {"parts": {"ball": part}}}
+
+
+class Paint(unittest.TestCase):
+    def test_light_becomes_steps_and_lines(self):
+        color, cells, share, _ = ball()
+        img = paint.paint(color, cells, share, ["ball"], style(keep=0)).astype(int)
+        self.assertGreater(img[45, 45].sum(), img[75, 80].sum() + 60)             # 빛을 받는 쪽이 밝다
+        self.assertTrue((img[2, 2] == 255).all())                                 # 종이
+        edge = int(SIDE * (0.5 - 0.38))
+        self.assertLess(img[60, edge - 1:edge + 2].sum(-1).min(), img[60, edge + 8].sum())
+        np.testing.assert_array_equal(img, paint.paint(color, cells, share, ["ball"], style(keep=0)))
+
+    def test_shade_and_names_come_from_the_style(self):
+        color, cells, share, _ = ball()
+        blue = [[0, [0, 0, 255]], [1, [0, 0, 255]]]
+        named = paint.paint(color, cells, share, ["ball"], style(shade=blue))[60, 60]
+        other = paint.paint(color, cells, share, ["cube"], style(shade=blue))[60, 60]
+        self.assertEqual(named[0], 0)
+        self.assertGreater(other[0], 60)
+        p = paint.recipe({"paint": {"parts": {"b*": {"brush": 1}, "ball": {"brush": 2}, "*": {"brush": 3}}}})
+        self.assertEqual([paint.way_of(p, n)["brush"] for n in ("ball", "box", "cup")], [2, 1, 3])
+
+    def test_contrast_keeps_the_ends(self):
+        v = np.float32([0, 0.3, paint.MIDDLE, 0.8, 1])
+        out = paint.harden(v, 2)
+        np.testing.assert_allclose(out[[0, 2, 4]], v[[0, 2, 4]], atol=1e-6)
+        self.assertLess(out[1], 0.3)
+        self.assertGreater(out[3], 0.8)
+
+    def test_rough_skin_spreads_the_glare(self):
+        color, cells, share, glare = ball(shine=1.5)
+        look = lambda **m: paint.paint(color, cells, share, ["ball"], style(gloss=0.9, **m), glare).astype(int).sum(-1)
+        none, sharp, soft = paint.paint(color, cells, share, ["ball"], style(), glare).astype(int).sum(-1), look(), look(gloss_soft=40)
+        self.assertGreater((sharp - none).max(), 200)
+        self.assertLess((soft - none).max(), (sharp - none).max())                # 약해지고
+        self.assertGreater(((soft - none) > 6).sum(), ((sharp - none) > 6).sum())  # 넓어진다
+
+    def test_pattern_survives_the_brush(self):
+        color, cells, share, _ = ball()
+        spots = np.zeros((SIDE, SIDE), bool)
+        spots[50:70:6, 50:70:6] = True
+        for a in (color, cells[..., 4:7]):
+            a[spots] *= 0.3
+        gap = lambda **m: (lambda v: v[46:74, 46:74].mean() - v[spots].mean())(paint.paint(color, cells, share, ["ball"], style(brush=30, **m)).astype(float).mean(-1))
+        self.assertGreater(gap(pattern=1), gap() + 3)
+
+    def test_spots_go_and_lines_stay(self):
+        v = np.ones((40, 40), "f4")
+        v[10:12, 10:12], v[25, 5:35] = 0, 0
+        out = paint.unspot(v, 6)
+        self.assertEqual(out[10, 10], 1)
+        self.assertEqual(out[25, 20], 0)
+
+    def test_same_width_for_any_size(self):
+        small, big = (paint.thickness(ball(s)[2][..., 0]) / s for s in (120, 240))
+        self.assertAlmostEqual(small, big, delta=0.02)
+        self.assertAlmostEqual(big, 0.76, delta=0.04)                             # 둥근 것은 지름
+
+    def test_bad_styles(self):
+        for d, where in (({}, "paint"), ({"paint": {"line": {"wide": 1}}}, "paint.line"), ({"paint": {"parts": {"a": {"cuts": [0.5]}}}}, "paint.parts.a"),
+                         ({"paint": {"parts": {"*": {"by": "x"}}}}, "paint.parts.*.by")):
+            with self.assertRaises(LightError) as e:
+                paint.recipe(d)
+            self.assertEqual(e.exception.where, where)
+
+
+class Touch(unittest.TestCase):
+    def setUp(self):
+        self.img = np.zeros((100, 100, 4), "f4")
+        self.img[20:80, 20:80] = [0.8, 0.8, 0.8, 1]
+
+    def do(self, *marks, img=None, size=(100, 100)) -> np.ndarray:
+        return touch.touch(self.img if img is None else img, {"size": size, "marks": list(marks)})
+
+    def test_heal_takes_the_color_around(self):
+        self.img[50, 25:75, :3] = 0
+        out = self.do({"do": "heal", "path": [[24, 50], [76, 50]], "width": 6})
+        self.assertGreater(out[50, 30:70, :3].min(), 0.72)
+
+    def test_push_moves_the_edge(self):
+        out = self.do({"do": "push", "from": [[80, 22], [80, 50], [80, 78]], "to": [[80, 22], [86, 50], [80, 78]], "reach": 14})
+        self.assertGreater(out[50, 83, 3], 0.7)
+        self.assertEqual(self.img[50, 83, 3], 0)
+        self.assertAlmostEqual(float(out[50, 30, 3]), 1, places=3)
+
+    def test_line_stays_inside_unless_told(self):
+        line = {"do": "line", "path": [[5, 50], [95, 50]], "width": 4, "color": [255, 0, 0], "ends": 0}
+        self.assertEqual(self.do(line)[50, 10, 3], 0)
+        out = self.do({**line, "outside": True})
+        self.assertGreater(out[50, 10, 3], 0.9)
+        self.assertGreater(out[50, 10, 0], 0.9)
+
+    def test_fill_from_another_place_and_scale(self):
+        self.img[20:40, 20:80, :3] = [0, 0, 1]
+        mark = {"do": "fill", "shape": [[40, 60], [60, 60], [60, 70], [40, 70]], "source": [[22, 22], [78, 22], [78, 38], [22, 38]]}
+        self.assertGreater(self.do(mark)[65, 50, 2] - self.do(mark)[65, 50, 0], 0.8)
+        twice = np.repeat(np.repeat(self.img, 2, 0), 2, 1)
+        self.assertGreater(self.do(mark, img=twice)[130, 100, 2] - self.do(mark, img=twice)[130, 100, 0], 0.8)
+
+    def test_curve_passes_through_points(self):
+        p = [[0, 0], [10, 2], [12, 20], [40, 22]]
+        c = touch.curve(p)
+        for q in p:
+            self.assertLess(np.linalg.norm(c - q, axis=1).min(), 1e-6)
+
+    def test_errors(self):
+        with self.assertRaises(LightError):
+            self.do(size=(100, 50))
+        with self.assertRaises(LightError) as e:
+            self.do({"do": "heal", "path": [[500, 500], [520, 520]], "width": 3})
+        self.assertEqual(e.exception.where, "marks[0]")
+
+
+class Commands(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def put(self, name: str, d) -> str:
+        (self.dir / name).write_text(json.dumps(d), encoding="utf-8")
+        return str(self.dir / name)
+
+    def run_cli(self, *args) -> tuple[int, dict]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main([*args, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def test_scene_to_paint_to_touch(self):
+        scene = self.put("s.json", {"format": "drawsmith.scene/1", "size": [80, 60], "rays": 8, "camera": {"at": [0, -6, 1.6], "look": [0, 0, 0.6], "view": 30},
+                                    "sky": {"sun": [35, 230]}, "materials": {"red": {"color": [0.6, 0.05, 0.05]}},
+                                    "things": [{"use": "ground", "material": "concrete", "area": [-9, 9, -9, 9]}, {"use": "boxes", "material": "red", "items": [[0, 0, 0.6, 1.2, 1.2, 1.2]]}]})
+        look, npz, a, b = self.put("y.json", style()), str(self.dir / "v.npz"), str(self.dir / "a.png"), str(self.dir / "b.png")
+        code, info = self.run_cli("paint", scene, "--style", look, "-o", a, "--save-cells", npz)
+        self.assertEqual((code, sorted(info["parts"])), (0, ["concrete", "red"]))
+        z = np.load(npz)
+        share = z["shares"][..., z["names"].tolist().index("red")]
+        self.assertGreater(share.max(), 250)
+        self.assertLess(share[0].max(), 5)
+        self.assertEqual(self.run_cli("paint", npz, "--style", look, "-o", b)[0], 0)
+        self.assertEqual(Path(a).read_bytes(), Path(b).read_bytes())
+        marks = self.put("t.json", {"format": "drawsmith.touch/1", "size": [80, 60], "marks": [{"do": "line", "path": [[10, 30], [70, 30]], "width": 3, "color": [0, 0, 0]}]})
+        self.assertEqual(self.run_cli("touch", a, "--with", marks, "-o", b)[0], 0)
+        self.assertLess(np.asarray(Image.open(b))[30, 40].max(), 20)
+
+    def test_errors_say_where(self):
+        code, info = self.run_cli("paint", "없음.npz", "--style", self.put("y.json", {"format": "drawsmith.style/1"}), "-o", str(self.dir / "a.png"))
+        self.assertEqual((code, info["where"]), (1, "paint"))
+        code, info = self.run_cli("touch", "없음.png", "--with", self.put("t.json", {"format": "drawsmith.touch/1", "size": [1, 1], "marks": [{"do": "dance"}]}), "-o", "x.png")
+        self.assertEqual((code, info["where"]), (1, "marks[0]"))
+
+
+if __name__ == "__main__":
+    unittest.main()
