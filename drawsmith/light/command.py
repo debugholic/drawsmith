@@ -1,4 +1,4 @@
-"""`light`, `skins`(ARCHITECTURE.md D-27), `paint`(D-35) 명령. cli.py는 여기로 넘기기만 한다."""
+"""`light`, `skins`(ARCHITECTURE.md D-27), `paint`, `touch`(D-35) 명령. cli.py는 여기로 넘기기만 한다."""
 from __future__ import annotations
 
 import json
@@ -38,6 +38,11 @@ def add_parsers(sub) -> None:
     s.add_argument("--scale", type=float, default=1.0, metavar="배", help="그림 크기의 배수")
     s.add_argument("--part", type=part_of, default=[0, 0, 1, 1], metavar="x0,y0,x1,y1", help="그림에서 뽑을 자리 (0~1)")
     s.add_argument("--save-cells", metavar="NPZ", help="뽑은 값을 남긴다. 칠하기만 다시 할 때 쓴다")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("touch", help="칠한 그림 위에 덧그리기 (D-35)")
+    s.add_argument("picture", metavar="그림파일")
+    s.add_argument("--with", dest="marks", required=True, metavar="손질파일", help="고칠 것을 차례대로 적은 drawsmith.touch/1")
+    s.add_argument("-o", "--out", required=True, metavar="그림파일")
     s.add_argument("--json", action="store_true")
 
 
@@ -100,12 +105,19 @@ def _paint(args) -> dict:
         scene = Scene(args.source, args.when)
         color, cells = shoot(scene, args.rays, args.scale, args.part, "paint")
         shares, names = scene.shares(*scene.view(args.scale, args.part))
+        shares = np.uint8(shares * 255 + 0.5) / np.float32(255)                         # 남긴 값으로 다시 칠해도 같은 그림이 나오게
         shine, warnings = None, scene.warnings()
     if args.save_cells:
         np.savez(args.save_cells, color=color, cells=cells, shares=np.uint8(shares * 255 + 0.5), names=names)
     img = paint.paint(color, cells, shares, names, look, shine)
     image.save(args.out, img)
     return {"size": [img.shape[1], img.shape[0]], "parts": names, "warnings": warnings}
+
+
+def _touch(args) -> dict:
+    from . import touch
+
+    return touch.run(args.picture, args.marks, args.out)
 
 
 def _skins(args) -> dict:
@@ -142,7 +154,7 @@ def run(args) -> int:
 
     t0 = time.perf_counter()
     try:
-        info = {"light": _light, "skins": _skins, "paint": _paint}[args.command](args)
+        info = {"light": _light, "skins": _skins, "paint": _paint, "touch": _touch}[args.command](args)
     except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
         message, where = getattr(exc, "message", f"값이 형식에 맞지 않습니다 ({type(exc).__name__}: {exc})"), getattr(exc, "where", "")
         if args.json:
