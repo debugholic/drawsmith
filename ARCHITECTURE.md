@@ -338,6 +338,30 @@ Drawsmith는 AI가 명령과 데이터 파일로 쓰는 헤드리스 그림 도�
 - 근육 경계선(표면 굽은 곳의 선)과 얼굴 교체는 다음 작업이다. 메시 얼굴은 스킬이 쓰지 않을 수 있게 `mesh.groups`·면 범위로 고른다.
 - 모듈 `drawsmith/figure/bodymesh.py`(형식 읽기, 변형, 스키닝), `drawsmith/figure/meshline.py`(윤곽선). 단계 I1·I2.
 
+#### D-25 입체 몸은 그림 도구가 만든다: 셈 엔진 하나 (2026-12-22 확정)
+근육, 체지방, 맞닿음, 얼굴, 표정, 머리카락 셈이 자세 편집기의 화면 코드 안에만 있어, 그림 도구는 옛 몸(D-24)밖에 못 그렸다.
+
+| 선택지 | 장점 | 단점 |
+|---|---|---|
+| A. 편집기에서 메시를 내보내 그림 도구가 읽음 | 변경이 가장 작음 | 그릴 때마다 편집기를 열어야 함 |
+| B. 셈을 Python으로 옮겨 적음 | node가 필요 없음 | 같은 셈이 두 벌이라 고칠 때마다 어긋날 수 있음 |
+| **C. 셈만 떼어 엔진 하나로 두고 편집기와 그림 도구가 함께 씀 (채택)** | 고치면 양쪽이 함께 바뀜 | 그림 도구가 node를 부름 |
+
+- 엔진: `drawsmith/engine/` (`solver`·`checks`·`skin`·`muscle`·`contact`·`shape`·`head`.js). 화면 코드를 두지 않는다 (테스트로 지킴). 편집기는 `tools/poseeditor/build.py`가 같은 파일을 이어 붙이고, 그림 도구는 `engine/run.js`를 node로 돌린다.
+- 몸 꾸러미 `drawsmith.figurepack/1`: `build.py`가 만든 폴더 (`pack.json`: 골격·관절 범위·파일 이름, `mesh.json`, 고를 수 있는 `head`·`hair`·`expr`.json). 값은 모두 저장소 밖 자료에서 온다.
+- 명령 `figure`: 자세, 근육량, 체지방, 얼굴형, 카메라 → `drawsmith.figure/1` (json: 카메라, 덩어리 목록. 정점·색·관절·삼각형은 옆의 .npz).
+- 편집기에 보이는 몸과 네 경우(선 자세, 포효, 스트레치 근육 4, 체지방 5)를 정점마다 견주어 차이 0이었다.
+- 엔진은 관절 이름(어깨, 무릎 등)을 안다. 편집기에 있던 셈 그대로이고, 체형·자세 값은 여전히 꾸러미와 자세 파일에만 있다. Python 층은 부위 이름을 모른다 (AC-10 테스트 그대로).
+- 결정성(D-06): 같은 node에서는 같은 결과. node 판이 다르면 삼각함수 끝자리가 다를 수 있어 이미지 회귀의 기준으로는 쓰지 않는다.
+
+#### D-26 입체 몸에서 선 뽑기 (2026-12-22 확정)
+- 명령 `sketch`: `figure` 결과 → 그림 파일의 선. 윤곽(정점 법선이 시선과 직각이 되는 곳을 면 안에서 이어 따라감. 메시 모서리를 쓰는 D-24 `outline`과 달리 톱니가 없음), 골(화면 법선이 모이는 능선), 머리카락(가닥 가운데 선), 어두운 자리와 그늘(짧은 선·빗금).
+- 빗금 방향: 화면에서 한 걸음 옮길 때 법선이 바뀌는 크기를 그때의 입체 걸음 길이로 나눈 값이 가장 큰 쪽, 곧 팔다리를 감는 쪽을 따라 흐른다 (`hatch.follow` 0이면 곧은 빗금).
+- 굵기, 진하기, 문턱, 빛 방향은 설정 파일 `drawsmith.sketch/1`이 정한다. 덩어리마다 다른 값은 `crease.parts`에 덩어리 이름으로 적는다. 도구에는 기본값만 둔다.
+- 덩어리에 `rim`(열린 가장자리의 정점 짝)이나 `lines`(박음선 같은 입체 폴리선)가 있으면 옷의 밑단·깃·박음선을 긋는다(`border`). 다른 덩어리 위에 얹혀 끝나는 자리는 법선을 밑의 면과 이어, 이음선이 명암과 선에 드러나지 않게 한다. `figure`는 옷을 입히지 않는다. 옷은 D-32의 `wear`가 맡는다.
+- 다시 돌리면 지난번에 이 명령이 넣은 선만 바꾼다. 손으로 넣은 선은 그대로다.
+- 채움과 색(D-18)이 생기면 어두운 자리와 그늘을 면으로도 칠할 수 있게 한다.
+
 #### D-27 빛 엔진과 살갗: 사진 같은 그림 (2026-12-23 확정, 스펙 v3.2.0)
 그림에서 중요한 요소가 빛이므로, 입체 몸을 만든 도구가 빛까지 계산한다 (사용자 결정 2026-12-22: 외부 렌더러 대신 직접 구현, 앱 없이 헤드리스). D-24의 메시에 빛과 살갗을 입혀 사진, 명암, 모양 그림을 낸다.
 
@@ -458,7 +482,8 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
-| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py` |
+| figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24), 입체 몸 (D-25), 몸에서 선 뽑기 (D-26) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py`, `figure.py`, `sketch.py` |
+| engine | `drawsmith/engine/` | 몸 셈 (편집기와 함께 씀, JavaScript) (D-25) | `run.js`, `solver.js`, `checks.js`, `skin.js`, `muscle.js`, `contact.js`, `shape.js`, `head.js` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `shape.py`, `image.py`, `command.py` |
 | cloth | `drawsmith/cloth/` | 옷 입히기 (D-32) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `command.py` |
@@ -480,6 +505,8 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith mass <체형 파일> <자세 파일> <덩어리 파일> [--view] [--scale] [--origin \| --fit W H] [--side] -o <폴리곤 파일> [--corners DEG [--merge PX]] --json` | 덩어리 바깥선, 무게중심 (D-17) |
 | `drawsmith curve <선 계획 파일> [-o 선 파일] [--add 그림 파일] [--polygons 파일] [--only 접두어] [--corners DEG [--merge PX]] [--tries] --json` | 선 계획 → 선과 굽음 측정 (D-17) |
 | `drawsmith body <체형 파일> <자세 파일> <몸 파일> [--view] [--scale] [--origin \| --fit W H] [--style] -o <메시 파일> --json` | 몸 메시 자세 (D-24) |
+| `drawsmith figure <꾸러미 폴더> <자세 파일> [--muscle] [--fat] [--face] [--no-hair] [--view \| --yaw] [--pitch] [--look 관절] [--shift X Y] [--scale] [--size W H] -o <몸 파일> --json` | 근육·얼굴·표정·머리카락까지 얹은 입체 몸 (D-25) |
+| `drawsmith sketch <몸 파일> [설정 파일] --add <그림 파일> [--paper] --json` | 입체 몸 → 윤곽·골·머리카락·그늘 선 (D-26) |
 | `drawsmith outline <메시 파일> [--tol H] [--min-px PX] -o <폴리곤 파일> --json` | 메시 보이는 윤곽 폴리선과 실루엣 (D-24) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith light <장면 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--as photo\|drawing\|tone\|shape] [--save-cells NPZ \| --cells NPZ] --json` | 빛을 계산한 그림 (D-27) |
@@ -693,3 +720,16 @@ graph TD
 | 2026-12-21 | 개발 | tools/poseeditor 근육 층: 뼈가 끌고 온 살을 펴는 단계(`skin`)에 점마다의 몫 `W`(0~1, 없으면 전부 1)를 받음. 몫이 0인 자리는 펴지 않고 뼈가 옮긴 그대로 둠. | 총사령관 | 굽힌 손가락이 납작해짐: 손가락처럼 가는 부위까지 넓게 펴서 굽힌 마디 두께가 25~40% 줄었음 |
 | 2026-12-21 | 개발 | tools/poseeditor 맞닿음(contact.js): 마디가 이어지는 관절(팔꿈치·무릎·손목)에서는 미는 힘을 줄이지 않고 `CON_JOIN`(뼈 길이의 0.1)만큼 서로 넘겨 민다. 전에는 두 마디가 관절에서 모두 힘을 줄여, 살이 많은 몸에서 팔꿈치 높이의 몸통 살이 안 밀리고 뿔처럼 남았다. 몸통에서 나오는 첫 마디의 시작(어깨·엉덩이)과 손끝은 전처럼 차츰 줄인다. | 총사령관 | 초고도비만형의 옆구리 살에 뿔 모양이 솟음 |
 | 2026-12-22 | 개발 | tools/poseeditor 근육 층: 팔꿈치·무릎이 접힌 각(`FOLD_DEG` 20°~90°)만큼 그 관절 둘레(위·아래 뼈 몫의 살 가운데 짧은 뼈 길이의 `FOLD_R` 0.8배 안)는 살을 넓게 펴는 세 단계(피부 정리 `skin`, 근육 뒤 다듬기 `mush`, 살이 골을 메우는 견줌 면)를 덜 함(`musFoldW`, 최대 `FOLD_CUT` 1이면 뼈가 옮긴 그대로). 편 자세는 그대로. | 총사령관 | 팔을 접으면 아래팔이 비정상적으로 가늘어지고, 근육·살이 적을 때 팔이 바나나처럼 휨. 넓게 펴는 단계가 접힌 관을 둥글게 깎아 관절 둘레를 안쪽으로 끌어당겼음 (더블 바이셉스 근육량 1에서 팔꿈치 쪽 아래팔 반지름이 편 팔의 0.13에서 0.09로). 고친 뒤 굽힌 팔 굵기가 편 팔과 같음. |
+| 2026-12-22 | 개발 | tools/poseeditor 근육 층: 근육 자료에 `bulk`(근육 칸마다의 둥근 부피)를 받음. 칸 가장자리 0, 가운데가 가장 두꺼운 부피를 가닥이 줄고 는 만큼 부풀리고, `taper`(손목·발목으로 갈수록 덜), `gain`·`tune`(정점마다의 배수, `tune`은 견갑골을 내민 정도 `musProtract`에 따라 두 벌을 섞음), `side`(뒤로 솟는 몫을 옆으로), `push`(이웃 근육 쪽으로 미끄러짐), `seam`·`relax`(칸 사이 잇기)를 따름. 자료에 `bulk`가 없으면 전과 같음. | 총사령관 | 근육량을 올리면 솟은 곳만 더 솟고, 근육끼리 턱이 지며, 랫 스프레드에서 등 가운데가 가로 띠처럼 부풂 |
+| 2026-12-22 | 개발 | tools/poseeditor 근육 층: 맨 마지막 고르기 `musPolish`(`bulk.polish`: 자리 `M`, 횟수, 펴고 되미는 몫, 체지방 구간)와, 잘게 나눈 정점의 값까지 실어 오는 겉모양(`bases[].F`), 16비트로 줄여 온 값(`Fq`·`Gq`·`Dq`·`Lq`)을 받음. | 총사령관 | 잘게 나눈 정점까지 얹은 뒤에 구슬 자국·물결이 남음, 메시 파일 크기 한도 |
+| 2026-12-22 | 개발 | tools/poseeditor 맞닿음(contact.js): 체지방이 많으면 팔을 묻힌 만큼 어깨에서 벌려 그리고(`armsOut`, 자세 값은 그대로, 끄는 공은 보이는 손에 맞춤), 민 몫을 둘레와 고르게 하며(`conEven`), 두 번에 나눠 밂. | 총사령관 | 살찐 몸에서 손이 옆구리 살에 묻히고 맞닿은 살이 구겨짐 |
+| 2026-12-22 | 개발 | tools/poseeditor 검사: 바닥을 짚은 손도 받침으로 세고, 바닥 높이는 뒤꿈치·발볼로만 잼. 미리 넣은 자세(`--preset`)의 `values`(손가락·발가락)를 버리지 않음. | 총사령관 | 한 손을 짚은 스트레치 자세가 「넘어집니다」로 나오고, 편 손이 불러오면 휴식 손으로 돌아감 |
+| 2026-12-22 | 개발 | 예시 몸 파일(spikes/mh/body_example.json) `aim`: 허리·가슴·목 뼈(spine03·spine01·neck01)에 `roll`을 넣어 비틀림을 나눠 받게 함. 코드 변경 없음. | 총사령관 | 몸통을 돌리면 어깨만 돌고 가슴 살은 앞에 남음 (몸통 48도에 대흉근 21도, 고친 뒤 44~49도) |
+| 2026-12-22 | 개발 | tools/poseeditor 발가락 저절로(`autoToes`): 발볼이 바닥에 붙었을 때만이 아니라, 발끝이 바닥에 닿는 만큼 발가락을 젖혀 바닥에 붙임. 뒤꿈치를 들면 발볼 관절이 살 두께(`TOE_PAD` 0.09)만큼 뜨는 것을 셈에 넣고, 젖힘 한도를 60°에서 70°(`TOE_BACK`)로 넓힘. | 총사령관 | 뒷발이 발가락을 편 채 발끝으로 서 있음. 사람은 발끝이 땅에 닿으면 발가락이 꺾임 |
+| 2026-12-22 | 개발 | tools/poseeditor 목·머리를 합친 비틀림 한도(`NECK_TW` 70°, 체형 파일 `neck.rotation_total`로 바꿀 수 있음). 끌 때 멈추고, 넘으면 검사 목록에 나오고, 범위 맞추기로 줄어듦. | 총사령관 | 목 60°와 머리 40°를 따로만 봐서 합쳐 100°까지 돌아가 목이 꼬임 |
+| 2026-12-22 | 개발 | tools/poseeditor 따로 만든 머리 메시(head.js, `build.py --head`): 몸 메시의 머리 대신 그림. 머리뼈를 따라 통째로 움직이고, 목 둘레 띠는 몸 살에 묶여 고개·근육·체지방을 따라감. 이음매는 몸 살의 법선을 받아 밝기가 이어짐. 자료가 없으면 전과 같음. | 총사령관 | 몸 메시의 얼굴을 깎는 것으로는 사람다운 얼굴이 안 나와, 스캔으로 만든 공개 얼굴을 몸 자료를 바꾸지 않고 얹으려고 |
+| 2026-12-22 | 개발 | tools/poseeditor 머리카락(`build.py --hair`, head.js): 가닥 묶음 자료를 받아 머리를 따라 통째로 움직이게 그림. 「머리카락」 단추로 켜고 끔. | 총사령관 | 새 머리에 머리카락과 눈썹이 없어서 |
+| 2026-12-22 | 개발 | tools/poseeditor 얼굴(head.js, `build.py --expr`): 얼굴 고르기(머리 자료의 `faces`), 부위별 움직임 막대와 표정 단추, 눈동자 방향. 값은 자세 파일 `values`의 `face.<이름>`(0~100)과 `face.gazeX`·`face.gazeY`(도)에 저장. 머리카락과 눈썹은 뿌리의 살을 따라감. | 총사령관 | 표정과 연출이 되게 하고, 얼굴형을 골라 쓰려고 |
+| 2026-12-22 | 개발 | tools/poseeditor `build.py --start 근육량,체지방`: 처음 뜨는 몸을 근육 자료를 고치지 않고 정함. | 총사령관 | 처음 뜨는 몸이 너무 평범해서 |
+| 2026-12-22 | 설계·개발 | D-25, D-26: 몸 셈을 편집기 화면 코드에서 떼어 `drawsmith/engine/` 하나로 두고, 그림 도구에 `figure`(입체 몸)와 `sketch`(선 뽑기) 명령을 더함. 편집기는 같은 엔진을 이어 붙여 씀. | 총사령관 | 그림 도구가 스스로 몸을 만들고 그것으로 그리게 하려고 |
+| 2026-12-24 | 개발 | 맥에만 있던 작업을 main에 모음. `sketch`에 열린 가장자리·박음선(`border`)과 덩어리 이음 자리의 법선 잇기, `figure`에서 곧게 편 팔다리의 굽힘 쪽을 굽힘 축에서 구함(`bend_side`), `muscle.js`가 줄인 형식(`Dq`)과 온몸에 거는 고르기(`all`)를 읽음. | 총사령관 | 그림 기능을 한 곳에 모으려고. 곧게 편 팔다리에서 반올림 찌꺼기를 따라 뿌리 관절이 통째로 돌아감 |

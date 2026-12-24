@@ -139,6 +139,30 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--min-px", type=float, default=6.0, metavar="PX", help="이보다 짧은 선은 뺌 (기본 6)")
     s.add_argument("--json", action="store_true")
 
+    s = sub.add_parser("figure", help="꾸러미 폴더 + 자세 → 다 얹은 입체 몸 (D-25)")
+    s.add_argument("pack", metavar="꾸러미폴더", help="tools/poseeditor/build.py가 만든 폴더 (pack.json, mesh.json, ...)")
+    s.add_argument("pose", metavar="자세파일")
+    s.add_argument("--muscle", type=float, metavar="값", help="근육량 (기본: 꾸러미의 처음 값)")
+    s.add_argument("--fat", type=float, metavar="값", help="체지방 (기본: 꾸러미의 처음 값)")
+    s.add_argument("--face", metavar="번호|이름", help="얼굴형")
+    s.add_argument("--no-hair", action="store_true")
+    s.add_argument("--view", metavar="시점")
+    s.add_argument("--yaw", type=float, metavar="DEG", help="시점 이름 대신 수평 각도")
+    s.add_argument("--pitch", type=float, metavar="DEG")
+    s.add_argument("--look", metavar="관절", help="종이 가운데에 둘 관절 (기본: 몸 전체의 가운데)")
+    s.add_argument("--shift", nargs=2, type=float, default=(0.0, 0.0), metavar=("X", "Y"), help="가운데에서 옮길 거리 (px)")
+    s.add_argument("--scale", type=float, metavar="PX", help="1H당 픽셀 (기본: 종이에 몸 전체가 들어가게)")
+    s.add_argument("--size", nargs=2, type=int, default=(1500, 2000), metavar=("W", "H"))
+    s.add_argument("-o", "--out", required=True, metavar="몸파일", help="카메라와 덩어리 목록 (json). 정점은 옆에 .npz로")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("sketch", help="입체 몸(figure) → 윤곽·골·가닥·그늘 선 (D-26)")
+    s.add_argument("figure", metavar="몸파일")
+    s.add_argument("spec", nargs="?", metavar="설정파일", help="drawsmith.sketch/1 (없으면 기본값)")
+    s.add_argument("--add", required=True, metavar="그림파일", help="선을 넣을 그림 파일. 없으면 몸 파일의 종이 크기로 새로 만듦. 다시 돌리면 지난번 선을 바꿈")
+    s.add_argument("--paper", action="store_true", help="새로 만들 때 종이 질감")
+    s.add_argument("--json", action="store_true")
+
     s = sub.add_parser("curve", help="선 파일(drawsmith.curves/1) → 선 + 측정 리포트")
     s.add_argument("spec", metavar="선계획파일")
     s.add_argument("-o", "--out", metavar="선파일", help="만든 선 저장")
@@ -402,6 +426,101 @@ def _run_body(args) -> int:
         i = res["info"]
         print(f"body: 정점 {len(out['vertices'])}개, 면 {i['faces']}개, 맞춘 뼈 {i['aimed']}개, "
               f"변형 목표 {i['targets']}개 → {args.out} ({dt:.2f}초)")
+    return 0
+
+
+def _run_figure(args) -> int:
+    """몸 셈 엔진으로 입체 몸 만들기 (D-25). 성공하면 0, 파일·값 오류면 1."""
+    import time
+
+    import numpy as np
+
+    from drawsmith.figure import figure as fg
+    from drawsmith.geometry.camera import VIEWS, Camera
+    from drawsmith.io.files import skeleton_from_data
+    from drawsmith.skeleton.schema import SkeletonError
+
+    t0 = time.perf_counter()
+    try:
+        folder, pack = fg.load_pack(args.pack)
+        sk = skeleton_from_data(pack["skeleton"])
+        pose = _read_json(args.pose, fg.FigureError, "자세 파일")
+        res = fg.figure(folder, pose, sk, args.muscle, args.fat, args.face, not args.no_hair)
+        view = args.view or (pose.get("camera") or {}).get("view", "front")
+        if view not in VIEWS:
+            raise fg.FigureError(f"모르는 시점입니다: {view!r}. 가능한 값: {', '.join(VIEWS)}", "view")
+        yaw = VIEWS[view][0] if args.yaw is None else args.yaw
+        pitch = VIEWS[view][1] if args.pitch is None else args.pitch
+        joints = dict(zip(res["names"], res["joints"]))
+        if args.look is not None and args.look not in joints:
+            raise fg.FigureError(f"없는 관절입니다: {args.look!r}", "look")
+        cam = Camera(yaw=yaw, pitch=pitch)
+        uv, _ = cam.project(np.concatenate([p["V"] for p in res["parts"]]))
+        lo, hi = uv.min(0), uv.max(0)
+        W, H = args.size
+        scale = args.scale or 0.92 * min(W / (hi[0] - lo[0]), H / (hi[1] - lo[1]))
+        mid = cam.project(np.asarray(joints[args.look]))[0] if args.look else (lo + hi) / 2
+        origin = [round(float(W / 2 - mid[0] * scale + args.shift[0]), 3), round(float(H / 2 + mid[1] * scale + args.shift[1]), 3)]
+        camera = {"view": view, "yaw": yaw, "pitch": pitch, "target": [0.0, 0.0, 0.0], "scale": round(float(scale), 4), "origin": origin, "size": [W, H]}
+        fg.save(args.out, res, camera)
+    except (fg.FigureError, SkeletonError) as exc:
+        return _fail(args, exc.message, exc.where)
+    except (ValueError, OSError) as exc:
+        return _fail(args, str(exc), "")
+    dt = time.perf_counter() - t0
+    info = {"muscle": res["muscle"], "fat": res["fat"], "face": res["face"], "parts": {p["name"]: len(p["V"]) for p in res["parts"]}, "checks": res["checks"]}
+    if args.json:
+        print(json.dumps({"ok": True, "command": "figure", "camera": camera, "out": args.out, **info, "seconds": round(dt, 3)}, ensure_ascii=False))
+    else:
+        print(f"figure: 근육량 {res['muscle']:g}, 체지방 {res['fat']:g}" + (f", 얼굴 {res['face']}" if res["face"] else "")
+              + ", 정점 " + ", ".join(f"{k} {v}" for k, v in info["parts"].items()) + f" → {args.out} ({dt:.1f}초)")
+        for text, kind in res["checks"]:
+            if kind != "good":
+                print(f"  확인: {text}", file=sys.stderr)
+    return 0
+
+
+def _run_sketch(args) -> int:
+    """입체 몸에서 선을 뽑아 그림 파일에 넣기 (D-26). 성공하면 0, 파일 오류면 1."""
+    import time
+    from collections import Counter
+    from pathlib import Path
+
+    from drawsmith.drawing import document, edit
+    from drawsmith.drawing.document import DrawingError
+    from drawsmith.figure import figure as fg
+    from drawsmith.figure import sketch
+
+    t0 = time.perf_counter()
+    try:
+        parts, camera = fg.load(args.figure)
+        opt = sketch.settings(_read_json(args.spec, sketch.SketchError, "설정 파일") if args.spec else None)
+        strokes = sketch.strokes(sketch.Scene(parts, camera, camera["size"]), opt)
+        layers = sketch.layers(opt)
+        if Path(args.add).exists():
+            doc = document.load(args.add)
+            if [doc["canvas"]["width"], doc["canvas"]["height"]] != list(camera["size"]):
+                raise DrawingError(f"종이 크기가 몸 파일({camera['size'][0]}×{camera['size'][1]})과 다릅니다.", "canvas")
+        else:
+            doc = document.new_drawing(*camera["size"], paper=args.paper)
+        have = {x["id"] for x in doc["layers"]}
+        for x in layers:
+            if x not in have:
+                edit.add_layer(doc, x, True, "layers")
+        doc["strokes"] = [s for s in doc["strokes"] if not (s.get("source") or {}).get("sketch")]
+        edit.add_strokes(doc, strokes, "strokes")
+        document.validate(doc)
+        document.save(doc, args.add)
+    except (fg.FigureError, sketch.SketchError, DrawingError) as exc:
+        return _fail(args, exc.message, exc.where)
+    except (ValueError, OSError) as exc:
+        return _fail(args, str(exc), "")
+    dt = time.perf_counter() - t0
+    n = dict(Counter(s["source"]["note"] for s in strokes))
+    if args.json:
+        print(json.dumps({"ok": True, "command": "sketch", "out": args.add, "strokes": n, "seconds": round(dt, 3)}, ensure_ascii=False))
+    else:
+        print(f"sketch: 선 {len(strokes)}개 (" + ", ".join(f"{k} {v}" for k, v in n.items()) + f") → {args.add} ({dt:.1f}초)")
     return 0
 
 
@@ -1100,6 +1219,10 @@ def main(argv: list[str] | None = None) -> int:
         return _run_body(args)
     if args.command == "outline":
         return _run_outline(args)
+    if args.command == "figure":
+        return _run_figure(args)
+    if args.command == "sketch":
+        return _run_sketch(args)
     if args.command == "sheet":
         return _run_sheet(args)
     if args.command == "wear":
