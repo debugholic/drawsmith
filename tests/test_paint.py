@@ -89,6 +89,111 @@ class Paint(unittest.TestCase):
         self.assertEqual(out[10, 10], 1)
         self.assertEqual(out[25, 20], 0)
 
+    def test_thin_strands_do_not_stain_what_is_under(self):
+        """성긴 올이 섞인 화소도 밑의 면은 올이 없는 곳과 같은 색으로 칠한다. 점무늬의 선도 서지 않는다."""
+        n = 60
+        cells = np.zeros((n, n, 13), "f4")
+        cells[..., 3], cells[..., 8], cells[..., 11] = 1, -1, 3
+        part = np.zeros((n, n), "f4")
+        part[10:50:6, 10:50:6] = 0.5
+        cells[..., 4:7] = (0.5 * (1 - part) + 0.02 * part)[..., None]
+        color, shares = cells[..., 4:7] * 0.8, np.stack([1 - part, part], -1)
+        style = lambda thin: {"paint": {"parts": {"b": {"by": "color", "line": 0, "brush": 0, "thin": thin}}}}
+        bare = paint.paint(color, cells, shares, ["a", "b"], style(1))[30, 31].astype(int)
+        clear = paint.paint(color, cells, shares, ["a", "b"], style(1))
+        off = lambda img: np.abs(img.astype(int) - bare).max(-1)[15:45, 15:45].mean()
+        self.assertLess(off(clear), 1)
+
+    def test_comb_smooths_along_the_way_only(self):
+        """결 따라서는 알갱이가 고르게 되고, 결을 가로지르는 갈래는 남는다."""
+        noise = np.random.default_rng(1).random((60, 60)).astype("f4") * 0.4
+        x = noise + (np.arange(60) // 6 % 2 * 0.5).astype("f4")                   # 세로로 누운 다발
+        way = np.stack([np.full((60, 60), -1, "f4"), np.zeros((60, 60), "f4")], -1)       # 90도의 두 배
+        out = paint.comb(x, np.ones((60, 60), "f4"), way, 12)[15:45, 15:45]
+        self.assertLess(out.std(0).mean(), 0.45 * x[15:45, 15:45].std(0).mean())
+        self.assertGreater(out.mean(0).std(), 0.9 * x[15:45, 15:45].mean(0).std())
+
+    def test_mass_drops_strays_and_fills_gaps(self):
+        """뭉치면 튀어나온 낱올은 사라져 종이가 드러나고, 덩어리 속의 빈틈은 메워진다."""
+        n = 80
+        part = np.zeros((n, n), "f4")
+        part[20:60, 20:60] = 1
+        part[30:50:7, 30:50:7] = 0
+        part[5:20, 40] = 0.5
+        cells = np.zeros((n, n, 13), "f4")
+        cells[..., 3], cells[..., 8], cells[..., 11] = part, -part, 3 * part
+        cells[..., 4:7] = 0.05 * part[..., None]
+        look = {"paint": {"parts": {"a": {"by": "color", "line": 0, "brush": 0, "mass": 40}}}}
+        img = paint.paint(cells[..., 4:7] * 0.8, cells, part[..., None], ["a"], look)
+        self.assertGreater(img[8:14, 40].min(), 240)
+        self.assertLess(img[30, 30].max(), 200)
+
+    def test_pen_draws_strands_along_the_way(self):
+        """획은 결을 따라 선다. 결과 나란한 쪽보다 가로지르는 쪽에서 밝기가 자주 바뀐다. 키운 종이에 그으면 그림도 커진다."""
+        n = 80
+        part = np.zeros((n, n), "f4")
+        part[15:65, 15:65] = 1
+        cells = np.zeros((n, n, 13), "f4")
+        cells[..., 3], cells[..., 8], cells[..., 11] = part, -part, 3 * part
+        cells[..., 4:7] = 0.2 * part[..., None]
+        way = np.stack([-part, 0 * part, part], -1)                               # 세로로 누운 올
+        look = {"paint": {"parts": {"a": {"by": "color", "line": 0, "brush": 0, "mass": 20, "pen": {"wide": 20, "ink": 1, "vary": 0}}}}}
+        draw = lambda z: paint.paint(cells[..., 4:7] * 0.8, cells, part[..., None], ["a"], look, None, way, z)
+        img = draw(1)[25:55, 25:55].astype(float).mean(-1)
+        self.assertGreater(np.abs(np.diff(img, axis=1)).mean(), 2 * np.abs(np.diff(img, axis=0)).mean())
+        big = draw(2)
+        self.assertEqual(big.shape, (160, 160, 3))
+        self.assertGreater(big[:16].min(), 240)                                   # 덩어리 밖의 종이에는 획이 없다
+        np.testing.assert_array_equal(big, draw(2))
+
+    def test_tip_reaches_down_from_hanging_ends_only(self):
+        n = 100
+        cover = np.zeros((n, n), "f4")
+        cover[20:60, 30:70] = 1
+        way = np.stack([-cover, 0 * cover, cover, cover], -1)                     # 세로로 누웠고 모두 끝에 가깝다
+        white, ink = np.ones((n, n, 3), "f4"), np.zeros((n, n, 3), "f4")
+        p = {**paint.PEN, "tip": 500}
+        img = paint.tufts(white, cover, way, ink, ink, p, 40, 1)[..., 0]
+        self.assertLess(img[64:, :].min(), 0.2)                                   # 아래로 나간다
+        self.assertGreater(img[:18].min(), 0.95)                                  # 위와 옆으로는 나가지 않는다
+        self.assertGreater(img[25:50, :24].min(), 0.95)
+        way[..., 3] = 0                                                           # 뿌리 쪽이면 긋지 않는다
+        np.testing.assert_array_equal(paint.tufts(white, cover, way, ink, ink, p, 40, 1), white)
+
+    def test_edge_is_heavy_above_and_light_below(self):
+        color, cells, share, _ = ball()
+        img = paint.paint(color, cells, share, ["ball"], style(line=0, edge={"wide": 60, "under": 0.2, "ink": [0, 0, 0]}), zoom=2).astype(int).sum(-1)
+        top, low = int(2 * SIDE * (0.5 - 0.38)), int(2 * SIDE * (0.5 + 0.38))
+        dark = lambda y: (img[y - 8:y + 8, SIDE] < 120).sum()
+        self.assertGreater(dark(top), 2)
+        self.assertLess(dark(low), dark(top))
+
+    def test_light_through_a_seam_is_not_a_part(self):
+        """한 화소에만 옅게 새어 든 뒤의 것은 메우고, 여러 화소에 걸친 것은 둔다."""
+        color, cells, share, _ = ball()
+        shares = np.concatenate([share, 0 * share], -1).astype("f4")
+        shares[60, 60], shares[66:78, 60] = (0.94, 0.06), (0.7, 0.3)
+        ways = [paint.way_of(paint.recipe(style()), "ball")] * 2
+        _, _, out = paint.sealed(color, cells, shares, ways)
+        np.testing.assert_allclose(out[60, 60], [1, 0], atol=1e-6)
+        np.testing.assert_allclose(out[71, 60], [0.7, 0.3], atol=1e-6)
+
+    def test_sleek_leaves_what_strands_do_not_cover(self):
+        from drawsmith.light import strands
+
+        color = np.random.default_rng(2).random((40, 40, 3)).astype("f4")
+        way = np.zeros((40, 40, 3), "f4")
+        way[:, 20:] = [-1, 0, 1]
+        p = {"comb": 200, "strand": 0, "deep": 1}
+        out = strands.sleek(color, way, p)
+        np.testing.assert_allclose(out[:, :18], color[:, :18], atol=1e-6)
+        self.assertLess(out[10:30, 22:].std(0).mean(), 0.6 * color[10:30, 22:].std(0).mean())
+        self.assertIs(strands.sleek(color, way, {**p, "comb": 0}), color)
+
+    def test_without_is_read_and_defaults_to_nothing(self):
+        self.assertEqual(paint.recipe({"paint": {"without": ["down"]}})["without"], ["down"])
+        self.assertEqual(paint.recipe({"paint": {}})["without"], [])
+
     def test_same_width_for_any_size(self):
         small, big = (paint.thickness(ball(s)[2][..., 0]) / s for s in (120, 240))
         self.assertAlmostEqual(small, big, delta=0.02)
@@ -181,6 +286,29 @@ class Commands(unittest.TestCase):
         marks = self.put("t.json", {"format": "drawsmith.touch/1", "size": [80, 60], "marks": [{"do": "line", "path": [[10, 30], [70, 30]], "width": 3, "color": [0, 0, 0]}]})
         self.assertEqual(self.run_cli("touch", a, "--with", marks, "-o", b)[0], 0)
         self.assertLess(np.asarray(Image.open(b))[30, 40].max(), 20)
+
+    def test_flow_reads_how_strands_lie(self):
+        """화면에서 가로로 누운 올과 세로로 선 올의 방향을 읽는다. 놓을 때 돌리고 옮긴 것도 셈한다."""
+        from drawsmith.light.scene import Scene
+
+        scene = Scene(self.put("s.json", {"format": "drawsmith.scene/1", "size": [60, 60], "camera": {"at": [0, -6, 1], "look": [0, 0, 1], "view": 20}, "sky": {"even": 1},
+                                          "things": [{"use": "ground", "material": "concrete", "area": [-9, 9, -9, 9]}]}))
+        across, upright = [[0, -0.5, z, 0, 0.5, z, 0.03, 0.03] for z in np.arange(0.1, 0.6, 0.05)], [[0, y, 0, 0, y, 1, 0.03, 0.03] for y in np.arange(-0.2, 0.2, 0.05)]
+        for ends, want in ((across, 1), (upright, -1)):
+            scene.put = lambda t, where: ([{"concrete": np.float32(ends)}], [(0, 0, 0, 0.7, np.pi / 2, 1, 0.5)], [])
+            scene.made.clear()
+            way = scene.flow(*scene.view(1, [0, 0, 1, 1]))
+            self.assertGreater((way[..., 0] * want).max(), 0.95)
+            self.assertGreater((way[..., 0] * want).min(), -0.01)
+            self.assertLess(np.abs(way[..., 1]).max(), 0.2)
+        chain = [[x / 10, 0, 0.5, (x + 1) / 10, 0, 0.5, 0.03, 0.03] for x in range(-5, 5)]                    # 왼쪽이 뿌리인 올 하나
+        scene.put = lambda t, where: ([{"concrete": np.float32(chain + chain)}], [(0, 0, 0, 0, 0, 1, 0)], [])
+        scene.made.clear()
+        way = scene.flow(*scene.view(1, [0, 0, 1, 1]))
+        late = np.where(way[..., 2] > 0.9, way[..., 3], np.nan)
+        col = np.nanmean(late[:, np.isfinite(late).any(0)], 0)
+        self.assertLess(col[:3].mean(), 0.2)
+        self.assertGreater(col[-3:].mean(), 0.8)
 
     def test_errors_say_where(self):
         code, info = self.run_cli("paint", "없음.npz", "--style", self.put("y.json", {"format": "drawsmith.style/1"}), "-o", str(self.dir / "a.png"))

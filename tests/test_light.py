@@ -512,6 +512,22 @@ class Light(unittest.TestCase):
             code, text = run("light", self.scene(things=things), "-o", self.out(), "--json")[:2]
             self.assertEqual((code, json.loads(text)["where"]), (1, "things[1].locks" + where), more)
 
+    def test_locks_follow_a_turned_head(self):
+        """돌리고 옮긴 메시에 frame을 적으면 획도 같은 만큼 돌아간다."""
+        from drawsmith.light import body
+
+        m, a = ball(24, 32), np.radians(25)
+        r, to = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]), np.array([0.3, 0.1, -0.2])
+        thing = {"unit": .1, "locks": self.LOCKS}
+        still = body.build(m, thing, "")[1]
+        v = (np.array(m["vertices"]) @ r.T + to).tolist()
+        moved = body.build({**m, "vertices": v}, {**thing, "frame": {"turn": r.tolist(), "move": to.tolist()}}, "")[1]
+        for k in still:
+            want = np.concatenate([body.turned(np.stack([s[:, 0], s[:, 2], -s[:, 1]], -1) @ r.T + to * .1) for s in (still[k][:, :3],)])
+            np.testing.assert_allclose(moved[k][:, :3], want, atol=2e-4)
+        with self.assertRaises(LightError):
+            body.build(m, {**thing, "frame": {"turn": [[1, 0], [0, 1]], "move": [0, 0, 0]}}, "")
+
     def test_white_fibres_give_back_all_light(self):
         """빛을 먹지 않는 올은 사방이 고르게 밝은 곳에서 받은 만큼 돌려준다."""
         scene = S.Scene(self.scene(materials={"lock0": {"color": [1, 1, 1]}}))

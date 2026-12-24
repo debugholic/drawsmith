@@ -89,6 +89,28 @@ def packed(c: np.ndarray) -> tuple:
     return c[..., :3], c[..., 9:].mean(1), np.concatenate([c[..., 3:6].reshape(-1, 9), c[..., 6:9].reshape(-1, 9)], 1)
 
 
+def bare(figure: np.ndarray, look, seed: int) -> tuple:
+    """옷 밖으로 드러난 살의 삼각형(자리 9칸, 방향 9칸, m) → 엔진에 넣을 모양. look = 살갗. 없으면 재질의 색 그대로 둔다."""
+    color, feel = np.ones((len(figure), 9)), np.zeros((len(figure), 4))
+    if look is not None and len(figure):
+        c, f = skin.body(figure[:, :9].reshape(-1, 3).astype(float) * 100, seed, skin.who(look))
+        color, feel = c.reshape(-1, 9), f.reshape(-1, 3, 4).mean(1)
+    return figure[:, :9], feel, np.c_[figure[:, 9:], color]
+
+
+def frame_of(thing: dict, size: float, where: str) -> tuple[np.ndarray, np.ndarray]:
+    """세워 지은 메시를 옮긴 (회전, 옮김 cm). 장면 좌표. 머리카락의 각은 세운 모양에서 재므로, 자세를 잡은 머리에는 이것이 있어야 획이 따라온다."""
+    f = thing.get("frame", {"turn": np.eye(3), "move": [0, 0, 0]})
+    try:
+        r, to = np.array(f["turn"], float), np.array(f["move"], float)
+        if r.shape != (3, 3) or to.shape != (3,) or np.abs(r @ r.T - np.eye(3)).max() > 1e-3:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise LightError('frame은 {"turn": 회전 3x3, "move": [x, y, z]}로 적습니다.', f"{where}.frame") from None
+    m = turned(np.eye(3))                                                # 행마다 메시의 축이 가는 장면의 쪽
+    return m.T @ r @ m, turned(to) * size * 100
+
+
 def kept(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
     """build의 결과를 `$DRAW_WORK/light/`에 남겨 두고 다시 쓴다. 메시, 장면의 그 항목, 이 폴더의 코드가 모두 같을 때만 같은 것으로 본다."""
     code = b"".join(f.read_bytes() for f in sorted(Path(__file__).parent.glob("*.py")))
@@ -149,9 +171,12 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
     scalp = None
     if "locks" in thing:
         want = locks.check(thing["locks"], f"{where}.locks")
-        grown = locks.Locks(p, n, q, turned(np.array(want["center"], float)) * size * 100, want)
-        strands = {**strands, **grown.shapes()}
+        r, to = frame_of(thing, size, where)                             # 세운 자리에서 심고 자세 잡은 자리로 옮긴다
+        want = {**want, "wind": list(np.array(want["wind"], float) @ r)}
+        grown = locks.Locks((p - to) @ r, n @ r, q, turned(np.array(want["center"], float)) * size * 100, want)
+        strands = {**strands, **{k: np.c_[s[:, :3] @ r.T + to, s[:, 3:6] @ r.T + to, s[:, 6:]] for k, s in grown.shapes().items()}}
         under, on = grown.bare()
+        under = under @ r.T + to
         scalp = shape.cut(corners(q, under / 100, n, np.ones_like(p), np.zeros((len(p), 4))), corners(q, on[:, None])[..., 0])[0]
     full = corners(q, p / 100, n, color, feel)
     wear, flesh = corners(q, wear[:, None])[..., 0], corners(q, flesh[:, None])[..., 0]

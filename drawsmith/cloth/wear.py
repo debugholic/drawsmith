@@ -6,6 +6,7 @@ import json
 import numpy as np
 
 from . import fabric, garment, line, mesh, review
+from .carry import Carry
 from .drape import drape
 from .figure import Figure, dress, outward, push
 from .garment import GarmentError
@@ -40,10 +41,18 @@ def worn_in(g: dict, s: Sewn) -> np.ndarray:
     return out
 
 
-def wear(path, body, size: float | None = None, over: list = ()) -> tuple[dict, dict]:
-    """(파일에 담을 배열, 보고). over = 먼저 입힌 옷 파일들. 그 자세의 몸 위에 겹쳐 입는다."""
+def wear(path, body, size: float | None = None, over: list = (), start=None, was=None, still: bool = False) -> tuple[dict, dict]:
+    """(파일에 담을 배열, 보고). over = 먼저 입힌 옷 파일들. 그 자세의 몸 위에 겹쳐 입는다.
+    start = 몸이 was의 자세일 때 입힌 이 옷. 살과 함께 옮긴 자리에서 셈을 이어 하므로, 늘어뜨린 팔처럼 옷본을 두르는 데 걸리는 것이 있어도 된다. still이면 옮기기만 한다."""
     g = garment.read(path)
+    if (start is None) != (was is None) or (still and start is None):
+        raise GarmentError("--from과 --was는 함께 적습니다. --still에도 둘이 있어야 합니다.", "--from")
     h, f, stance = size or g["size"], g["fabric"], g["wear"].get("stance")
+    if start is not None:
+        old = open_(start)
+        carry = Carry(Figure(was, g["rig"]), Figure(body, g["rig"]))
+        if still:
+            return moved(g, carry.whole(old), Figure(body, g["rig"]), over)
     s, fig = sew(g, h), Figure(body, g["rig"])
     if any(p.data["on"] == "fork" for p in s.panels):
         stance = stance or {}
@@ -57,7 +66,12 @@ def wear(path, body, size: float | None = None, over: list = ()) -> tuple[dict, 
         fig.under.append((z["drape_x"].astype(float), z["drape_t"]))
     if stance is not None:
         fig.stance(stance)
-    x = dress(s, fig)
+    if start is None:
+        x = dress(s, fig)
+    elif len(old["drape_x"]) != s.count:
+        raise GarmentError("--from의 옷이 이 옷 파일을 같은 size로 입힌 것이 아닙니다.", str(start))
+    else:
+        x = carry(old["drape_x"])
     field = fig.field(x.min(0) - .12, x.max(0) + .12, g["wear"].get("memory", {}))
     outward(s, x, field)
     kind = held(g, s)
@@ -84,6 +98,18 @@ def wear(path, body, size: float | None = None, over: list = ()) -> tuple[dict, 
     out["body"] = fig.bare([(flat, s.faces.astype(np.int64)), *((v, t.astype(np.int64)) for v, t in fig.under)])
     report |= {"triangles": sum(len(v) for k, v in out.items() if k.startswith("tri:")), "threads": sum(len(v) for k, v in out.items() if k.startswith("ends:"))}
     return out, report
+
+
+def moved(g: dict, out: dict, fig: Figure, over: list) -> tuple[dict, dict]:
+    """옮기기만 한 옷의 (배열, 보고). 드러난 살만 새 자세에서 다시 고른다."""
+    clothes = [(out["drape_x"].astype(float), out["drape_t"].astype(np.int64))]
+    for path in over:
+        z = open_(path)
+        clothes.append((z["drape_x"].astype(float), z["drape_t"].astype(np.int64)))
+    if (stance := json.loads(str(out["stance"]))) is not None:
+        fig.stance(stance)
+    out["body"] = fig.bare(clothes)
+    return out, {"warnings": [], "triangles": sum(len(v) for k, v in out.items() if k.startswith("tri:")), "threads": sum(len(v) for k, v in out.items() if k.startswith("ends:"))}
 
 
 def open_(path):
