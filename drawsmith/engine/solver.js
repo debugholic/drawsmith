@@ -118,5 +118,17 @@ function solve(pose) {
     } else if (i in ikAims) cons = [ikAims[i]];
     W[i] = cons ? aim(Wp, cons, g.twist || 0, FR[i]) : mm(Wp, localMatrix(FR[i], g));
   }
-  return {P, W, reach};
+  return {P, W, reach, arch: archBend(pose, P, W)};
+}
+// 발등: 자세 values의 foot.<쪽>.arch (도, + 발끝 쪽으로 폄, − 발등 쪽). 발목뼈들이 나눠 움직이는 자리를 한 축으로 보고 발볼·발끝 관절을 그 둘레로 돌림. 살은 skin.js archSkin이 발을 따라 나눠 휨
+const ARCH_AT = 0.45, ARCH_LOW = 0.4;   // 축의 자리: 발목에서 발볼까지의 앞뒤 몫, 발목에서 발볼 높이까지의 위아래 몫
+function archBend(pose, P, W) {
+  const out = {};
+  for (const s of ['left', 'right']) {
+    const deg = (pose.values || {})['foot.' + s + '.arch'], k = IDX['ankle.' + s], big = IDX['ball_big.' + s], small = IDX['ball_small.' + s]; if (!deg || k === undefined || big === undefined || small === undefined) continue;
+    const b = mul(add(OFF[big], OFF[small]), 0.5), ax = mv(W[k], unit([b[2], 0, -b[0]])), piv = add(P[k], mv(W[k], [b[0] * ARCH_AT, b[1] * ARCH_LOW, b[2] * ARCH_AT])), Q = axisAngle(ax, deg), flat = {};
+    for (const q of ['ball_big', 'ball_small', 'toe']) { const i = IDX[q + '.' + s]; if (i === undefined) continue; flat[N[i]] = P[i]; P[i] = add(piv, mv(Q, sub(P[i], piv))); W[i] = mm(Q, W[i]); }
+    out[s] = {deg, ax, piv, flat};   // flat: 휘기 전의 자리 (발 뼈의 방향은 이것으로 정함)
+  }
+  return out;
 }
