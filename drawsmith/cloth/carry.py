@@ -56,9 +56,10 @@ class Carry:
 
     def whole(self, z) -> dict:
         """입힌 옷 파일의 겉면, 실, 부속을 통째로 옮긴다. 천 셈은 다시 하지 않는다."""
-        out = {k: z[k] for k in z.files}
+        names = z.files if hasattr(z, "files") else list(z)
+        out = {k: z[k] for k in names}
         out["drape_x"] = self(z["drape_x"]).astype("f4")
-        for k in z.files:
+        for k in names:
             if k.startswith("tri:"):
                 r = "round:" + k[4:]
                 p, same = np.unique(z[k].reshape(-1, 3), axis=0, return_inverse=True)

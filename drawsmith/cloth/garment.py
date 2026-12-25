@@ -13,12 +13,13 @@ KEYS = {"format", "title", "rig", "fabric", "size", "seconds", "panels", "seams"
 PANEL = {"on", "roof", "face", "fold", "edges", "outline", "inner", "outer", "top", "shift"}
 WEAR = {"fade", "stretched", "fit", "memory", "stance", "spots", "creases"}
 """fade 물 빠짐, fit 몸에 맞게 줄어든 정도 {조각: [[높이, 줄어든 몫], …]}, stretched 늘어난 자리, memory 천이 기억하는 불룩함, stance 갈래를 벌리고(open) 들었다 내린(lift) 뒤 서는 자세(rest)"""
-RIG = {"fork": {"joints", "reach", "root_band", "bend_band", "seat", "soft", "bulge", "share", "floor"}, "trunk": {"joint", "reach", "drop", "half"}, "tube": {"joints", "start"}}
+RIG = {"fork": {"joints", "reach", "root_band", "bend_band", "seat", "soft", "bulge", "share", "floor"}, "trunk": {"joint", "reach", "drop", "half"}, "tube": {"joints", "start", "other"}}
+LOOSE = {"other"}            # 적지 않아도 되는 항목
 """두르기 파일(`drawsmith.rig/1`)의 항목. 몸의 부위와 치수는 도구가 갖지 않고 이 파일이 적는다.
-fork 두 갈래로 갈라진 몸, trunk 몸통, tube 몸통에서 뻗은 것 하나. 길이는 m."""
-ITEMS = {"hold": {"panel", "along", "wide", "pin", "stiff"}, "ridges": {"panel", "along", "high", "wide", "open", "above", "below", "worn", "rib", "lap", "under"},
+fork 두 갈래로 갈라진 몸, trunk 몸통, tube 몸통에서 뻗은 것 하나(joints는 뿌리에서 끝까지 차례대로 둘 이상, other는 거울 짝의 관절). 길이는 m."""
+ITEMS = {"hold": {"panel", "along", "wide", "pin", "stiff", "apart"}, "ridges": {"panel", "along", "high", "wide", "open", "above", "below", "worn", "rib", "lap", "under"},
          "stitches": {"panel", "along", "at", "thread", "above", "below", "kind", "under"}, "tacks": {"panel", "from", "to", "wide", "thread", "lift"},
-         "patches": {"panel", "top", "bottom", "high", "material", "rows", "lines", "worn", "tacks", "puff", "open", "thread", "lines_thread"},
+         "patches": {"panel", "top", "bottom", "high", "material", "rows", "lines", "worn", "tacks", "puff", "open", "stiff", "thread", "lines_thread"},
          "studs": {"panel", "at", "kind", "size", "material", "lift"}, "bumps": {"panel", "at", "size", "high", "worn"},
          "cuffs": {"panel", "hem", "seam", "inner", "high", "selvedge", "thread"}}
 NEED = {"hold": ("panel", "along"), "ridges": ("panel", "along"), "stitches": ("panel", "along"), "tacks": ("panel", "from", "to"), "patches": ("panel", "top", "bottom"),
@@ -62,7 +63,7 @@ def read(path) -> dict:
     for k, keys in RIG.items():
         if k in r:
             known(r[k], keys, f"rig.{k}")
-            need(r[k], sorted(keys), f"rig.{k}")
+            need(r[k], sorted(keys - LOOSE), f"rig.{k}")
     d["rig"] = r
     return d
 
