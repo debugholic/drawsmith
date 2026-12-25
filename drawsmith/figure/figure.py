@@ -85,15 +85,15 @@ def load_pack(folder):
     return folder, pack
 
 
-def figure(folder, pose: dict, sk, muscle=None, fat=None, face=None, hair: bool = True) -> dict:
-    """→ {"parts": [{"name", "V", "C", "J", "T"}], "names", "joints", "checks", "muscle", "fat", "face"}."""
+def figure(folder, pose: dict, sk, muscle=None, fat=None, face=None, hair: bool = True, unwring: bool = True) -> dict:
+    """→ {"parts": [{"name", "V", "C", "J", "T"}], "names", "joints", "checks", "unwrung", "muscle", "fat", "face"}."""
     folder, pack = load_pack(folder)
     node = shutil.which("node")
     if node is None:
         raise FigureError("node를 찾지 못했습니다. 몸 셈 엔진은 node로 돌립니다.")
     if isinstance(face, str) and face.lstrip("-").isdigit():
         face = int(face)
-    job = {"pack": str(folder.resolve()), "pose": editor_pose(pose, sk), "muscle": muscle, "fat": fat, "face": face, "hair": hair}
+    job = {"pack": str(folder.resolve()), "pose": editor_pose(pose, sk), "muscle": muscle, "fat": fat, "face": face, "hair": hair, "unwring": unwring}
     with tempfile.TemporaryDirectory() as tmp:
         jf, of = Path(tmp) / "job.json", Path(tmp) / "out.bin"
         jf.write_text(json.dumps(job), encoding="utf-8")

@@ -69,7 +69,7 @@ function conInit() {
 }
 // 쉬는 자세의 몸: 팔을 조금 벌린 뼈대(돌림 없음)로 살을 옮긴 것과 그때의 관절 자리. 맞닿음의 '원래 붙은 자리'와 근육 층의 '눌리기 전 넓이'가 이것을 기준으로 봄
 function restEval() {
-  if (MESH.restE) return MESH.restE;
+  if (MESH.restE) return MESH.restE; if (FORM) return MESH.restE = {V: FORM.V, P: FORM.S0.P.map(p => p.slice())};   // 다른 몸은 서 있는 모습이 쉬는 자세
   const kS = S, kP = pose, kR = MESH.rolled, far = (rot, j) => { pose = {rotations: rot}; S = solve(pose); return Math.abs(S.P[IDX[j]][0] - S.P[0][0]); }, rot = {};
   for (const sd of CON_SIDES) for (const [j, e, a] of [['shoulder.' + sd, 'elbow.' + sd, 45]]) {   // 다리는 그대로: 선 자세가 곧 쉬는 자세 (허벅지와 아랫배가 원래 겹친 만큼은 밀지 않음)
     if (IDX[j] === undefined || IDX[e] === undefined) continue;

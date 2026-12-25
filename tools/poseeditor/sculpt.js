@@ -51,7 +51,7 @@ function scLock(i) {   // 젖꼭지 고정: 젖꼭지 표시 정점 둘레(쉬�
 }
 stage.addEventListener('pointerdown', e => {
   if (!scOn || !MESH || !body || e.button === 2 || e.target !== cvs) return;
-  const q = ndc(e); ray.setFromCamera(q.v, cam); const hit = ray.intersectObject(body)[0]; if (!hit) return;
+  const q = ndc(e); ray.setFromCamera(q.v, cam); const hit = ray.intersectObject(body)[0]; if (!hit || hit.face.a >= MESH.total) return;   // 다시 지은 발은 당기지 않음
   e.stopPropagation(); e.preventDefault(); sculptInit();
   const X = geo.attributes.position.array, Nn = geo.attributes.normal.array, p = hit.point, r = +$('sc_r').value, n = MESH.count, sel = [], TS = boneT().TS;
   const f = hit.face, vi = f.a, nt = MESH.total, RC = new Map();
