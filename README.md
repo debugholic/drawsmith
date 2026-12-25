@@ -100,6 +100,20 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 - 묶은 머리는 `"ties": [{"at": [180, 48, 1], "out": [180, 30], "tail": 38}]`로 매듭을 두고, 묶을 획에 `"tie": 1`(매듭의 차례)을 적습니다. `roll`(cm)을 적으면 꼬리를 말아 올리고, `wide`, `full`, `bend`는 조인 굵기, 꼬리의 굵기, 꺾이는 거리입니다.
 - `wind`는 바람이 부는 쪽과 세기(장면 좌표), `wet`은 젖은 정도(0~1), 획의 `curl`은 감기는 반지름(cm)입니다.
 
+## 자세
+
+몸과 따로 지은 얼굴을 같은 뼈로 함께 돌립니다. 돌린 뒤 얼굴 둘레가 지은 모양에서 벗어났으면 그림을 뽑기 전에 멈추고, 몇 mm 벗어났는지 알려 줍니다(D-34).
+
+```
+python3 -m drawsmith pose bones.json turns.json --body body.json --face face.json -o posed
+```
+
+`posed.json`·`posed.npz`(몸), `posed.face.json`·`posed.mesh.json`(얼굴)이 나옵니다. 몸은 `wear --on`에, 얼굴은 장면의 `things`에 그대로 씁니다.
+
+- 뼈 파일(`drawsmith.bones/1`): `bones`(이름, 부모, 도는 자리), `stack`(몸통을 높이로 나누는 자리), `limbs`(뻗은 것의 관절과 살의 번호), `parts`(얼굴이 붙는 뼈, 둘레의 낮은 점과 뒤쪽 점, `ease`, `check`).
+- 돌림 파일(`drawsmith.turns/1`): `turns`에 뼈마다 `yaw`, `pitch`, `roll`(도), `limbs`에 끝이 닿을 자리 `at`과 가운데가 향할 쪽 `pole`.
+- `둘레의 살이 뼈에서 … 벗어났습니다`가 나오면 `parts`의 `ease`를 더 아래로 내립니다.
+
 ## 옷
 
 옷 파일 하나로 옷본, 바느질, 물 빠짐까지 정하고 `wear`로 몸에 입힙니다. 몸 파일에는 관절 자리(`joints`)가 있어야 하고, 어느 관절에 두르는지는 옷 파일의 `rig`가 가리키는 두르기 파일이 정합니다.
@@ -117,8 +131,56 @@ python3 -m drawsmith wear tee.json --on posed.json --from tee.npz --was body.jso
 
 장면에는 `{"use": "garment", "file": "jeans.npz"}`로 놓습니다. 맨 나중에 입힌 옷에 `"body": "재질 이름"`을 적으면 같은 자세의 몸도 함께 놓입니다. 재질은 `materials`에서 `"jeans.fabric"`처럼 이름을 붙여 바꿉니다.
 
-- 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).
+- 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`, `leather`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).
 - 몸을 뚫거나, 너무 당기거나, 바지통에 세로 주름이 서거나, 밑단에 천이 쌓이면 `주의:`로 알려 줍니다.
+
+그림을 뽑기 전에 `fit`으로 입힌 옷을 재고, 틀린 자리는 입힌 채로 표시해 옷본에 되옮깁니다(D-46). 새 옷본으로 다시 입혀 다시 재기를, 틀린 것이 없을 때까지 되풀이합니다.
+
+```
+python3 -m drawsmith fit jacket.json --worn jacket.npz --on body.json --with checks.json                       # 재기만
+python3 -m drawsmith fit jacket.json --worn jacket.npz --on body.json --with checks.json --mark jacket2.json   # 옷본까지 고치기
+```
+
+```json
+{"format": "drawsmith.fit/1", "items": [
+  {"do": "level", "max": 5, "why": "주머니 입구는 땅과 나란하다"},
+  {"do": "upright", "along": ["front.zip"], "from": 0.92, "to": 1.42, "max": 6, "even": 0.035, "apart": [[0.9, 0.08], [1.42, 0.14]]},
+  {"do": "drop", "along": "front.neck", "end": "front.zip", "min": 0.075, "max": 0.11},
+  {"do": "around", "along": ["back.neck"], "up": 0.02, "max": 0.02, "behind": true},
+  {"do": "flat", "along": ["front.hem", "back.hem"], "max": 0.02},
+  {"do": "ease", "panels": ["front", "back"], "open": "front.zip", "at": [1.2], "min": 0.03, "max": 0.32},
+  {"do": "clear", "max": 0.008, "why": "살이나 신발이 천을 뚫었다"}
+]}
+```
+
+- 틀린 것이 있으면 종료 코드가 1이고, 적어 둔 `why`를 함께 보여 줍니다.
+- `clear`는 살과, `--over`로 준 신발이 천을 뚫은 깊이를 잽니다. 소매 끝과 손, 밑단과 신발은 옷마다 꼭 잽니다.
+- 단추를 푼 앞자락은 옷 파일의 `hold`에 `{"panel": "front", "along": "zip", "apart": [[0.8, 0.09], [1.4, 0.14]]}`처럼 높이마다의 너비를 적습니다. 입히는 동안 그 너비로 매만졌다가 놓습니다.
+- 거의 맞은 옷은 `--part 0.5`로 절반씩 옮깁니다. 열린 앞자락은 조금만 지나쳐도 크게 움직입니다.
+
+입힌 옷은 `tailor`로 손질합니다. 손질 파일의 `steps`를 적힌 차례대로 합니다.
+
+```
+python3 -m drawsmith tailor jeans.npz --with worn.json --on body.json --over shoes.npz -o jeans-worn.npz
+```
+
+```json
+{"format": "drawsmith.tailor/1", "rig": "rig.json", "steps": [
+  {"do": "crease", "tubes": [{"panels": ["front", "back"], "along": ["hip", "knee", "ankle"], "acts": [{"flex": [88, -85], "held": [{"along": [0.25, 0.77], "around": [270, 33]}, {"along": [0.96, 1.02], "around": [90, 55]}], "pull": {"by": [-0.01, 0.016, -0.01], "wide": 0.024}, "times": 5, "vary": 9}, {"flex": [48, -60], "weight": 0.3}, {"flex": [7, -5], "bunch": 0.06}]}], "stiff": 0.25, "thick": 0.0075, "fold": 0.019, "straight": 0.035, "wide": 0.0045},
+  {"do": "hang", "held": 0.93, "free": 0.82, "girth": [[0.13, 0.49], [0.44, 0.52], [0.8, 0.69]], "extra": [[0.09, 0], [0.13, 0.03], [0.5, 0.045], [0.66, 0]]},
+  {"do": "fade", "areas": [{"panel": "front", "high": [[0.3, 0], [0.5, 0.5], [0.7, 0.6], [0.8, 0]], "across": [[0, 0], [0.5, 1], [1, 0]]}], "folds": {"high": [[0.1, 0.5], [0.8, 1]]}}
+]}
+```
+
+- `crease`: 옷을 입고 움직인 자국입니다. 통(`tubes`)을 이루는 조각과 그 속의 관절(`along`)을 적고, `acts`에 굽힌 각을 적습니다. 앉고 걷고 선 자세에서 천이 접히는 자리를 셈해 남깁니다. 고양이수염을 손으로 긋지 않습니다. `held`는 앉을 때 깔리거나 팽팽해져 천이 붙들리는 자리, `pull`은 솔기가 모이는 점이 끌려가는 만큼입니다. `times`와 `vary`로 조금씩 다르게 거듭 굽히면 옅은 자국이 여럿 겹칩니다. 천이 두껍고 뻣뻣할수록 `stiff`, `thick`, `fold`, `straight`, `wide`를 키웁니다. 여러 겹이라 접히지 않는 자리는 `layered`에 적습니다.
+- `hang`: 붙든 높이(`held`) 아래를 제 무게로 다시 늘어뜨립니다. 얹힐 신발은 `--over`로 줍니다. `firm`에 옆솔기(`along`)를 적으면 솔기가 곧게 떨어지고, `folded`에 밑단을 적으면 접어 올린 단이 둥글게만 휩니다.
+- `fade`: 넓은 바램(`areas`), 접힌 등의 닳음(`folds`), 실마다 다른 결(`grain`), 솔기를 따라 가늘게 닳은 줄(`seams`)입니다. `folds`에도 `across`를 적어 옆솔기 앞에서 옅어지게 합니다. 자리는 조각의 (안쪽 0 ~ 바깥쪽 1, 높이 m)로 적습니다.
+- `turn`: 단추를 푼 앞자락(`along`)의 위쪽을 `from`부터 위로 갈수록 넓게, 맨 위에서 `wide`(m)만큼 밖으로 말아 젖힙니다. `collar`보다 먼저 적습니다.
+- `collar`: 앞이 열린 목둘레(`along`)에 한 장으로 접히는 깃을 답니다. `stand`는 서는 높이, `leaf`는 접혀 내려오는 길이(m)입니다.
+- `band`: 앞이 열린 목둘레(`along`)에 얇은 골지 띠를 두릅니다. `high`는 띠의 폭(m)입니다.
+- `placket`: 옷본의 트인 가장자리(`slit`)에 두 겹 앞트임과 단추를 답니다. `low`는 아래 끝, `buttons`는 단추의 높이(m), `open`은 위에서부터 푼 단추의 수입니다. `band`보다 먼저 적으면 띠가 앞트임 끝까지 이어집니다.
+- `tuck`: `--over`로 준 바지의 허리 끝선(`into`) 속으로 윗옷을 넣고, 그 위로 살짝 부풀립니다. 바지를 먼저 손질하고, 윗옷을 그 위에서 손질합니다.
+- `core`: 닳은 모서리와 접힌 등에 가죽 속의 색을 비춥니다. 겉은 `skin`, 속은 `core`입니다.
 
 ## 문서
 
