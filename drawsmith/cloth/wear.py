@@ -23,7 +23,27 @@ def held(g: dict, s: Sewn) -> np.ndarray:
         for i in w.items("hold", p):
             for c, _ in w.lines(p, i["along"]):
                 kind[ids[line.near(c, p.points)[0] < i.get("wide", .02)]] = 1 if i.get("pin") else max(2, int(i.get("stiff", 8)))
+        for i in w.items("patches", p):              # 덧댄 자리는 두 겹이라 몸판의 접힘이 그 앞에서 멈춘다
+            if "stiff" in i:
+                on = line.inside(np.concatenate([np.asarray(i["top"], float), np.asarray(i["bottom"], float)[::-1]]), p.points)
+                kind[ids[on]] = np.maximum(kind[ids[on]], int(i["stiff"]))
     return kind
+
+
+def led(g: dict, s: Sewn) -> np.ndarray:
+    """꼭짓점마다 입힌 뒤 손으로 매만져 이끌 가로 자리(m). 열린 앞 끝의 hold에 apart = [[높이, 두 끝의 너비], …]를 적은 자리만 있고 나머지는 NaN이다.
+    풀어 놓은 앞자락은 떨어질 때마다 다른 데 멈춘다. 사람도 옷을 걸치면 앞을 한 번 매만진다. 손은 셈이 끝나기 전에 떠나므로 그 자리에 머물지는 천이 정한다."""
+    out, w = np.full(s.count, np.nan), Work(g, s.panels)
+    for p, ids in zip(s.panels, s.ids):
+        for i in w.items("hold", p):
+            if "apart" not in i:
+                continue
+            z, wide = np.array(sorted(i["apart"]), float).T
+            for c, _ in w.lines(p, i["along"]):
+                far = line.near(c, p.points)[0]
+                on = far < i.get("wide", .02)
+                out[ids[on]] = (-1 if p.mirror else 1) * (np.interp(p.points[on, 1], z, wide) / 2 + far[on])
+    return out
 
 
 def worn_in(g: dict, s: Sewn) -> np.ndarray:
@@ -66,6 +86,9 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
         fig.under.append((z["drape_x"].astype(float), z["drape_t"]))
     if stance is not None:
         fig.stance(stance)
+    whole, kinds = fig.parts, {p.data["on"] for p in s.panels}
+    if "fork" in kinds and "tube" in g["rig"] and "tube" not in kinds:
+        fig.parts = fig.lifted()
     if start is None:
         x = dress(s, fig)
     elif len(old["drape_x"]) != s.count:
@@ -78,7 +101,7 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
     work = {k: f[k] for k in ("weight", "stretch", "shear", "friction", "crease")} | {"stiff": f["bend"] * 1e-6, "seconds": g["seconds"], "space": h, "thick": .0022}
     if fig.fork:
         work |= {k: v for k, v in fig.fork.items() if k != "root_x"}
-    x, report = drape(x, s.faces, s.sheet, kind, worn_in(g, s), field, work)
+    x, report = drape(x, s.faces, s.sheet, kind, worn_in(g, s), field, work, led(g, s))
     if not np.isfinite(x).all():
         raise GarmentError("입히기 셈이 흩어졌습니다. size를 키우거나 천의 stretch를 낮추십시오.", "옷")
     flat = mesh.iron(x, s.faces, s.sheet, kind > 0, f["iron"])
@@ -88,16 +111,32 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
     look = Sewing(g, s.panels, flat, s.faces, s.sheet, s.part, [p.mirror != (p.data.get("face") == "back") for p in s.panels])
     look.everything()
     mats = fabric.materials(f)
-    out = {"format": np.array(FORMAT), "drape_x": np.float32(flat), "drape_t": np.int32(s.faces), "stance": np.array(json.dumps(stance))}
+    if f["look"].get("kind") != "woven":
+        for k in {"fabric", "fabric-back"} & set(look.solids):
+            look.solids[k] = [(a, hide(b)) for a, b in look.solids[k]]
+    out = {"format": np.array(FORMAT), "drape_x": np.float32(flat), "drape_t": np.int32(s.faces), "stance": np.array(json.dumps(stance)),
+           "drape_s": np.float32(s.sheet), "drape_p": np.int16(s.part), "sewn": np.array(sewn(s))}
     for k, v in look.solids.items():
         out[f"tri:{k}"], out[f"round:{k}"] = (np.concatenate([a[i] for a in v]) for i in (0, 1))
     for k, v in look.threads.items():
         e = np.concatenate(v)
         out[f"ends:thread-{k}"] = e[np.isfinite(e).all(1)]
     out["materials"] = np.array(json.dumps({k.split(":")[1]: mats[k.split(":")[1]] for k in out if k.startswith(("tri:", "ends:"))}, ensure_ascii=False))
+    fig.parts = whole
     out["body"] = fig.bare([(flat, s.faces.astype(np.int64)), *((v, t.astype(np.int64)) for v, t in fig.under)])
     report |= {"triangles": sum(len(v) for k, v in out.items() if k.startswith("tri:")), "threads": sum(len(v) for k, v in out.items() if k.startswith("ends:"))}
     return out, report
+
+
+def hide(r: np.ndarray) -> np.ndarray:
+    """짜지 않은 천(가죽)은 색 자리에 옷본의 자리 대신 닳은 만큼 밝아진 배율을 담는다."""
+    worn = r[:, [11, 14, 17]]
+    return np.concatenate([r[:, :9], np.repeat(np.where(worn > 0, 1 + 1.6 * worn, np.exp(np.minimum(worn, 0))), 3, 1)], 1).astype("f4")
+
+
+def sewn(s: Sewn) -> str:
+    """손질(`tailor`)이 쓸 조각의 이름과 가장자리의 꼭짓점."""
+    return json.dumps({"panels": [p.name for p in s.panels], "edges": {f"{p.name}.{k}": ids[v].tolist() for p, ids in zip(s.panels, s.ids) for k, v in p.on.items()}}, ensure_ascii=False)
 
 
 def moved(g: dict, out: dict, fig: Figure, over: list) -> tuple[dict, dict]:
