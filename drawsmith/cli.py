@@ -146,7 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fat", type=float, metavar="값", help="체지방 (기본: 꾸러미의 처음 값)")
     s.add_argument("--face", metavar="번호|이름", help="얼굴형")
     s.add_argument("--no-hair", action="store_true")
-    s.add_argument("--keep-arms", action="store_true", help="어깨에서 꼬인 팔을 풀지 않고 자세 파일 그대로 둠")
+    s.add_argument("--keep-twist", action="store_true", help="많이 꼬인 관절을 풀지 않고 자세 파일 그대로 둠")
     s.add_argument("--view", metavar="시점")
     s.add_argument("--yaw", type=float, metavar="DEG", help="시점 이름 대신 수평 각도")
     s.add_argument("--pitch", type=float, metavar="DEG")
@@ -549,7 +549,7 @@ def _run_figure(args) -> int:
         folder, pack = fg.load_pack(args.pack)
         sk = skeleton_from_data(pack["skeleton"])
         pose = _read_json(args.pose, fg.FigureError, "자세 파일")
-        res = fg.figure(folder, pose, sk, args.muscle, args.fat, args.face, not args.no_hair, not args.keep_arms)
+        res = fg.figure(folder, pose, sk, args.muscle, args.fat, args.face, not args.no_hair, not args.keep_twist)
         view = args.view or (pose.get("camera") or {}).get("view", "front")
         if view not in VIEWS:
             raise fg.FigureError(f"모르는 시점입니다: {view!r}. 가능한 값: {', '.join(VIEWS)}", "view")
@@ -579,7 +579,7 @@ def _run_figure(args) -> int:
         print(f"figure: 근육량 {res['muscle']:g}, 체지방 {res['fat']:g}" + (f", 얼굴 {res['face']}" if res["face"] else "")
               + ", 정점 " + ", ".join(f"{k} {v}" for k, v in info["parts"].items()) + f" → {args.out} ({dt:.1f}초)")
         for u in res["unwrung"]:
-            print(f"  꼬인 {'왼' if u['arm'] == 'left' else '오른'}팔을 풀었습니다: {u['from']}° → {u['to']}°", file=sys.stderr)
+            print(f"  많이 꼬인 {'왼쪽' if u['side'] == 'left' else '오른쪽'} 관절을 풀었습니다: {u['from']}° → {u['to']}°", file=sys.stderr)
         for text, kind in res["checks"]:
             if kind != "good":
                 print(f"  확인: {text}", file=sys.stderr)

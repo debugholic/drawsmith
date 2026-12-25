@@ -16,7 +16,7 @@ ${['checks.js', 'skin.js', 'form.js', 'feet.js', 'muscle.js', 'contact.js', 'sha
 const m = rd(F.mesh); if (F.feet) m.feet = rd(F.feet); meshLoad(m); MUS = musLoad(m.muscle);
 const st = D.start || (MUS && MUS.start) || [1, 1]; MUSC = job.muscle ?? st[0]; FAT = job.fat ?? st[1];
 meshFine(); if (MESH.feet) S = solve(pose);
-const unwrung = []; if (job.unwring !== false) for (const s of SIDES) { const w = armWring(s); if (Math.abs(w) > WRING.bad && unwring(s)) unwrung.push({arm: s, from: Math.round(Math.abs(w)), to: Math.round(Math.abs(armWring(s)))}); }   // 어깨에서 짜인 팔만 풂
+const unwrung = []; if (job.unwring !== false) for (const s of SIDES) { const w = armWring(s); if (Math.abs(w) > WRING.bad && unwring(s)) unwrung.push({side: s, from: Math.round(Math.abs(w)), to: Math.round(Math.abs(armWring(s)))}); }   // 어깨에서 짜인 팔만 풂
 const X = new Float32Array(3 * MESH.all); let T = feetTris(MUS && MUS.fine ? MUS.fine.T : MESH.I); const parts = [];
 if (F.head) { headData(rd(F.head)); if (F.expr) exprData(rd(F.expr)); if (F.hair && job.hair !== false) hairData(rd(F.hair));
   if (job.face !== undefined && job.face !== null) { FACE = typeof job.face === 'number' ? job.face : HEAD.FC.findIndex(f => f.name === job.face); if (!HEAD.FC[FACE]) throw new Error('얼굴형이 없습니다: ' + job.face + ' (있는 것: ' + HEAD.FC.map(f => f.name).join(', ') + ')'); }

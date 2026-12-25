@@ -626,7 +626,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith mass <체형 파일> <자세 파일> <덩어리 파일> [--view] [--scale] [--origin \| --fit W H] [--side] -o <폴리곤 파일> [--corners DEG [--merge PX]] --json` | 덩어리 바깥선, 무게중심 (D-17) |
 | `drawsmith curve <선 계획 파일> [-o 선 파일] [--add 그림 파일] [--polygons 파일] [--only 접두어] [--corners DEG [--merge PX]] [--tries] --json` | 선 계획 → 선과 굽음 측정 (D-17) |
 | `drawsmith body <체형 파일> <자세 파일> <몸 파일> [--view] [--scale] [--origin \| --fit W H] [--style] -o <메시 파일> --json` | 몸 메시 자세 (D-24) |
-| `drawsmith figure <꾸러미 폴더> <자세 파일> [--muscle] [--fat] [--face] [--no-hair] [--keep-arms] [--view \| --yaw] [--pitch] [--look 관절] [--shift X Y] [--scale] [--size W H] -o <몸 파일> --json` | 근육·얼굴·표정·머리카락까지 얹은 입체 몸 (D-25) |
+| `drawsmith figure <꾸러미 폴더> <자세 파일> [--muscle] [--fat] [--face] [--no-hair] [--keep-twist] [--view \| --yaw] [--pitch] [--look 관절] [--shift X Y] [--scale] [--size W H] -o <몸 파일> --json` | 근육·얼굴·표정·머리카락까지 얹은 입체 몸 (D-25) |
 | `drawsmith blend <생김새 파일> -o <메시 파일> --json` | 생김새 → 메시와 장면 항목 (D-36) |
 | `drawsmith resize <몸> --to <치수 파일> [--face <항목 파일>] -o <새 몸> --json` | 몸의 사본을 적어 둔 치수에 맞춤 (D-37) |
 | `drawsmith gauge <몸> --with <기준 파일> [--face <항목 파일>] [--sheet <그림>] --json` | 몸을 기준에 견주어 잼. 벗어나면 종료 코드 4 (D-37) |
