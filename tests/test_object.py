@@ -1,4 +1,4 @@
-"""네 가지 짓는 법으로 만든 사물 (ARCHITECTURE.md D-38)."""
+"""다섯 가지 짓는 법으로 만든 사물 (ARCHITECTURE.md D-38)."""
 from __future__ import annotations
 
 import json
@@ -94,6 +94,44 @@ class Colors(unittest.TestCase):
         v = thing.stops([[0, 0], [0.4, 0], [0.5, 1], [1, 1]], np.linspace(0, 1, 200))
         self.assertGreaterEqual(v.min(), 0)
         self.assertLessEqual(v.max(), 1 + 1e-12)
+
+
+class Nap(unittest.TestCase):
+    def test_nap_lies_along_the_length(self):
+        part = {"make": "tube", "material": "fur", "path": [[0, 0, 0], [0, 0, 10]], "size": [[0, 2, 2], [1, 2, 2]], "nap": "length"}
+        lies: dict = {}
+        with_nap = thing.shapes({"parts": [part]}, "t", lies)
+        go = lies["fur"][:, 3:6]
+        side = np.abs(with_nap["fur"][0][:, :, :2]).max((1, 2)) > 0.005
+        self.assertGreater(np.median(np.abs(go[side, 2]) / np.linalg.norm(go[side], axis=1)), 0.95)
+        bare = thing.shapes({"parts": [{k: v for k, v in part.items() if k != "nap"}]}, "t")
+        np.testing.assert_array_equal(with_nap["fur"][0], bare["fur"][0])                          # 모양은 그대로다
+
+
+class Gather(unittest.TestCase):
+    def setUp(self):
+        a = np.linspace(-1.2, 1.2, 13)
+        self.part = {"make": "gather", "inner": np.stack([np.sin(a), 0 * a, np.cos(a)], 1).tolist(), "outer": np.stack([10 * np.sin(a), 0 * a, 10 * np.cos(a)], 1).tolist(),
+                     "out": [0, -1, 0], "folds": 6, "lift": 1, "deep": 1, "sink": 2}
+
+    def test_folds_rise_and_end_inside(self):
+        v = made(self.part)[0].reshape(-1, 3)
+        far = np.hypot(v[:, 0], v[:, 2])
+        self.assertLess(v[(far > 4) & (far < 6), 1].max(), 0)                                      # 가운데는 모두 솟고
+        self.assertGreater(v[far > 9.5, 1].min(), 0)                                               # 바깥 끝은 밑으로 들어간다
+
+    def test_as_many_ridges_as_written(self):
+        for folds, want in ((6, 6), ([1.4, 0.6, 1.2, 0.8], 4)):
+            rows = thing.gather({**self.part, "folds": folds, "sink": 0}, 0.03)[0][0]
+            y = -rows[len(rows) // 4, 8:-8, 1]
+            y = np.convolve(y, np.ones(15) / 15, "valid")
+            low = (y[1:-1] < y[:-2]) & (y[1:-1] <= y[2:])
+            deep = [i for i in np.flatnonzero(low) if y[max(i - 40, 0):i + 40].max() - y[i + 1] > 0.15]
+            self.assertEqual(len(deep), want - 1, folds)
+
+    def test_loops_must_match(self):
+        with self.assertRaises(LightError):
+            made({**self.part, "inner": self.part["inner"][:-1]})
 
 
 class Files(unittest.TestCase):

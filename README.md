@@ -58,6 +58,13 @@ python3 -m drawsmith light scene.json -o art.png --as drawing                # �
 python3 -m drawsmith paint scene.json --style style.json -o painted.png      # 채색: 색과 붓 굵기는 화풍 파일의 "paint" (D-35)
 python3 -m drawsmith paint scene.json --style style.json --zoom 2 -o big.png  # 두 배로 키운 종이에 가는 붓(pen, edge)의 획을 긋는다
 python3 -m drawsmith touch painted.png --with touch.json -o final.png        # 칠한 그림 위에 덧그리기
+python3 -m drawsmith paint scene.json --style style.json --save-cells v.npz -o painted.png   # 부분의 자리와 받은 빛을 남긴다
+python3 -m drawsmith tidy line.json -o clean.json --jitter 0                 # 뽑은 선 정리: 잇고, 겹선을 빼고, 떨림을 편다 (D-43)
+python3 -m drawsmith link clean.json --with line.link.json --cells cells.npz -o one.json   # 구간을 골라 윤곽마다 한 획으로 다시 긋기 (D-44)
+python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png       # 빈 종이에 선과 번지는 물감으로 그리기 (D-43)
+python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47)
+python3 -m drawsmith paint scene.json --style planes.json --part 0.3,0.1,0.6,0.35 --scale 4 --like v.npz --save-cells f.npz -o face.png   # 한 부분만 크게, 온 그림과 같은 밝기로
+python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"). 온 그림에는 "paste"로 놓는다 (D-48)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
 
@@ -80,7 +87,7 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 ```
 
 - 장면의 `things`에 `{"use": "object", "file": "cup.json", "at": [0, 0, 0], "turn": 30}`으로 놓습니다(D-38).
-- 짓는 법은 넷입니다: `turn`(옆모습 선을 돌림), `tube`(굵기가 변하는 관), `sheet`(얇은 판), `box`(모서리를 굴린 상자). 부분마다 하나씩 골라 조합합니다.
+- 짓는 법은 다섯입니다: `turn`(옆모습 선을 돌림), `tube`(굵기가 변하는 관), `sheet`(얇은 판), `box`(모서리를 굴린 상자), `gather`(쥐거나 묶은 자리로 모인 천의 주름). 부분마다 하나씩 골라 조합합니다.
 - 색의 바뀜은 `tint`, 봉우리는 `ribs`, 고르지 않은 겉은 `dent`로 더합니다. 항목의 뜻은 `drawsmith/light/object.py` 머리글에 있습니다.
 - `line`과 `path`에 같은 점을 두 번 적으면 거기서 꺾입니다.
 

@@ -1,6 +1,6 @@
 """사물 파일(`drawsmith.object/1`) → 빛 엔진의 모양 (ARCHITECTURE.md D-38).
 
-사물마다 코드를 쓰지 않는다. 짓는 법은 넷뿐이고, 무엇을 어떻게 조합해 무엇이 되는지는 파일이 정한다.
+사물마다 코드를 쓰지 않는다. 짓는 법은 다섯뿐이고, 무엇을 어떻게 조합해 무엇이 되는지는 파일이 정한다.
 
     {"format": "drawsmith.object/1", "unit": 0.01,                     파일에 적는 길이의 단위(m). 0.01이면 cm
      "rest": true,                                                     가장 낮은 곳이 바닥(높이 0)에 닿게 놓는다
@@ -9,9 +9,12 @@
        {"make": "turn", "material": "glaze", "line": [[0, 0], [3.8, 0], [3.8, 0], [4, 9]]},           옆모습 선 [축에서 떨어진 거리, 높이]를 돌린다
        {"make": "tube", "material": "glaze", "path": [[4, 0, 7], [6, 0, 5], [4, 0, 2]], "size": [[0, 1.2, 0.8]]},   길을 따라 굵어지고 가늘어지는 관
        {"make": "sheet", "material": "leaf", "path": [...], "size": [[0, 0, 0.1], [0.5, 4, 0.1], [1, 0, 0.1]], "cup": 0.4},  길을 따라 놓인 얇은 판
-       {"make": "box", "material": "paper", "size": [14, 20, 3], "round": 0.2, "puff": [0, 0, 0.1]}]}                    모서리를 굴린 상자
+       {"make": "box", "material": "paper", "size": [14, 20, 3], "round": 0.2, "puff": [0, 0, 0.1]},                      모서리를 굴린 상자
+       {"make": "gather", "material": "cloth", "inner": [...], "outer": [...], "out": [0, -1, 0], "folds": [1.3, 0.7, 1.5], "lift": 3, "deep": 2}]}   한 자리로 모인 천
 
 다른 명령이 이미 지은 겉은 {"make": "net", "material": ..., "rows": [[[x, y, z], ...], ...]}로 그대로 놓는다. 손으로 적는 것이 아니다.
+gather는 쥐거나 묶은 둘레(inner)에서 바깥 둘레(outer)까지 부챗살로 퍼지는 주름이다. 두 둘레는 점의 수가 같고 같은 쪽으로 돈다. out = 주름이 솟는 쪽,
+folds = 주름의 수, 또는 주름마다의 폭(고르지 않아야 천처럼 보인다), lift = 가운데가 솟는 높이, deep = 주름의 깊이, sink = 바깥 끝이 밑의 천 속으로 들어가는 깊이.
 line과 path는 점을 부드럽게 잇는다. 같은 점을 두 번 적으면 거기서 꺾인다.
 size의 줄은 [길에서의 자리 0~1, 폭, 높이]다. 그 사이는 고르게 잇는다. 한 줄이면 굵기가 같다.
 모두에 쓸 수 있는 것:
@@ -21,6 +24,7 @@ size의 줄은 [길에서의 자리 0~1, 폭, 높이]다. 그 사이는 고르�
                    또는 {"spots": 개수, "size": [작은, 큰], "color": [r, g, b], "long": 1}. wave는 경계를 흐트러뜨리는 폭
     dent           [깊이, 크기]. 손으로 만든 것이나 자란 것의 고르지 않은 겉
     step           면 하나의 크기. 무늬가 잘면 줄인다
+    nap            "length"|"around". 결이 누운 쪽. 올을 하나씩 심지 않은 겉도 paint가 이쪽으로 붓을 긋는다. 모양은 그대로다
 """
 from __future__ import annotations
 
@@ -35,9 +39,10 @@ from .shape import grid, unit
 
 FORMAT = "drawsmith.object/1"
 KEYS = {"format", "unit", "rest", "materials", "parts", "name", "note"}
-COMMON = {"make", "material", "at", "turn", "copies", "tint", "dent", "step", "seed", "note"}
-MAKES = {"turn": {"line", "ribs"}, "tube": {"path", "size", "ribs", "up"}, "sheet": {"path", "size", "cup", "up"}, "box": {"size", "round", "puff"}, "net": {"rows"}}
-NEED = {"turn": "line", "tube": "path", "sheet": "path", "box": "size", "net": "rows"}
+COMMON = {"make", "material", "at", "turn", "copies", "tint", "dent", "step", "seed", "nap", "note"}
+MAKES = {"turn": {"line", "ribs"}, "tube": {"path", "size", "ribs", "up"}, "sheet": {"path", "size", "cup", "up"}, "box": {"size", "round", "puff"}, "net": {"rows"},
+         "gather": {"inner", "outer", "out", "folds", "lift", "deep", "sink"}}
+NEED = {"turn": "line", "tube": "path", "sheet": "path", "box": "size", "net": "rows", "gather": "outer"}
 MOST = 1400                                  # 한 방향의 면 수
 WAVES = 40                                   # 고르지 않은 무늬를 만드는 물결의 수
 
@@ -198,6 +203,41 @@ def net(part, step):
     return [p], [(far(p[:, p.shape[1] // 2]), far(p[p.shape[0] // 2]))]
 
 
+def gather(part, step):
+    inner, outer, out = (np.asarray(part[k], float) for k in ("inner", "outer", "out"))
+    if inner.shape != outer.shape or inner.ndim != 2 or inner.shape[1] != 3 or len(inner) < 3 or out.shape != (3,):
+        raise ValueError("inner와 outer는 점의 수가 같은 [x, y, z]의 목록이고, out은 [x, y, z]입니다.")
+    size = np.linalg.norm(np.diff(outer, axis=0), axis=1).sum()
+    n = int(np.clip(size / step, 60, MOST))
+    s, k, room = np.linspace(0, 1, n + 1), np.linspace(0, 1, len(inner)), np.hanning(2 * (n // 14) + 3)
+    pad = len(room) // 2
+
+    def loop(q):
+        q = np.stack([np.interp(s, k, q[:, i]) for i in range(3)], 1)
+        q = np.concatenate([2 * q[:1] - q[pad:0:-1], q, 2 * q[-1:] - q[-2:-pad - 2:-1]])
+        return np.stack([np.convolve(q[:, i], room / room.sum(), "valid") for i in range(3)], 1)
+
+    a, b, out = loop(inner), loop(outer), unit(out)
+    wide = np.asarray(part.get("folds", 8), float)
+    wide = np.ones(int(wide)) if wide.ndim == 0 else wide
+    edge = np.r_[0, np.cumsum(wide)] / wide.sum()
+    at = np.interp(s, edge, np.arange(len(edge)))
+    rng = np.random.default_rng(part.get("seed", 0))
+    tall = np.interp(s, (edge[1:] + edge[:-1]) / 2, rng.uniform(0.6, 1.2, len(wide)))
+    ridge = np.abs(np.sin(np.pi * at))**0.75                                                # 등은 둥글고 골은 좁다
+    lift, deep, sink = part.get("lift", size / 12), part.get("deep", size / 20), part.get("sink", size / 12)
+    long = np.linspace(0, 1, int(np.clip(np.linalg.norm(b - a, axis=1).max() / step, 40, MOST)) + 1)
+    rows, phase = [], rng.uniform(0, 6)
+    for t in long:
+        up = np.sin(np.pi * min(t * 1.05, 1))**0.8
+        bent = np.interp(s + 0.03 * np.sin(3 * t + 9 * s + phase) * t, s, ridge)              # 주름은 곧지 않고 조금씩 휜다
+        fade = (1 - 0.95 * t**1.6) * (0.92 + 0.2 * np.sin(5 * s + phase + t))                  # 바깥으로 가며 풀린다
+        small = 0.15 * np.sin(2.3 * np.pi * at + 4 * t + phase)
+        high = lift * up - sink * t**4 + deep * ((0.2 + 0.8 * up * tall) * bent * fade + small * up)
+        rows.append(a + (b - a) * t + out * high[:, None])
+    return [np.array(rows)], [(long, s)]
+
+
 def facing(p: np.ndarray) -> np.ndarray:
     """늘어선 점마다 면의 방향. 겹쳐 적힌 점은 저마다 제 쪽 면만 따르고, 한 바퀴 돌아 만나는 자리는 하나로 잇는다."""
     q = grid(*p.shape[:2])
@@ -285,6 +325,10 @@ def built(part: dict, unit_: float, where: str) -> np.ndarray:
                 m = facing(p)
                 n = np.where((m * n).sum(-1, keepdims=True) < 0, -m, m)
             f = [x.reshape(-1, 3)[tri] for x in (p, n, color)]
+            if nap := part.get("nap"):
+                side = {"length": 0, "around": 1}[nap]
+                lie, late = np.gradient(p, axis=side), np.broadcast_to(t[:, None] if side == 0 else u, p.shape[:2])
+                f.append(np.stack([p, lie, np.repeat(late[..., None], 3, -1)], -2).reshape(-1, 3, 3)[tri[:, 0]])
             full = np.linalg.norm(np.cross(f[0][:, 1] - f[0][:, 0], f[0][:, 2] - f[0][:, 0]), axis=1) > 1e-12 * big**2
             out.append(np.stack([x[full] for x in f], 1))
     except (TypeError, ValueError, IndexError, KeyError) as exc:
@@ -293,8 +337,12 @@ def built(part: dict, unit_: float, where: str) -> np.ndarray:
     r, at = spin(part.get("turn", [0, 0, 0])), np.array(part.get("at", [0, 0, 0]), float)
     for c in part.get("copies", [{}]):
         s, to = spin(c.get("turn", [0, 0, 0])), np.array(c.get("at", [0, 0, 0]), float)
-        whole.append(np.stack([((f[:, 0] @ r.T + at) @ s.T + to) * unit_, f[:, 1] @ r.T @ s.T, f[:, 2]], 1))
-    return np.concatenate(whole).reshape(-1, 27)
+        put = [((f[:, 0] @ r.T + at) @ s.T + to) * unit_, f[:, 1] @ r.T @ s.T, f[:, 2]]
+        if f.shape[1] > 3:                                                                  # 결: (자리, 누운 쪽, 뿌리에서 떨어진 정도)
+            put.append(np.stack([((f[:, 3, 0] @ r.T + at) @ s.T + to) * unit_, f[:, 3, 1] @ r.T @ s.T, f[:, 3, 2]], 1))
+        whole.append(np.stack(put, 1))
+    f = np.concatenate(whole)
+    return f.reshape(len(f), -1)
 
 
 def check(d, where: str) -> dict:
@@ -307,12 +355,15 @@ def check(d, where: str) -> dict:
     return d
 
 
-def shapes(d: dict, where: str) -> dict:
-    """사물 파일의 내용 → {재질: (삼각형, 면 값, 꼭짓점 방향과 색)}."""
-    groups = {}
+def shapes(d: dict, where: str, naps: dict | None = None) -> dict:
+    """사물 파일의 내용 → {재질: (삼각형, 면 값, 꼭짓점 방향과 색)}. naps를 주면 결이 적힌 부분의 {재질: 삼각형마다 (자리 3, 누운 쪽 3, 뿌리에서 떨어진 정도)}를 담는다(없는 삼각형은 NaN)."""
+    groups, lies = {}, {}
     for i, part in enumerate(d["parts"]):
         f = built(part, d.get("unit", 0.01), f"{where}.parts[{i}]")
-        groups.setdefault(part["material"], []).append(f)
+        groups.setdefault(part["material"], []).append(f[:, :27])
+        lies.setdefault(part["material"], []).append(f[:, 27:34] if "nap" in part else np.full((len(f), 7), np.nan))
+    if naps is not None:
+        naps.update({m: np.concatenate(v) for m, v in lies.items() if any(np.isfinite(k).any() for k in v)})
     out, low = {}, min(f[:, 2:9:3].min() for fs in groups.values() for f in fs) if d.get("rest") else 0
     for m, fs in groups.items():
         f = np.concatenate(fs)

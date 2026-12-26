@@ -10,7 +10,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import building, eyes, face, facade, finish, form, hair, image, locks, scene as S, shape, skin, stroke, town, tree
+from drawsmith.light import body, building, eyes, face, facade, finish, form, hair, image, locks, scene as S, shape, skin, stroke, town, tree
 from drawsmith.light.engine import Light as Engine, LightError, Points, gather
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
@@ -257,6 +257,21 @@ class Light(unittest.TestCase):
         self.assertAlmostEqual(math.degrees(math.atan2(-front[0], -front[1])), 20, delta=0.5)
         out = (parts[2][3] * (clear - c)).sum(1)
         self.assertGreater(out.min(), 0)
+
+    def test_iris_size_and_color(self):
+        c, r, gaze = np.array([3.0, 0, 0]), 1.2, eyes.look(0, 0)
+        wide = lambda **iris: max(np.linalg.norm(v[(t[:, 2] > t[:, 0] * 2)][:, [0, 2]] - [3, 0], axis=1).max(initial=0) for _, v, _, _, t, _ in eyes.build(c, r, gaze, iris={"color": [[0.02, 0.05, 0.4], [0.05, 0.1, 0.8]], **iris}))
+        self.assertGreater(wide(size=1.3), wide() * 1.2)
+
+    def test_posed_turns_faces_and_strands(self):
+        tri = np.random.default_rng(1).random((4, 3, 3)).astype("f4")
+        r, by = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1.0]]), np.array([1, 2, 3.0])
+        faces, strands = body.posed({"a": (tri, 0, np.ones((4, 18), "f4"))}, {"h": np.ones((2, 8), "f4")}, {"turn": r.tolist(), "move": by.tolist()}, "t")
+        np.testing.assert_allclose(faces["a"][0], tri @ r.T + by, atol=1e-6)
+        np.testing.assert_allclose(faces["a"][2][0, :3], r @ np.ones(3), atol=1e-6)
+        np.testing.assert_allclose(strands["h"][0, :3], r @ np.ones(3) + by, atol=1e-6)
+        with self.assertRaises(LightError):
+            body.posed({}, {}, {"turn": [[1, 1, 0], [0, 1, 0], [0, 0, 1]], "move": [0, 0, 0]}, "t")
 
     def test_lids_stay_outside_the_eye(self):
         r, d = np.random.default_rng(5), np.random.default_rng(6).normal(size=(500, 3))

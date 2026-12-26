@@ -507,10 +507,10 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - `gauge`의 재는 법은 넷이다. 둘레(`tape`), 두 점 사이(`apart`), 가운데에서 옆으로 벗어난 거리(`sway`), 능선의 기울기가 도로 누그러진 정도(`swell`). 벗어난 것이 있으면 종료 코드 4이고, 기준 파일의 `fix`에 적힌 고칠 곳을 함께 알린다.
 - `--sheet`는 `look`에 적은 방향마다 면을 채운 회색 그림을 뽑고 수직선을 긋는다. 수치가 놓치는 것은 이 그림으로 본다.
 
-#### D-38 사물은 네 가지 짓는 법의 조합 (2026-12-24)
+#### D-38 사물은 다섯 가지 짓는 법의 조합 (2026-12-24)
 사물마다 코드를 쓰거나 모양을 등록하지 않는다. 사물 파일(`drawsmith.object/1`)이 부분마다 짓는 법 하나를 고르고, 장면이 `object`로 놓는다. 도구는 무엇을 짓는지 모른다.
 
-- 짓는 법: `turn`(축을 따라 돌린 옆모습), `tube`(길을 따라 폭과 높이가 변하는 관), `sheet`(길을 따라 놓인 얇은 판), `box`(모서리를 굴린 상자).
+- 짓는 법: `turn`(축을 따라 돌린 옆모습), `tube`(길을 따라 폭과 높이가 변하는 관), `sheet`(길을 따라 놓인 얇은 판), `box`(모서리를 굴린 상자), `gather`(두 둘레 사이에 부챗살로 퍼지는 주름, 2026-12-26 추가).
 - 선은 점을 지나는 매끈한 곡선이고, 같은 점을 두 번 적은 자리에서만 꺾인다. 꺾인 자리에서는 면의 방향도 나뉘어 모서리가 또렷하다.
 - 색은 재질의 색에 겹마다 곱한다(`tint`). 길이·둘레·축을 따라 바뀌는 색, 되풀이되는 줄, 흩어진 점이면 껍질, 종이의 단면, 반점이 나온다. 색은 꼭짓점에 실으므로 무늬가 잘면 `step`을 줄인다.
 - 사물 파일의 `materials`는 장면의 재질표에 더해지고, 장면에 같은 이름이 있으면 장면의 것이 이긴다.
@@ -545,6 +545,25 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 기준점이 없는 살은 `push`로 밀고, 깊은 골은 `calm`으로 고른다. 입과 눈꺼풀 가까이는 고르지 않는다. 고르면 입이 벌어진다.
 - 멀리 떨어진 살은 묶어 두므로 머리카락과 목의 이음은 그대로다.
 
+#### D-43 선과 번지는 물감으로 그리기 (2026-12-24)
+만화처럼 선이 앞서고 색은 물감 한두 겹인 그림을 명령만으로 만든다. 빈 종이에서 시작하는 손질 파일(`paper`)에 물감, 펜 획, 선을 차례대로 적는다.
+
+- 명암의 경계는 손으로 적지 않는다. `wash`의 `light`는 `paint --save-cells`로 남긴 값에서 겉의 색을 나눈, 받은 빛을 읽는다. 두 값이 가까우면 끊긴 그늘, 멀면 한 번에 번진 먹이다. 그래서 여러 부분의 명암이 늘 같은 빛에서 온다.
+- `wash`는 밑의 색에 곱한다. 얼룩(`flow`)과 가장자리에 고인 물감(`pool`)은 그림의 크기와 상관없이 같은 자리에 온다. 붓 한 번으로 칠할 수 없는 작은 조각은 둘레에 넣는다(`least`).
+- `pen`은 뿌리를 눌렀다 길게 빼는 획이고, `edge`는 부분의 둘레를 따라가는 고른 선이다. 박음 선은 `inward`로 안에 긋는다.
+- 입체에서 뽑은 선은 `tidy`로 정리한다. 이어질 획은 잇고 겹친 획은 빼며, 떨림은 획의 길이에 맞춰 편다. 모서리는 나눠 펴고, `stray`보다 멀리 옮기지 않는다. 멀리 옮기면 칠한 면과 선이 벌어진다.
+- 그래도 남는 어긋남은 `trim`이 맡는다. 선 밖으로 샌 색은 걷고, 선과 면 사이의 좁은 틈은 곁의 색으로 메운다. 걷은 자리에는 `keep`까지 그려 둔 밑그림이 드러난다.
+- 따로 그린 부분은 제 크기의 손질 파일로 두고 `use`로 줄여 놓는다. 자리, 굵기, 번짐이 함께 준다.
+- 색, 굵기, 빛의 문턱은 모두 손질 파일에 있다. 도구는 화풍을 모른다.
+
+#### D-44 윤곽마다 한 획으로 잇기 (2026-12-25)
+뽑은 획의 흠을 지우개로 끊고 짧은 획으로 때우면 자리마다 턱, 겹선, 두 갈래 끝이 남는다. 명령 `link`는 쓸 구간만 골라 모서리째 한 획으로 다시 긋는다.
+
+- 무엇을 잇는지는 잇기 파일(`drawsmith.link/1`)에 있다. 구간은 있던 획의 도막(`from`), 부분과 부분이 갈리는 경계의 도막(`between`), 손으로 적은 점의 세 가지다. 시작과 끝은 가까운 자리만 적으면 된다.
+- 경계는 `paint --save-cells`의 값에서 읽는다. 칠한 색과 같은 자료라 옷의 끝선과 색이 어긋나지 않는다.
+- 가늘게 빼지 않는 끝(`taper` 0)은 다른 선에 닿는 끝으로 보고, `meet` 안의 가장 가까운 선 한가운데에 붙인다. 붙을 선이 없는 끝은 `loose`로 알린다.
+- 잇기 파일에 없는 옛 획과 지우개는 남기지 않는다. 그대로 둘 획만 `keep`에 적는다.
+
 #### D-45 입힌 옷은 손질해서 마무리한다 (2026-12-25)
 `wear`가 낸 옷은 갓 지은 옷이다. 오래 입은 바지의 늘어짐과 바램, 접힌 깃, 닳은 가죽은 옷본을 고쳐서 나오지 않는다. 명령 `tailor`가 입힌 옷 파일을 읽어 손질 파일(`drawsmith.tailor/1`)의 `steps`를 적힌 차례대로 하고 같은 틀의 파일로 낸다. 도구는 옷의 이름이나 종류를 묻지 않는다. 어디를 얼마나 할지는 손질 파일이 정한다.
 
@@ -572,6 +591,28 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 덧댐에 `stiff`를 적으면 두 겹인 자리가 몸판보다 덜 접힌다.
 - 열린 앞 끝의 `hold`에 `apart`([[높이, 두 끝의 너비], …])를 적으면, `wear`가 셈하는 동안 앞 끝을 손으로 매만지듯 그 너비로 이끌다가 끝나기 0.8초 전에 놓는다. 풀어 놓은 앞자락은 떨어질 때마다 다른 데 멈추어, 옷본을 조금만 고쳐도 앞이 닫히거나 벌어졌다. 놓은 뒤에 머무는 자리는 천이 정한다. 그래도 아래가 모이면 두 앞단이 겹치게 재단된 것이니 옷본의 앞단을 깎는다(`drape.cpp`, `wear.py`).
 
+#### D-47 면을 나누고 붓을 겹쳐 칠하기 (2026-12-26)
+밝기를 단으로 끊는 채색(D-35)은 그늘이 등고선처럼 겹치고, 매끄럽게 두면 유리처럼 번들거린다. 화풍 파일의 `paint`에 `planes`가 있으면 `paint`는 겉을 잘게 나눈 면으로 칠한다. 무엇을 그렸는지는 묻지 않는다.
+
+- 차례는 늘 같다. 빛마다 밝기를 따로 뽑고, 큰 면에서 작은 면으로 거듭 나누어 면마다 한 기울기로 펴고, 빛의 색으로 더해 밑색을 만들고, 큰 붓에서 작은 붓으로 결을 따라 겹치고, 경계마다 굳기를 달리한다.
+- 빛의 자리는 장면의 `lights`가, 빛의 색과 세기는 화풍 파일이 정한다. 빛을 따로 뽑아 두므로 색과 세기를 바꾸어도 장면을 다시 셈하지 않는다. `wide`는 빛의 크기로, 그림자의 가장자리가 무르게 진다. `clear`에 적은 재질은 빛을 막지 않는다(등잔의 유리).
+- 면 사이의 차이는 `depth`가 되돌린다. 0이면 매끄럽고, 크면 조각한 듯하다. 부분마다 면의 크기, 도드라짐, 붓, 경계의 굳기를 달리할 수 있다.
+- 붓의 굵기는 그림 폭의 천분율이고, 획은 부분의 경계를 넘지 않는다. 머리카락이 누운 쪽과 사물의 결(`nap`)을 알면 그쪽으로 긋는다.
+- 얼굴처럼 세밀할 곳은 `--part`로 크게 따로 칠하고 `touch`의 `paste`로 제자리에 놓는다. 부분만 보면 밝기의 기준이 달라지므로 온 그림의 `--save-cells`를 `--like`로 준다.
+- 큰 그림과 작은 그림의 색이 같도록 모든 길이가 폭에 견준 값이다. 남긴 값으로 다시 칠해도 같은 그림이 나온다.
+
+#### D-48 이목구비는 자리를 재어 붓으로 그린다 (2026-12-26)
+장면의 눈알은 유리처럼 반짝여 붓으로 칠한 살과 어울리지 않는다. 그렇다고 눈을 손으로 적은 좌표에 그리면 고개를 돌릴 때마다 어긋난다. 손질 `features`는 눈꺼풀의 벌어짐을 눈알이 보이는 화소에서, 홍채를 눈알이 보는 쪽에서, 눈썹과 코와 입을 기준점 68개에서 읽어 그린다. 정하는 것은 색과 굵기뿐이다.
+
+- 선으로 두르지 않는다. 눈꺼풀도 입술 사이도 굵기가 바뀌는 어두운 면이다. 색은 그 자리 살의 밝기만큼 눌러, 그늘 속의 눈이 혼자 희게 뜨지 않는다.
+- 살이 보이는 곳 밖으로 넘치지 않으므로, 머리카락이나 천이 덮은 눈썹은 그려지지 않는다.
+- 손질 `lock`은 머리카락 다발 하나다. 짙은 올에서 밝은 올로 겹치고 양 끝이 가늘다. `brush`는 덧그린 자리를 둘레와 같은 붓자국으로 잇는다.
+- 손질 `fur`는 띠를 따라 난 짧은 털이다. 털을 3D로 심으면 작은 그림에서 얼룩이 되므로, 고른 밑색 위에 뭉쳐 눕는 털을 짙은 데서 밝은 데로 얹고 윤곽은 바깥으로 벌어진 털이 푼다.
+- 얼굴을 숙이거나 기울이는 것은 장면의 `posed`가 한다. 눈꺼풀과 주름은 선 자리에서 셈하고 다 지은 뒤에 옮긴다. `iris`는 홍채의 크기와 색이다.
+
+#### D-49 쥔 천은 손 뒤로 물린다 (2026-12-26)
+옷을 따로 지어 한 장면에 놓으면 천을 쥔 손이 그 천에 파묻힌다. 장면의 `press`는 보는 쪽에서 앞을 가리는 천만 손의 겉 뒤로 누른다. 천이 눌리는 셈은 하지 않는다. 둘레의 천은 `slope`의 기울기로 제자리에 돌아오고, `deep`보다 깊이는 누르지 않는다. 쥔 자리에서 당겨진 주름은 사물의 `gather`로 지어 재질을 따로 두고 놓는다. 카메라를 옮기면 다시 셈한다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -583,7 +624,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | check | 측정식 평가, 규칙 파일 평가, 리포트 | core, geometry, drawing, figure |
 | figure | 덩어리 식·관 덩어리·바깥선 합치기, 곡선 도우미와 굽음 측정, 선 계획 평가 (D-17), 생김새 풀기 (D-36), 치수 맞추기와 재기 (D-37), 손톱 (D-39), 얼굴 고치기 (D-41) | core, geometry. 생김새의 `join`과 치수의 `follow`만 light의 가까운 점 찾기를 부른다 |
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
-| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사물, 사진·그림·명암 마무리, 채색과 덧그리기, 비례 바꾸기 (D-27, D-28, D-29, D-30, D-31, D-33, D-35, D-38, D-40) | geometry |
+| light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사물, 사진·그림·명암 마무리, 채색과 덧그리기, 비례 바꾸기, 면을 나누는 채색, 이목구비, 천 물리기 (D-27, D-28, D-29, D-30, D-31, D-33, D-35, D-38, D-40, D-47, D-48, D-49) | geometry |
 | cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32), 입힌 옷의 손질 (D-45), 재기와 가봉 (D-46) | light |
 | pose | 뼈 파일, 몸과 얼굴을 함께 돌리기, 둘레 검사 (D-34) | light |
 | regress | 이미지 회귀 | core, drawing, render |
@@ -599,13 +640,13 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | core | `drawsmith/core/` | 수학, 해시, ID, 양자화, 선이 닿는 범위 | `vec.py`, `quat.py`, `spline.py`, `ids.py`, `quant.py`, `reach.py` |
 | skeleton | `drawsmith/skeleton/` | 골격·자세 입력과 계산 | `schema.py`, `solve.py`, `ik.py` |
 | geometry | `drawsmith/geometry/` | 투영, 도형, 클리핑, 기하 연산 | `camera.py`, `shape2d.py`, `clip.py`, `measure2d.py` |
-| drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py` |
+| drawing | `drawsmith/drawing/` | 그림 파일과 편집, 출처 | `document.py`, `edit.py`, `provenance.py`, `tidy.py`, `link.py` |
 | render | `drawsmith/render/` | 래스터화, 브러시, 지우개, 합성, 출처 픽셀 계산, 시트 | `raster.py`, `brush.py`, `eraser.py`, `paper.py`, `compose.py`, `trace.py`, `sheet.py` |
 | check | `drawsmith/check/` | 측정식, 규칙 파일 평가, 리포트 | `expr.py`, `rules.py`, `report.py` |
 | figure | `drawsmith/figure/` | 덩어리, 곡선, 선 계획 (D-17), 부위 템플릿 (D-22), 몸 메시 (D-24), 입체 몸 (D-25), 몸에서 선 뽑기 (D-26), 치수 맞추기와 재기 (D-37) | `mass.py`, `outline.py`, `curve.py`, `curves.py`, `template.py`, `bodymesh.py`, `meshline.py`, `figure.py`, `sketch.py` |
 | engine | `drawsmith/engine/` | 몸 셈 (편집기와 함께 씀, JavaScript) (D-25) | `run.js`, `solver.js`, `checks.js`, `skin.js`, `muscle.js`, `contact.js`, `shape.js`, `head.js`, `arms.js` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
-| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `paint.cpp`, `paint.py`, `touch.py`, `warp.py`, `shape.py`, `image.py`, `command.py` |
+| light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `paint.cpp`, `paint.py`, `facet.cpp`, `facet.py`, `brush.cpp`, `brush.py`, `features.py`, `press.py`, `touch.py`, `wash.py`, `warp.py`, `shape.py`, `image.py`, `command.py` |
 | cloth | `drawsmith/cloth/` | 옷 입히기 (D-32), 손질 (D-45), 재기와 가봉 (D-46) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `fit.py`, `mark.py`, `tailor.py`, `worn.py`, `hang.cpp`, `hang.py`, `bend.cpp`, `crease.py`, `fade.py`, `turn.py`, `collar.py`, `band.py`, `tuck.py`, `leather.py`, `uneven.py`, `command.py` |
 | pose | `drawsmith/pose/` | 자세와 둘레 검사 (D-34) | `bones.py`, `bend.py`, `figure.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
@@ -633,13 +674,15 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith nails <몸> --with <손톱 파일> -o <사물 파일> [--points <이음점 파일>] --json` | 몸의 손끝을 찾아 손톱을 얹음 (D-39) |
 | `drawsmith reface <장면> --with <얼굴 고침 파일> -o <새 장면> --json` | 장면에 있는 얼굴의 기준점을 옮겨 새 얼굴로 고침 (D-41) |
 | `drawsmith sketch <몸 파일> [설정 파일] --add <그림 파일> [--paper] --json` | 입체 몸 → 윤곽·골·머리카락·그늘 선 (D-26) |
+| `drawsmith tidy <그림 파일> -o <새 그림 파일> [--join PX] [--double PX] [--least PX] [--even 몫] [--most 점] [--corner DEG] [--stray PX] [--jitter 0~1] [--within X0 Y0 X1 Y1] --json` | 뽑은 선 정리 (D-43) |
+| `drawsmith link <그림 파일> --with <잇기 파일> [--cells NPZ] -o <새 그림 파일> --json` | 획의 구간, 부분의 경계, 적은 점을 이어 윤곽마다 한 획으로 다시 긋기 (D-44) |
 | `drawsmith outline <메시 파일> [--tol H] [--min-px PX] -o <폴리곤 파일> --json` | 메시 보이는 윤곽 폴리선과 실루엣 (D-24) |
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith light <장면 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--as photo\|drawing\|tone\|shape] [--save-cells NPZ \| --cells NPZ] --json` | 빛을 계산한 그림 (D-27) |
 | `drawsmith skins <장면 파일> -o <그림> [--try 이름,…] [light와 같은 옵션] --json` | 살갗만 바꾼 그림을 한 줄로 (D-27) |
 | `drawsmith pose <뼈 파일> <돌림 파일> --body <몸 파일> [--face <얼굴 파일>] -o <이름> --json` | 몸과 얼굴을 함께 돌리고 얼굴 둘레를 잰다 (D-34) |
-| `drawsmith paint <장면 파일 \| NPZ> --style <화풍 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--save-cells NPZ] [--zoom 1\|2\|3] --json` | 화풍 파일대로 칠한 그림 (D-35) |
-| `drawsmith touch <그림> --with <손질 파일> -o <그림> --json` | 그림 위에 덧그리기 (D-35) |
+| `drawsmith paint <장면 파일 \| NPZ> --style <화풍 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--save-cells NPZ] [--zoom 1\|2\|3] [--like NPZ] --json` | 화풍 파일대로 칠한 그림 (D-35). `planes` 화풍은 면을 나누어 칠한다 (D-47) |
+| `drawsmith touch [<그림>] --with <손질 파일> -o <그림> [--cells NPZ] [--scale 배] --json` | 그림 위에 덧그리기 (D-35). 그림을 안 주면 빈 종이에서 시작 (D-43) |
 | `drawsmith wear <옷 파일> --on <몸 파일> -o <NPZ> [--over NPZ]... [--size m] --json` | 옷 입히기와 자동 검사 (D-32) |
 | `drawsmith fit <옷 파일> --worn <NPZ> --on <몸 파일> --with <검사 파일> [--over NPZ]... [--mark <새 옷 파일>] [--part 0~1] --json` | 입힌 옷 재기와 가봉 (D-46). 틀린 것이 있으면 종료 코드 1 |
 | `drawsmith tailor <입은 옷 NPZ> --with <손질 파일> [--on <몸 파일>] [--over NPZ]... -o <NPZ> --json` | 입힌 옷 늘어뜨리기, 바램, 깃 달기, 속이 비치는 가죽 (D-45) |
@@ -743,7 +786,11 @@ graph TD
 | nails.py | `drawsmith/figure/` | 손톱 얹기 `drawsmith.nails/1` (D-39). 겉을 따라 잰 거리, 손가락 가르기와 차례, 너비 재기, 손톱의 겉 |
 | reface.py | `drawsmith/figure/` | 얼굴 고치기 `drawsmith.reface/1` (D-41). 기준점과 눈꺼풀 가장자리의 새 자리, 살이 따라오기, 골 고르기 |
 | warp.py | `drawsmith/light/` | 비례 바꾸기 `drawsmith.warp/1` (D-40). 토막 놓기, 재질마다 따라갈 토막, 격자에 셈한 휨, 면의 방향과 올의 굵기 |
-| object.py | `drawsmith/light/` | 사물 파일 `drawsmith.object/1`(D-38). 돌려 빚기, 관, 판, 상자를 메시로 짓고 재질별 삼각형으로 장면에 넘김 |
+| facet.py, facet.cpp | `drawsmith/light/` | 면을 나누는 채색 (D-47). 빛마다 밝기 뽑기, 면 나누기와 펴기, 빛의 색 더하기, 부분마다 붓질 |
+| brush.py, brush.cpp | `drawsmith/light/` | 채색의 붓 (D-47). 결을 따르는 획, 붓이 갈 방향, 경계의 굳기 |
+| features.py | `drawsmith/light/` | 이목구비 (D-48). 기준점과 눈알의 자리 읽기, 눈·눈썹·코·입 |
+| press.py | `drawsmith/light/` | 천을 다른 것 뒤로 물리기 (D-49) |
+| object.py | `drawsmith/light/` | 사물 파일 `drawsmith.object/1`(D-38). 돌려 빚기, 관, 판, 상자, 모인 천을 메시로 짓고 재질별 삼각형으로 장면에 넘김 |
 | template.py | `drawsmith/figure/` | 부위 템플릿 `drawsmith.template/1` (D-22, t53). 부위 3D 틀(덩어리 파일 식), 타원체 겉면 점 보간, 투영, 등진 쪽 빼기 → 그림 선 | numpy, figure.mass |
 | bodymesh.py | `drawsmith/figure/` | 몸 파일 `drawsmith.bodymesh/1` (D-24, t57). OBJ·변형 목표·골격·가중치 읽기, 놓기, aim·roll, 선형 스키닝, 부위 배율 → `drawsmith.mesh/1` | numpy, figure.mass |
 | meshline.py | `drawsmith/figure/` | 메시 윤곽선 (D-24, t58). 면 번호 버퍼(깊이 순 칠하기), 앞·뒷면 경계 모서리 보임 판정, 꼭짓점 잇기, 겉·안 나누기, 실루엣 | numpy, Pillow, geometry.camera, figure.outline |
@@ -766,11 +813,12 @@ graph TD
 | stick.skeleton.json, stick.pose.json | `tests/fixtures/` | 형식 검사용 막대 골격과 자세 (t15). 체형 값이 아님 | — |
 | test_skeleton_solve.py | `tests/` | 골격 계산 검사 (t16, AC "동세 곡선", AC "시점별 단축"). 빈 자세는 기준 자세, 뼈 길이 유지, 곡선 바꾸면 관절이 새 곡선 위, 곡선 짧음·김 경고, 두 갈래 곡선, 곡선 관절은 twist만, IK 목표·pole 쪽·닿지 않음, overrides 축 하나만, 로컬 각도 왕복, CLI JSON·시점별 단축·scale/origin·오류 위치, 별도 프로세스 같은 출력 | unittest, numpy, cli, core.spline, skeleton |
 | test_skeleton_schema.py | `tests/` | 골격·자세 입력 검사 (t15). 고정 데이터 읽기, 기준 자세 위치, 관절 로컬 축 직교·기본값, 체형 파일의 나머지 키 무시, 골격·자세 오류 위치, 가동 범위 안 막음, 파일 읽기 오류 | unittest, numpy, io.files, skeleton.schema |
-| test_object.py | `tests/` | 사물 짓기 검사 (D-38). 네 가지 짓는 법의 치수와 닫힘, 겉을 보는 면, 되풀이 같은 결과, 잘못 적은 파일의 알림 |
+| test_object.py | `tests/` | 사물 짓기 검사 (D-38). 다섯 가지 짓는 법의 치수와 닫힘, 겉을 보는 면, 되풀이 같은 결과, 잘못 적은 파일의 알림 |
 | test_nails.py | `tests/` | 손톱 얹기 검사 (D-39). 장난감 손에서 차례와 자리, 편 손과 굽힌 손의 손등 쪽, 반대쪽 손, 손끝이 모자랄 때의 알림 |
 | test_form.py | `tests/` | 다른 몸 얹기 검사 (D-42). 격자 섞기, 선 자세에서의 움직임, 앞으로 말 때만 메워지는 허리 뒤 | unittest, node |
 | test_reface.py | `tests/` | 얼굴 고치기 검사 (D-41). 장난감 얼굴에서 옮긴 자리, 지키는 눈매, 크기와 눈의 차례가 다른 얼굴 |
 | test_warp.py | `tests/` | 비례 바꾸기 검사 (D-40). 길이와 굵기, 지키는 땅과 덩어리, 재질마다의 토막, 면의 방향과 올 |
+| test_planes.py | `tests/` | 면을 나누는 채색과 손질, 천 물리기 검사 (D-47, D-48, D-49). 공 하나와 장난감 얼굴 |
 | test_m1_acceptance.py | `tests/` | 도구 M1 검수 (t26). 스펙 도구 검수 기준마다 테스트 하나, 명령을 거쳐 확인. 별도 프로세스 렌더 동일, 브러시 선의 접두어 빼기·넣기 후 `bbox` 밖 차이 0, 정면 왼발 화면 오른쪽, 시점 5개 길이·각도·단축 비율, 곡선만 바꾸면 척추 관절이 새 곡선 위, 출처·레이어·덮은 지우개, 필압 불규칙·ID별·재현, 지우개 지난 곳만 연해짐, 리포트 값·범위·판정·근거, 패키지 안 부위 이름·인체 수치 상수·데이터 파일 없음(폰트 제외)과 투영 기본값 중립 | unittest, numpy, Pillow, cli, core.spline, drawing, render |
 | test_determinism.py | `tests/` | 결정성 검사 (AC-1, t06). 2회 렌더 비트 동일, PYTHONHASHSEED 다른 별도 프로세스 동일, 선 ID 시드 고정값과 선별 난수 독립 | unittest, numpy, core.ids, render.raster |
 
@@ -882,7 +930,10 @@ graph TD
 | 2026-12-24 | 설계·개발 | D-39 손끝을 찾아 손톱을 얹음. 명령 `nails`, 사물의 `net` 추가 | 사용자 | 인물마다 손으로 붙이지 않는다 |
 | 2026-12-24 | 설계·개발 | D-40 비례 바꾸기, D-41 얼굴 고치기. 장면에 `warp`, 명령 `reface` 추가 | 사용자 | 다 지은 인물에서 파일 둘만으로 나이와 비례가 다른 인물을 얻는다 |
 | 2026-12-24 | 설계·개발 | D-42 같은 메시를 쓰는 다른 몸은 선 자세를 쉬는 자세로 삼고, 뼈마다 선 자세에서의 움직임만 얹음. `engine/form.js`, `tools/poseeditor/build_form.py` 추가 | 사용자 | 몸마다 근육 자료와 뼈대를 새로 만들지 않고 자세 편집기에 올린다. 선 자세에서는 그 몸이 그대로 나온다 |
+| 2026-12-24 | 설계·개발 | D-43 선과 번지는 물감. 명령 `tidy`, 손질의 `wash`, `pen`, `lines`, `edge`, `trim`, `keep`, `use` 추가 | 사용자 | 만화풍을 그림마다 따로 짠 코드 없이 파일로 그린다 |
+| 2026-12-25 | 설계·개발 | D-44 윤곽마다 한 획으로 잇기. 명령 `link`, 형식 `drawsmith.link/1` 추가 | 사용자 | 때운 자리의 턱과 겹선을 그림마다 손보지 않는다 |
 | 2026-12-25 | 설계·개발 | D-45 입힌 옷의 손질. 명령 `tailor`, 천 `leather`, `woven`의 `vary` 추가. `wear`가 옷본의 자리를 함께 담음 | 사용자 | 옷마다 따로 짜던 늘어짐, 바램, 깃, 가죽의 닳음을 파일 하나로 되풀이한다 |
 | 2026-12-25 | 설계·개발 | D-46 그리기 전에 재고 입힌 채로 옷본을 고침. 명령 `fit`, 손질 `turn`, 덧댐의 `stiff` 추가 | 사용자 | 기운 주머니와 목에서 뜬 깃을 그림에서 찾지 않고, 입힌 자리에서 재어 옷본에 되옮긴다 |
 | 2026-12-25 | 개발 | D-45 손질 `band`, `placket`, `tuck`, D-46 재기 `girth` 추가. 두 갈래의 옷을 끝마디를 걷어 낸 몸에 입힘 | 사용자 | 목둘레 띠와 앞트임을 몸판에 새기면 두껍고 붙인 듯 보이고, 늘어뜨린 손이 바지 허리를 붙들어 돌려 놓았다 |
 | 2026-12-25 | 개발 | D-45 `hang`의 `firm`·`folded`, `fade`의 `seams`·`folds.across`, D-46 재기 `clear`, 앞자락을 매만지는 `hold`의 `apart` 추가 | 사용자 | 바지의 바깥 윤곽이 울퉁불퉁하고 바램이 솔기에서 끊겼다. 손이 소매를, 신발이 밑단을 뚫은 것을 그림에서야 찾았다 |
+| 2026-12-26 | 설계·개발 | D-47 면을 나누고 붓을 겹치는 채색(`planes`, 장면의 `lights`, `clear`), D-48 이목구비와 다발의 손질(`features`, `lock`, `fur`, `brush`, `paste`), 장면의 `posed`, `iris`, 사물의 `nap`, `gather`, D-49 장면의 `press` 추가. `reface`에 `sides`, `soft`, `ridges`, 눈의 `apart` 추가 | 사용자 | 사실적인 일러스트를 그림마다 따로 짠 코드 없이 파일로 그린다 |

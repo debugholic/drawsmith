@@ -5,12 +5,15 @@
 
 얼굴 고침 파일. 좌표는 두 눈 한가운데에서 x 옆, y 위, z 앞:
     {"format": "drawsmith.reface/1",
-     "eyes": {"scale": 1, "move": [0, -0.1, 0]},                       눈매의 모양을 지킨 채 크기와 자리만
+     "eyes": {"scale": 1, "move": [0, -0.1, 0], "apart": 0},           scale은 수 하나나 축마다 셋, apart는 두 눈을 저마다 바깥으로 미는 만큼
      "moves": [{"marks": [27, 36], "scale": [0.6, 0.7, 0.5], "about": [0, [27], [31, 35]], "move": [0, 0, 0]},   기준점 27~35.
                {"marks": [0, 17], "each": [[0, 0, 0], ...]}],         about = 축마다 수, 또는 평균할 기준점들. 없으면 그 점들의 가운데
      "push": [{"at": [0.66, -0.69], "move": [0.05, 0, 0.1]}],          기준점이 없는 살. 양쪽을 함께 민다
      "calm": {"times": 30, "height": [-1.6, 0.2], "front": [-0.15, 0.07],   골을 고르는 횟수와 자리. 앞의 둘은 y의 범위, z는 여기서부터 차오른다
-              "spare": [{"marks": [[48, 68]], "far": [0.13, 0.27]}], "lids": [0.04, 0.14]},   기준점과 눈꺼풀에서 이만큼은 그대로 둔다
+              "spare": [{"marks": [[48, 68]], "far": [0.13, 0.27]}], "lids": [0.04, 0.14]},   기준점과 눈꺼풀에서 이만큼은 그대로 둔다. 여러 개면 목록으로 적는다
+     "sides": [0.6, 1.1, 0.12],                                        먼저 옆을 좁힌다. 가운데에서 0.6보다 바깥이 차츰 밀려 1.1부터는 0.12만큼 (음수면 넓힌다)
+     "soft": 0.1,                                                      많이 옮길 때 기준점마다 주름이 서면 적는다. 살이 이 폭으로 무디게 따라온다
+     "ridges": [{"path": [[0.86, -0.8], [0.6, -1.2]], "move": [0, 0, 0.07], "wide": 0.07}],   옮기고 고른 뒤의 겉에 길을 따라 등(앞으로)이나 골(뒤로)을 낸다. 양쪽을 함께.
      "skin": {...}, "hair": {...}}                                     장면 항목의 살갗과 털에서 바꿀 값
 """
 from __future__ import annotations
@@ -23,7 +26,7 @@ import numpy as np
 from .figure import FigureError
 
 FORMAT = "drawsmith.reface/1"
-KEYS = {"format", "note", "eyes", "moves", "push", "calm", "skin", "hair", "far"}
+KEYS = {"format", "note", "eyes", "moves", "push", "calm", "skin", "hair", "far", "sides", "ridges", "soft"}
 FAR = 0.63                    # 기준점에서 이보다 먼 살은 제자리에 묶는다
 BACK = -1.05                  # 이보다 뒤에 있는 살도 묶는다
 HOLD = 500                    # 묶을 점의 수
@@ -105,16 +108,18 @@ def targets(face: Face, d: dict) -> tuple[np.ndarray, np.ndarray, list]:
     lm = face.v[face.marks]
     new, at, to, eyes = lm.copy(), [], [], []
     scale, move = d.get("eyes", {}).get("scale", 1), np.array(d.get("eyes", {}).get("move", [0, 0, 0]), float)
+    scale, apart = np.array(np.broadcast_to(scale, 3), float), d.get("eyes", {}).get("apart", 0)
+    big = scale[0]                                                           # 눈알은 공이라 옆의 배수로 큰다
     left, right = (int(np.argmin([np.linalg.norm(lm[a:a + 6].mean(0) - c) for a in (36, 42)])) for c, _ in face.eyes)
     if left == right:
         raise FigureError("두 눈알이 같은 눈 기준점에 붙어 있습니다.", "eyes")
     for i, (c, r) in enumerate(face.eyes):
-        shift = move + [0, 0, r - r * scale]                                 # 커지면 앞이 아니라 뒤로 커진다
+        shift = move + [apart * np.sign(c[0]), 0, r - r * big]                                 # 커지면 앞이 아니라 뒤로 커진다
         ids, near = np.arange(6) + 36 + 6 * (left, right)[i], face.around(i)
         new[ids] = c + (lm[ids] - c) * scale + shift
         at += list(face.v[near])
         to += list(c + (face.v[near] - c) * scale + shift)
-        eyes.append((c + shift, r * scale))
+        eyes.append((c + shift, r * big))
     for i, m in enumerate(d.get("moves", [])):
         where = f"moves[{i}]"
         a, b = m.get("marks", [0, 0])
@@ -144,12 +149,32 @@ def targets(face: Face, d: dict) -> tuple[np.ndarray, np.ndarray, list]:
     return p[one], (q - p)[one], eyes
 
 
-def follow(v: np.ndarray, p: np.ndarray, move: np.ndarray) -> np.ndarray:
-    """p가 move만큼 옮겨 갈 때 v가 매끄럽게 따라간 자리."""
+def narrow(v: np.ndarray, sides) -> np.ndarray:
+    """옆으로 멀수록 가운데로 당긴 자리."""
+    return v - np.stack([np.sign(v[:, 0]) * sides[2] * ramp(np.abs(v[:, 0]), *sides[:2]), *np.zeros((2, len(v)))], 1)
+
+
+def ridge(q: np.ndarray, front: np.ndarray, back: float, m: dict) -> np.ndarray:
+    """앞에서 본 길에서 wide만큼 번지며 옮긴 만큼. 길의 양 끝은 그대로 잦아든다."""
+    path, out = np.array(m["path"], float), np.zeros_like(q)
+    for s in (1, -1):
+        line, at = path * [s, 1], q[front, :2]
+        far = np.full(len(front), np.inf)
+        for a, b in zip(line[:-1], line[1:]):
+            t = np.clip((at - a) @ (b - a) / max((b - a) @ (b - a), 1e-9), 0, 1)
+            far = np.minimum(far, np.linalg.norm(at - a - t[:, None] * (b - a), axis=1))
+        w = (np.exp(-(far / m["wide"]) ** 2) * ramp(q[front, 2], back, back + .35))[:, None] * np.array(m["move"], float) * [s, 1, 1]
+        out[front] = np.where(np.abs(w) > np.abs(out[front]), w, out[front])          # 가운데에서 두 쪽이 겹쳐도 두 번 밀지 않는다
+    return out
+
+
+def follow(v: np.ndarray, p: np.ndarray, move: np.ndarray, soft: float = 0) -> np.ndarray:
+    """p가 move만큼 옮겨 갈 때 v가 매끄럽게 따라간 자리. soft = 기준점마다 뾰족하게 서지 않게 무디게 하는 폭."""
+    far = lambda d: np.sqrt((d ** 2).sum(2) + soft ** 2) if soft else np.linalg.norm(d, axis=2)
     line = np.c_[np.ones(len(p)), p]
-    m = np.block([[np.linalg.norm(p[:, None] - p[None], axis=2) - np.eye(len(p)) * LOOSE, line], [line.T, np.zeros((4, 4))]])
+    m = np.block([[far(p[:, None] - p[None]) - np.eye(len(p)) * LOOSE, line], [line.T, np.zeros((4, 4))]])
     w = np.linalg.solve(m, np.r_[move, np.zeros((4, 3))])
-    return v + np.concatenate([np.linalg.norm(a[:, None] - p[None], axis=2) @ w[:-4] for a in np.array_split(v, 1 + len(v) // 5000)]) + np.c_[np.ones(len(v)), v] @ w[-4:]
+    return v + np.concatenate([far(a[:, None] - p[None]) @ w[:-4] for a in np.array_split(v, 1 + len(v) // 5000)]) + np.c_[np.ones(len(v)), v] @ w[-4:]
 
 
 def calm(face: Face, q: np.ndarray, d: dict) -> np.ndarray:
@@ -174,10 +199,15 @@ def reface(mesh: dict, thing: dict, d: dict) -> tuple[dict, dict]:
     if "marks" not in thing or len(thing["marks"]) != 68:
         raise FigureError("얼굴 기준점(marks) 68개가 적힌 항목이어야 합니다.", "things")
     face = Face(mesh, thing)
+    face.v = narrow(face.v, d.get("sides", (0, 1, 0)))
     p, move, eyes = targets(face, d)
-    q = follow(face.v, p, move)
-    if "calm" in d:
-        q = calm(face, q, d["calm"])
+    q = follow(face.v, p, move, d.get("soft", 0))
+    for c in d["calm"] if isinstance(d.get("calm"), list) else [d["calm"]] if "calm" in d else []:
+        q = calm(face, q, c)
+    back = face.v[face.marks[[0, 16]], 2].mean() - .3                        # 이 뒤의 머리와 목은 등과 골이 닿지 않는다
+    front = np.where((q[:, 2] > back) & ~face.inner)[0]
+    for m in d.get("ridges", []):
+        q = q + ridge(q, front, back, m)
     for (old, _), (c, r) in zip(face.eyes, eyes):                             # 눈알 속으로 파고든 눈꺼풀을 밀어낸다
         out = q - c
         far = np.linalg.norm(out, axis=1)
