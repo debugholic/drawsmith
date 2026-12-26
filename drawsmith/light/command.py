@@ -38,6 +38,7 @@ def add_parsers(sub) -> None:
     s.add_argument("--scale", type=float, default=1.0, metavar="배", help="그림 크기의 배수")
     s.add_argument("--part", type=part_of, default=[0, 0, 1, 1], metavar="x0,y0,x1,y1", help="그림에서 뽑을 자리 (0~1)")
     s.add_argument("--save-cells", metavar="NPZ", help="뽑은 값을 남긴다. 칠하기만 다시 할 때 쓴다")
+    s.add_argument("--like", metavar="NPZ", help="planes 화풍에서, 온 그림의 --save-cells와 같은 밝기로 부분(--part)을 칠한다 (D-47)")
     s.add_argument("--zoom", type=int, default=1, choices=(1, 2, 3), metavar="배", help="칠을 이만큼 키운 종이에 가는 붓(pen)의 획을 긋는다. 그림도 그만큼 커진다")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("touch", help="칠한 그림 위에 덧그리기 (D-35)")
@@ -100,6 +101,8 @@ def _paint(args) -> dict:
         look = style.load(args.style)
     except style.StyleError as exc:
         raise LightError(exc.message, exc.where or args.style) from None
+    if "planes" in (look.get("paint") or {}):
+        return _planes(args, look)
     recipe = paint.recipe(look)
     without = recipe["without"]                                                                  # 빛을 뽑기 전에 화풍 파일의 잘못부터 알린다
     if args.source.lower().endswith(".npz"):
@@ -122,6 +125,37 @@ def _paint(args) -> dict:
     img = paint.paint(color, cells, shares, names, look, shine, way, args.zoom)
     image.save(args.out, img)
     return {"size": [img.shape[1], img.shape[0]], "parts": names, "warnings": warnings}
+
+
+def _planes(args, look: dict) -> dict:
+    """면을 나누고 붓을 겹치는 채색 (D-47)."""
+    from pathlib import Path
+
+    import numpy as np
+
+    from . import facet, features, image
+    from .engine import LightError
+    from .scene import Scene
+
+    p, full = facet.recipe(look), None
+    if args.zoom != 1:
+        raise LightError("planes 화풍에서는 --zoom 대신 --scale을 씁니다.", "--zoom")
+    if args.like:                                                       # 부분만 따로 칠할 때 온 그림과 같은 밝기로 맞춘다
+        whole, kept = facet.load(args.like)
+        full = dict(zip(whole["lights"], kept["full"].tolist()))
+    if args.source.lower().endswith(".npz"):
+        cells, more = facet.load(args.source)
+        part = more["part"].tolist()
+    else:
+        scene, part = Scene(args.source, args.when), args.part
+        scene.without = p["without"]
+        cells = facet.measure(scene, list(p["lights"]), args.rays or scene.d.get("rays", 16), args.scale, part, p["half"])
+        more = features.spots(scene, part) or {}
+    img, used = facet.paint(cells, look, Path(args.style).parent, part, full)
+    if args.save_cells:
+        facet.save(args.save_cells, cells, {**more, "part": np.array(part, float), "full": np.array([used[k] for k in cells["lights"]])})
+    image.save(args.out, img)
+    return {"size": [img.shape[1], img.shape[0]], "parts": cells["names"], "warnings": []}
 
 
 def _touch(args) -> dict:

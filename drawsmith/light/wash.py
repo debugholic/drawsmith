@@ -27,6 +27,21 @@ class Seen:
         self.made: dict = {}
         self.parts: dict[str, np.ndarray] | None = None
 
+    def spots(self) -> tuple[dict, np.ndarray, np.ndarray]:
+        """(얼굴의 기준점과 눈알의 자리, 눈알이 보이는 몫, 살이 보이는 몫). features가 쓴다."""
+        try:
+            z = np.load(self.path) if self.path else {}
+            names, shares = z["names"].tolist(), z["shares"]
+            at, skin = {"marks": z["marks"], "rings": z["rings"]}, str(z["skin"])
+        except (OSError, KeyError, ValueError):
+            raise ValueError("눈과 기준점이 적힌 얼굴 하나를 paint --save-cells로 남긴 값(--cells)이 있어야 합니다") from None
+        h, w = self.size
+        def much(wanted):
+            on = shares[..., [i for i, n in enumerate(names) if n in wanted]].astype("f4").sum(-1) / 255
+            return np.clip(resize(on, w, h) if on.shape != (h, w) else on, 0, 1)
+
+        return at, much(("eye", "cornea")), much((skin, "flesh"))
+
     def read(self) -> None:
         if self.parts is not None:
             return
@@ -34,12 +49,13 @@ class Seen:
             raise ValueError("part, light를 쓰려면 --cells로 paint --save-cells의 값을 주어야 합니다")
         try:
             z = np.load(self.path)
-            color, cells, shares, names = z["color"], z["cells"], z["shares"], z["names"].tolist()
+            shares, names = z["shares"], z["names"].tolist()
+            color, cells = (z["color"], z["cells"]) if "color" in z.files else (None, None)      # planes로 남긴 값에는 부분만 있다
         except (OSError, KeyError, ValueError):
             raise LightError("paint --save-cells로 남긴 파일이 아닙니다.", self.path) from None
         h, w = self.size
-        if abs(cells.shape[1] / cells.shape[0] / (w / h) - 1) > 0.01:
-            raise LightError(f"값({cells.shape[1]}x{cells.shape[0]})과 그림({w}x{h})의 가로세로 비율이 다릅니다.", self.path)
+        if abs(shares.shape[1] / shares.shape[0] / (w / h) - 1) > 0.01:
+            raise LightError(f"값({shares.shape[1]}x{shares.shape[0]})과 그림({w}x{h})의 가로세로 비율이 다릅니다.", self.path)
         fit = lambda a: resize(a.astype("f4"), w, h) if a.shape[:2] != (h, w) else a.astype("f4")
         on = np.clip(fit(shares) / 255, 0, 1)
         if self.even:                                                  # 천과 천이 스치는 자리의 톱니를 고른다
@@ -47,6 +63,8 @@ class Seen:
             pick = wide(full, self.even * self.k).argmax(-1)
             on = np.stack([blur((pick == i).astype("f4"), 0.6 * self.k) for i in range(len(names))], -1)
         self.parts = {n: on[..., i] for i, n in enumerate(names)}
+        if color is None:
+            return
         there = cells[..., 3] > 0.9
         light = np.where(there, color.mean(-1) / np.maximum(cells[..., 4:7].mean(-1) / np.maximum(cells[..., 3], 1e-3), 0.02), 0).astype("f4")
         light = np.minimum(light / max(np.percentile(light[there], 99), 1e-6), 1.2) if there.any() else light

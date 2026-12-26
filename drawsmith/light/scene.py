@@ -20,14 +20,14 @@ import numpy as np
 
 from drawsmith.geometry.camera import Camera
 
-from . import body, building, facade, image, object as thing, shape, skin, sky, town, tree, warp
+from . import body, building, facade, image, object as thing, shape, skin, sky, town, tree, press, warp
 from .engine import KINDS, MAT, Light, LightError
 from .surface import MATERIALS
 
 FORMAT = "drawsmith.scene/1"
-KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times", "warp"}
+KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times", "warp", "lights", "clear", "press"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
-          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth", "frame"},
+          "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "iris", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth", "frame", "posed"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
           "town": {"seed"}, "garment": {"file", "body", "skin", "between", "seed", "at", "turn"}, "object": {"file", "at", "turn"}}
 WARPED = {"mesh", "garment", "object"}         # 장면의 warp를 따라 휘는 것. 항목에 "warp": false를 적으면 그대로 둔다
@@ -97,6 +97,7 @@ class Scene:
                 raise LightError(f"use는 {', '.join(THINGS)} 가운데 하나여야 합니다.", f"things[{i}]")
             known(t, THINGS[t["use"]] | {"use"} | ({"warp"} if t["use"] in WARPED else set()), f"things[{i}]")
         self.d, self.meshes, self.worn, self.made, self.objects = d, {}, {}, {}, {}
+        self.naps: dict[int, dict] = {}                 # 사물마다 재질의 결 (자리, 누운 쪽, 뿌리에서 떨어진 정도)
         self.photo, self.drawing = {**PHOTO, **d.get("photo", {})}, {**DRAWING, **d.get("drawing", {})}
         if type(self.drawing["fine"]) is not int or not 1 <= self.drawing["fine"] <= 4:
             raise LightError("fine은 1부터 4까지의 정수여야 합니다.", "drawing.fine")
@@ -290,6 +291,15 @@ class Scene:
         d = spot[:, 1] - spot[:, 0]
         return np.rint(np.arctan2(d[:, 1], d[:, 0]) / np.pi * WAYS).astype(int) % WAYS
 
+    def nap(self, lies: np.ndarray, at: tuple) -> np.ndarray:
+        """겉의 결을 올의 토막처럼 읽은 칸 번호. 결이 없는 삼각형은 -1."""
+        known = np.isfinite(lies[:, 0])
+        out = np.full(len(lies), -1)
+        go = shape.unit(lies[known, 3:6]) * 0.001
+        late = np.clip(lies[known, 6] * AGES, 0, AGES - 1).astype(int)
+        out[known] = self.lean(np.c_[lies[known, :3], lies[known, :3] + go], at) + WAYS * late
+        return out
+
     def age(self, ends: np.ndarray) -> np.ndarray:
         """토막마다 뿌리(0)에서 끝(AGES-1) 사이의 어디인지. 앞 토막의 끝에서 이어지는 토막은 같은 올이다."""
         fresh = np.r_[True, np.abs(ends[1:, :3] - ends[:-1, 3:6]).max(1) > 1e-5]
@@ -331,6 +341,8 @@ class Scene:
             if isinstance(t.get("locks"), str):              # 머리카락 파일
                 t = {**t, "locks": self.read(self.path.parent / Path(t["locks"]).expanduser())}
             faces, strands = body.kept(self.mesh(t["file"]), t, where)
+            if "posed" in t:
+                faces, strands = body.posed(faces, strands, t["posed"], where)
             shapes = [faces] + ([strands] if strands else [])
         elif use == "garment":
             solids, threads, figure = self.worn[t["file"]]
@@ -340,7 +352,10 @@ class Scene:
                 solids = {**solids, t["body"]: body.bare(figure, t.get("skin"), t.get("seed", 0))}
             shapes = [solids] + ([threads] if threads else [])
         elif use == "object":
-            shapes = [thing.shapes(self.objects[t["file"]], t["file"])]
+            lies: dict = {}
+            shapes = [thing.shapes(self.objects[t["file"]], t["file"], lies)]
+            if lies:
+                self.naps[id(shapes[0])] = lies
         elif use in ("boxes", "ground"):
             tri = shape.boxes(t["items"]) if use == "boxes" else shape.ground(*t["area"])
             shapes = [{t["material"]: (tri, np.zeros((len(tri), 4)), None)}]
@@ -368,6 +383,8 @@ class Scene:
             self.made = {i: self.put(t, f"things[{i}]") for i, t in enumerate(self.d["things"])}
             if self.warp:                                                # 겉을 펴면 그 위에 얹힌 다른 것도 따라가야 하므로 다 놓은 뒤에 한다
                 self.warp.soften([s for i, t in enumerate(self.d["things"]) if t["use"] in WARPED and t.get("warp", True) for s in self.made[i][0]])
+            if self.d.get("press"):
+                press.press([s for i in self.made for s in self.made[i][0]], self.d["press"], self.d["camera"]["at"])
         for i in range(len(self.d["things"])):
             new, at, more = self.made[i]
             places += [(p[0] + len(shapes), *p[1:]) for p in at]
@@ -408,7 +425,14 @@ class Scene:
                 bend = np.concatenate([np.zeros((len(v), 18)) if r is None else r for _, v, r in s.values()])
                 if marks is not None:
                     bend = np.where(np.arange(18) >= 9, 1, bend)              # 꼭짓점마다의 색도 지운다
-            light.mesh(np.concatenate([t.reshape(-1, 9) for t, _, _ in s.values()]), np.concatenate([np.full(len(v), used.index(m)) for m, (_, v, _) in s.items()]),
+            kind = [np.full(len(v), used.index(m)) for m, (_, v, _) in s.items()]
+            if ways and (lies := self.naps.get(id(s))):
+                at = next((p[1:] for p in places if p[0] == i), (0, 0, 0, 0, 1))
+                for j, m in enumerate(s):
+                    if m in lies:
+                        way = self.nap(lies[m], at)
+                        kind[j] = np.where(way >= 0, len(used) + way, kind[j])
+            light.mesh(np.concatenate([t.reshape(-1, 9) for t, _, _ in s.values()]), np.concatenate(kind),
                        np.concatenate([v for _, v, _ in s.values()]), bend)
         light.copies([p[0] for p in places], [p[1:] for p in places])
         light.sky(self.sky_image())

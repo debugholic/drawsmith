@@ -111,6 +111,18 @@ def frame_of(thing: dict, size: float, where: str) -> tuple[np.ndarray, np.ndarr
     return m.T @ r @ m, turned(to) * size * 100
 
 
+def posed(faces: dict, strands: dict, to: dict, where: str) -> tuple[dict, dict]:
+    """세워 지은 메시를 통째로 옮긴다. to = {"turn": 회전 3x3, "move": [x, y, z]}, 장면 좌표 m. 눈꺼풀과 주름은 선 자리에서 셈하므로, 고개를 숙이거나 기울인 얼굴은 메시를 돌려 적지 않고 이것으로 옮긴다."""
+    try:
+        r, by = np.array(to["turn"], float), np.array(to["move"], float)
+        if r.shape != (3, 3) or by.shape != (3,) or np.abs(r @ r.T - np.eye(3)).max() > 1e-3:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise LightError('posed는 {"turn": 회전 3x3, "move": [x, y, z]}로 적습니다.', f"{where}.posed") from None
+    faces = {m: (np.float32(a @ r.T + by), feel, np.float32(np.concatenate([(w[:, :9].reshape(-1, 3, 3) @ r.T).reshape(-1, 9), w[:, 9:]], 1))) for m, (a, feel, w) in faces.items()}
+    return faces, {m: np.float32(np.c_[s[:, :3] @ r.T + by, s[:, 3:6] @ r.T + by, s[:, 6:]]) for m, s in strands.items()}
+
+
 def kept(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
     """build의 결과를 `$DRAW_WORK/light/`에 남겨 두고 다시 쓴다. 메시, 장면의 그 항목, 이 폴더의 코드가 모두 같을 때만 같은 것으로 본다."""
     code = b"".join(f.read_bytes() for f in sorted(Path(__file__).parent.glob("*.py")))
@@ -144,19 +156,20 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
     gaze = eyes.look(*thing.get("gaze", [0, 0]))
     q = shape.quads(mesh["faces"])
     p = turned(np.asarray(mesh["vertices"], float)) * size * 100                       # 여기서부터 cm
-    for c, r in eyeballs:
-        p = eyes.squint(p, c, r, *thing.get("squint", [0, 0]))
+    lids = thing.get("squint", [0, 0])                                                 # 눈마다 달리 감으면 [[위, 아래], [위, 아래]]
+    for (c, r), lid in zip(eyeballs, lids if isinstance(lids[0], list) else [lids] * len(eyeballs)):
+        p = eyes.squint(p, c, r, *lid)
     wear = shape.spread(q, covered(mesh, thing.get("cover", []), f"{where}.cover"), 6)
     p = np.c_[p, wear, covered(mesh, thing.get("flesh", []), f"{where}.flesh")]
     for _ in range(thing.get("smooth", 2)):
         q, p = shape.smoother(q, p)
     p, wear, flesh = p[:, :3], p[:, 3], p[:, 4]
     for c, r in eyeballs:
-        p = eyes.fit_lids(p, c, r, gaze, flesh > 0.5)
+        p = eyes.fit_lids(p, c, r, gaze, flesh > 0.5, (thing.get("iris") or {}).get("size", 1))
     n = shape.normals(q, p)
     color, feel, strands = np.ones_like(p), np.zeros((len(p), 4)), {}
     if marks is not None:
-        lm, who = p[marks], skin.who(look or "tan")
+        lm, who = p[marks], skin.who(look or {"crease": .001, "smile": .001})     # 살갗을 적지 않은 얼굴은 형태만 보는 것이라 잔주름을 파지 않는다
         fine = face.Relief(p, n, lm, who, seed)
         bristle = hair.beard(p, lm) * (1 - fine.lips) * min(want["beard"], 1) if want else None
         if look is not None:
@@ -191,6 +204,6 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
         if c is not None and len(c):
             groups.setdefault(name, []).append(c)
     for c, r in eyeballs:
-        for name, v, f, way, tint, clear in eyes.build(c, r, gaze):
+        for name, v, f, way, tint, clear in eyes.build(c, r, gaze, iris=thing.get("iris")):
             groups.setdefault(name, []).append(corners(f, v / 100, way, tint, np.tile([clear, 0, 0, 0], (len(v), 1))))
     return {m: packed(np.concatenate(c)) for m, c in groups.items()}, {m: s / 100 for m, s in strands.items()}
