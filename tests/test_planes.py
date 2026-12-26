@@ -122,6 +122,16 @@ class Marks(unittest.TestCase):
         self.assertLess(dark[11], dark[35] / 2)
         self.assertEqual(dark[:8].sum() + dark[93:].sum(), 0)
 
+    def test_fur_leaves_the_band_the_way_it_leans(self):
+        fur = {"do": "fur", "path": [[20, 50], [50, 50], [80, 50]], "width": 12, "color": [[60, 40, 30], [170, 130, 100], [250, 230, 210]], "long": 0.8, "spread": 0}
+        down, up = self.draw({**fur, "lean": [0, 1]}), self.draw({**fur, "lean": [0, -1]})
+        changed = [np.abs(x - self.img)[..., :3].max(-1) > 0.05 for x in (down, up)]
+        self.assertGreater(changed[0][59:, 30:70].sum(), 3 * changed[0][:41, 30:70].sum())
+        self.assertGreater(changed[1][:41, 30:70].sum(), 3 * changed[1][59:, 30:70].sum())
+        self.assertGreater(down[45:55, 30:70, 0].std(), 0.03)                             # 올마다 밝기가 다르다
+        self.assertFalse(changed[0][:25].any() or changed[0][75:].any())
+        np.testing.assert_array_equal(down, self.draw({**fur, "lean": [0, 1]}))
+
     def test_paste_puts_a_larger_picture_back(self):
         with tempfile.TemporaryDirectory() as tmp:
             Image.new("RGB", (120, 80), (255, 0, 0)).save(Path(tmp) / "a.png")
