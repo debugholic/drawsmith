@@ -21,6 +21,7 @@ size의 줄은 [길에서의 자리 0~1, 폭, 높이]다. 그 사이는 고르�
                    또는 {"spots": 개수, "size": [작은, 큰], "color": [r, g, b], "long": 1}. wave는 경계를 흐트러뜨리는 폭
     dent           [깊이, 크기]. 손으로 만든 것이나 자란 것의 고르지 않은 겉
     step           면 하나의 크기. 무늬가 잘면 줄인다
+    nap            "length"|"around". 결이 누운 쪽. 올을 하나씩 심지 않은 겉도 paint가 이쪽으로 붓을 긋는다. 모양은 그대로다
 """
 from __future__ import annotations
 
@@ -35,7 +36,7 @@ from .shape import grid, unit
 
 FORMAT = "drawsmith.object/1"
 KEYS = {"format", "unit", "rest", "materials", "parts", "name", "note"}
-COMMON = {"make", "material", "at", "turn", "copies", "tint", "dent", "step", "seed", "note"}
+COMMON = {"make", "material", "at", "turn", "copies", "tint", "dent", "step", "seed", "nap", "note"}
 MAKES = {"turn": {"line", "ribs"}, "tube": {"path", "size", "ribs", "up"}, "sheet": {"path", "size", "cup", "up"}, "box": {"size", "round", "puff"}, "net": {"rows"}}
 NEED = {"turn": "line", "tube": "path", "sheet": "path", "box": "size", "net": "rows"}
 MOST = 1400                                  # 한 방향의 면 수
@@ -285,6 +286,10 @@ def built(part: dict, unit_: float, where: str) -> np.ndarray:
                 m = facing(p)
                 n = np.where((m * n).sum(-1, keepdims=True) < 0, -m, m)
             f = [x.reshape(-1, 3)[tri] for x in (p, n, color)]
+            if nap := part.get("nap"):
+                side = {"length": 0, "around": 1}[nap]
+                lie, late = np.gradient(p, axis=side), np.broadcast_to(t[:, None] if side == 0 else u, p.shape[:2])
+                f.append(np.stack([p, lie, np.repeat(late[..., None], 3, -1)], -2).reshape(-1, 3, 3)[tri[:, 0]])
             full = np.linalg.norm(np.cross(f[0][:, 1] - f[0][:, 0], f[0][:, 2] - f[0][:, 0]), axis=1) > 1e-12 * big**2
             out.append(np.stack([x[full] for x in f], 1))
     except (TypeError, ValueError, IndexError, KeyError) as exc:
@@ -293,8 +298,12 @@ def built(part: dict, unit_: float, where: str) -> np.ndarray:
     r, at = spin(part.get("turn", [0, 0, 0])), np.array(part.get("at", [0, 0, 0]), float)
     for c in part.get("copies", [{}]):
         s, to = spin(c.get("turn", [0, 0, 0])), np.array(c.get("at", [0, 0, 0]), float)
-        whole.append(np.stack([((f[:, 0] @ r.T + at) @ s.T + to) * unit_, f[:, 1] @ r.T @ s.T, f[:, 2]], 1))
-    return np.concatenate(whole).reshape(-1, 27)
+        put = [((f[:, 0] @ r.T + at) @ s.T + to) * unit_, f[:, 1] @ r.T @ s.T, f[:, 2]]
+        if f.shape[1] > 3:                                                                  # 결: (자리, 누운 쪽, 뿌리에서 떨어진 정도)
+            put.append(np.stack([((f[:, 3, 0] @ r.T + at) @ s.T + to) * unit_, f[:, 3, 1] @ r.T @ s.T, f[:, 3, 2]], 1))
+        whole.append(np.stack(put, 1))
+    f = np.concatenate(whole)
+    return f.reshape(len(f), -1)
 
 
 def check(d, where: str) -> dict:
@@ -307,12 +316,15 @@ def check(d, where: str) -> dict:
     return d
 
 
-def shapes(d: dict, where: str) -> dict:
-    """사물 파일의 내용 → {재질: (삼각형, 면 값, 꼭짓점 방향과 색)}."""
-    groups = {}
+def shapes(d: dict, where: str, naps: dict | None = None) -> dict:
+    """사물 파일의 내용 → {재질: (삼각형, 면 값, 꼭짓점 방향과 색)}. naps를 주면 결이 적힌 부분의 {재질: 삼각형마다 (자리 3, 누운 쪽 3, 뿌리에서 떨어진 정도)}를 담는다(없는 삼각형은 NaN)."""
+    groups, lies = {}, {}
     for i, part in enumerate(d["parts"]):
         f = built(part, d.get("unit", 0.01), f"{where}.parts[{i}]")
-        groups.setdefault(part["material"], []).append(f)
+        groups.setdefault(part["material"], []).append(f[:, :27])
+        lies.setdefault(part["material"], []).append(f[:, 27:34] if "nap" in part else np.full((len(f), 7), np.nan))
+    if naps is not None:
+        naps.update({m: np.concatenate(v) for m, v in lies.items() if any(np.isfinite(k).any() for k in v)})
     out, low = {}, min(f[:, 2:9:3].min() for fs in groups.values() for f in fs) if d.get("rest") else 0
     for m, fs in groups.items():
         f = np.concatenate(fs)

@@ -62,6 +62,9 @@ python3 -m drawsmith paint scene.json --style style.json --save-cells v.npz -o p
 python3 -m drawsmith tidy line.json -o clean.json --jitter 0                 # 뽑은 선 정리: 잇고, 겹선을 빼고, 떨림을 편다 (D-43)
 python3 -m drawsmith link clean.json --with line.link.json --cells cells.npz -o one.json   # 구간을 골라 윤곽마다 한 획으로 다시 긋기 (D-44)
 python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png       # 빈 종이에 선과 번지는 물감으로 그리기 (D-43)
+python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47)
+python3 -m drawsmith paint scene.json --style planes.json --part 0.3,0.1,0.6,0.35 --scale 4 --like v.npz --save-cells f.npz -o face.png   # 한 부분만 크게, 온 그림과 같은 밝기로
+python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"). 온 그림에는 "paste"로 놓는다 (D-48)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
 

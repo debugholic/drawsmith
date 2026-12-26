@@ -96,6 +96,18 @@ class Colors(unittest.TestCase):
         self.assertLessEqual(v.max(), 1 + 1e-12)
 
 
+class Nap(unittest.TestCase):
+    def test_nap_lies_along_the_length(self):
+        part = {"make": "tube", "material": "fur", "path": [[0, 0, 0], [0, 0, 10]], "size": [[0, 2, 2], [1, 2, 2]], "nap": "length"}
+        lies: dict = {}
+        with_nap = thing.shapes({"parts": [part]}, "t", lies)
+        go = lies["fur"][:, 3:6]
+        side = np.abs(with_nap["fur"][0][:, :, :2]).max((1, 2)) > 0.005
+        self.assertGreater(np.median(np.abs(go[side, 2]) / np.linalg.norm(go[side], axis=1)), 0.95)
+        bare = thing.shapes({"parts": [{k: v for k, v in part.items() if k != "nap"}]}, "t")
+        np.testing.assert_array_equal(with_nap["fur"][0], bare["fur"][0])                          # 모양은 그대로다
+
+
 class Files(unittest.TestCase):
     def test_errors_name_the_place(self):
         for part, where in (({"make": "blob"}, "parts[0]"), ({"make": "turn"}, "parts[0].line"), ({"make": "box", "size": [1, 2]}, "parts[0]"),
