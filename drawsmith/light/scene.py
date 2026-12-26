@@ -25,7 +25,7 @@ from .engine import KINDS, MAT, Light, LightError
 from .surface import MATERIALS
 
 FORMAT = "drawsmith.scene/1"
-KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times", "warp", "lights", "clear", "press"}
+KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times", "warp", "lights", "clear", "press", "cut"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
           "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "iris", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth", "frame", "posed"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
@@ -369,6 +369,27 @@ class Scene:
             shapes = self.warp.shapes(shapes)
         return shapes, [(i, *t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for i in range(len(shapes))], lamps
 
+    def _cut(self, c: dict, where: str) -> None:
+        """옷의 한쪽을 잘라 낸다. part = 재질의 이름(무늬 글자도 된다), at과 off = 이 자리에서 off 쪽을 잘라 낸다(없으면 통째로), within = [[x, y, z], 반지름] 안의 것만."""
+        if lost := sorted(set(c) - {"part", "at", "off", "within", "note"}):
+            raise LightError(f"모르는 항목: {', '.join(lost)}", where)
+        if "part" not in c or ("at" in c) != ("off" in c):
+            raise LightError("part를 적고, at과 off는 함께 적습니다.", where)
+        hit = False
+        for i in self.made:
+            for s in self.made[i][0]:
+                for m in [m for m, v in s.items() if fnmatch.fnmatch(m, c["part"]) and not isinstance(v, np.ndarray)]:
+                    hit = True
+                    keep = (s[m][0].mean(1) - np.array(c["at"], float)) @ np.array(c["off"], float) <= 0 if "at" in c else np.zeros(len(s[m][0]), bool)
+                    if "within" in c:
+                        keep |= np.linalg.norm(s[m][0].mean(1) - np.array(c["within"][0], float), axis=1) > c["within"][1]
+                    if keep.any():
+                        s[m] = tuple(v[keep] if isinstance(v, np.ndarray) and len(v) == len(keep) else v for v in s[m])
+                    else:
+                        del s[m]
+        if not hit:
+            raise LightError(f"없는 부분: {c['part']}", where)
+
     def flat(self, marks: dict) -> np.ndarray:
         """재질마다 무늬 없이 marks의 색만 칠한 재질표. 없는 것은 검정이다."""
         table = np.zeros(len(self.used), MAT)
@@ -383,6 +404,8 @@ class Scene:
             self.made = {i: self.put(t, f"things[{i}]") for i, t in enumerate(self.d["things"])}
             if self.warp:                                                # 겉을 펴면 그 위에 얹힌 다른 것도 따라가야 하므로 다 놓은 뒤에 한다
                 self.warp.soften([s for i, t in enumerate(self.d["things"]) if t["use"] in WARPED and t.get("warp", True) for s in self.made[i][0]])
+            for i, c in enumerate(self.d.get("cut", [])):
+                self._cut(c, f"cut[{i}]")
             if self.d.get("press"):
                 press.press([s for i in self.made for s in self.made[i][0]], self.d["press"], self.d["camera"]["at"])
         for i in range(len(self.d["things"])):
