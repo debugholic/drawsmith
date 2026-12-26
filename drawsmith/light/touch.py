@@ -42,6 +42,7 @@ DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, 
         "trim": {"part": None, "file": None, "reach": 4.5, "fill": 4, "layers": []},
         "brush": {"part": [], "shape": [], "soft": 6, "way": None, "layers": [], "strength": 0.6, "seed": 1},
         "lock": {"path": None, "width": None, "color": None, "strands": 60, "root": 0.3, "shade": 0.35, "loose": 0.08, "strength": 1, "seed": 1},
+        "fur": {"path": None, "width": None, "color": None, "long": 0.8, "lean": [0, 1], "spread": 0.9, "clump": 0.5, "sun": [-0.6, -0.8], "full": 1, "strength": 1, "seed": 1},
         "paste": {"file": None, "box": None, "soft": 8, "strength": 1},
         "features": {"look": {}, "seed": 1},
         "keep": {},
@@ -52,6 +53,7 @@ wash: light = [어두운 쪽, 밝은 쪽] 받은 빛이 앞의 값보다 어두�
 even = 빛을 고르는 폭, least = 이보다 작은 조각은 둘레에 넣는다(넓이), flow = 짙고 옅은 정도, pool = 가장자리에 고이는 정도, grain = 얼룩의 크기, fresh = 밑을 흰 종이로 비우고 칠한다.
 pen: root = 가장 굵은 자리. edge: inward = 둘레에서 안으로, beside = 이 부분과 맞닿은 곳에만, shape = 이 면 안에만, gaps = 이미 짙은 선이 있는 곳은 거른다. trim: file = 선이 든 그림 파일, reach = 걷을 깊이, fill = 면과 선 사이의 틈이 이보다 좁으면 곁의 색으로 메운다. 선과 면이 둘러싼 작은 구멍은 넓어도 메운다. 같은 부분의 gaps는 메운 뒤의 둘레를 따른다.
 lock = 올이 모인 다발 하나: width = 가장 넓은 자리, color = [짙은 색, 바탕, 밝은 색], strands = 올의 수, root = 가장 넓은 자리(0~1), shade = 밑에 깔리는 그늘, loose = 빠져나온 올의 몫.
+fur = 띠를 따라 난 짧은 털(깃, 소매 끝의 털): width = 띠의 폭, color = lock과 같다, long = 털의 길이(폭의 배수), lean = 털이 눕는 쪽 [오른쪽, 아래], spread = 띠의 둘레에서 바깥으로 벌어지는 정도, clump = 이웃한 털이 뭉쳐 함께 휘는 정도, sun = 빛이 오는 쪽, full = 촘촘함.
 brush = 붓을 한 번 더 지나가게 한다(part나 shape가 없으면 온 그림). paste = 따로 크게 칠한 부분의 그림을 box [왼쪽, 위, 오른쪽, 아래]에 놓는다. features = 얼굴의 이목구비를 그린다(look은 features.py의 LOOK).
 keep = 여기까지를 밑그림으로 삼는다(trim이 걷은 자리에 이것이 드러난다). 적지 않으면 처음 그림이다.
 use: file = 따로 그려 둔 손질 파일, at = 그 파일의 왼쪽 위가 놓일 자리, scale = 줄이는 배수. 자리와 굵기가 함께 준다."""
@@ -344,6 +346,37 @@ def lock(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
     return img
 
 
+def fur(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
+    """띠를 따라 난 짧은 털. 고른 밑색을 덮고 짙은 털에서 밝은 털로 얹는다. 이웃한 털은 같은 쪽으로 뭉쳐 눕고, 둘레의 털은 바깥으로 벌어져 윤곽을 푼다."""
+    from .features import Hand
+    rng, wide_, tones = np.random.default_rng(m["seed"]), m["width"] * k, np.float32(m["color"])
+    out = img.copy()
+    hand, long = Hand(out[..., :3]), m["long"] * wide_
+    hand.much = m["strength"]
+    along = np.gradient(path, axis=0)
+    side = np.stack([-along[:, 1], along[:, 0]], 1) / np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-9)
+    run = float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum())
+    half = np.interp(np.linspace(0, 1, len(path)), [0, 0.06, 0.94, 1], [0.6, 1, 1, 0.6])[:, None] * wide_ / 2
+    hand.fill(np.concatenate([path + side * half, (path - side * half)[::-1]]), tones[1] * 0.6 + tones[0] * 0.4, 1, 0.1 * long)
+    lean, sun = np.array(m["lean"], float), np.array(m["sun"], float)
+    sun = sun / max(np.hypot(*sun), 1e-6)
+    n = int(np.clip(run * wide_ / (0.15 * long) ** 2 * 0.55 * m["full"], 40, 20000))
+    tufts = rng.normal(0, 1, (max(int(run / (0.37 * long)), 2) + 2, 5, 3))                      # 뭉치마다 [휘는 각, 길이, 밝기]
+    for i in range(n):
+        late, at, u = i / n, rng.random(), rng.uniform(-1, 1)
+        j = int(at * (len(path) - 1))
+        g = tufts[int(at * (len(tufts) - 1)), int((u + 1) * 2.49)] * m["clump"]
+        d = lean / max(np.hypot(*lean), 1e-6) + side[j] * u * abs(u) * m["spread"]
+        a = np.arctan2(d[1], d[0]) + 0.45 * g[0] + rng.normal(0, 0.16)
+        size = long * np.clip(1 + 0.22 * g[1] + rng.normal(0, 0.15), 0.4, 1.6) * (0.75 + 0.35 * abs(u))
+        go, bend = np.array([np.cos(a), np.sin(a)]) * size, np.array([-np.sin(a), np.cos(a)]) * size * (0.12 * g[0] + rng.normal(0, 0.06))
+        root = path[j] + side[j] * half[j] * u * 0.86 - go * 0.35
+        lit = np.clip(0.42 + 0.42 * u * float(side[j] @ sun) + 0.16 * g[2] + 0.35 * (late - 0.55) + rng.normal(0, 0.10), 0, 1)
+        color = tones[0] + (tones[1] - tones[0]) * min(lit * 2, 1) + (tones[2] - tones[1]) * max(lit * 2 - 1, 0)
+        hand.fill(pressed(curve([root, root + go * 0.5 + bend, root + go], 0.7 * max(k, 0.5)), max(long * rng.uniform(0.045, 0.105), 0.9), 0.3), color, rng.uniform(0.5, 0.9), 0.35, lit=False)
+    return out
+
+
 def one(img: np.ndarray, m: dict, at: dict, k: float) -> np.ndarray:
     """손질 하나. at = 화소로 바꾼 자리들, k = 적힌 크기에 견준 배수."""
     size, ready = img.shape[:2], img[..., 3] > 0.9
@@ -351,6 +384,8 @@ def one(img: np.ndarray, m: dict, at: dict, k: float) -> np.ndarray:
         return push(img, curve(at["from"]), curve(at["to"]), m["reach"] * k)
     if m["do"] == "lock":
         return lock(img, curve(at["path"]), m, k)
+    if m["do"] == "fur":
+        return fur(img, curve(at["path"]), m, k)
     if m["do"] == "heal":
         mark = blur(stroke(size, curve(at["path"]), m["width"] * k, 0), 1.2 * k)
         return lay(img, near(img, (mark < 0.02) & ready), np.clip(mark * 2, 0, 1) * m["strength"], False)
