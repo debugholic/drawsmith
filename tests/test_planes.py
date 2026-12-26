@@ -60,6 +60,14 @@ class Planes(unittest.TestCase):
         np.testing.assert_array_equal(img, facet.paint(ball(), STYLE)[0])
         self.assertEqual(set(used), {"lamp", "sky"})
 
+    def test_shade_turns_only_the_dark_side(self):
+        style = json.loads(json.dumps(STYLE))
+        style["paint"]["planes"]["parts"]["ball"]["shade"] = {"color": [40, 40, 200]}
+        a, b = (facet.paint(ball(), s)[0].astype(int) for s in (STYLE, style))
+        blue = lambda v, y, x: v[y, x, 2] - v[y, x, 0]
+        self.assertGreater(blue(b, 115, 115), blue(a, 115, 115) + 15)
+        self.assertLess(abs(blue(b, 60, 60) - blue(a, 60, 60)), 12)
+
     def test_part_is_as_bright_as_the_whole(self):
         dim = ball()
         dim["lights"] = {k: v * 0.5 for k, v in dim["lights"].items()}

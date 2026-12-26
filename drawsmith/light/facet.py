@@ -27,9 +27,9 @@ from .wash import pressed
 LIGHT = {"color": [255, 255, 255], "strength": 1.0, "full": 95, "power": 1.0, "most": 1.35, "sizes": [30, 14, 6]}
 """빛 하나. color = 빛의 색(255를 넘어도 된다), strength = 세기, full = 이 빛을 다 받았다고 볼 자리(칠한 화소를 밝기로 줄 세운 백분율), power = 밝기의 굽음(1보다 크면 어두운 쪽이 넓어진다), most = 가장 밝은 곳의 한도,
 sizes = 이 빛의 밝기를 나눌 면의 크기(그림 폭의 천분율). 큰 것부터 적는다."""
-PART = {"color": [180, 180, 180], "size": 1.0, "depth": 0.5, "even": 1.0, "light": {}, "flush": 0, "flush_color": [255, 120, 100], "way": None, "strokes": None, "firm": 0.5, "fade": None, "glow": 0, "round": 0, "loose": 0, "meter": True}
+PART = {"color": [180, 180, 180], "size": 1.0, "depth": 0.5, "even": 1.0, "light": {}, "flush": 0, "flush_color": [255, 120, 100], "shade": None, "way": None, "strokes": None, "firm": 0.5, "fade": None, "glow": 0, "round": 0, "loose": 0, "meter": True}
 """부분 하나. color = 바탕색, size = 면 크기의 배수(작으면 더 잘게 나눈다), depth = 면끼리의 밝기 차이를 되돌려 주는 몫(0이면 매끄럽게 이어지고, 크면 면이 도드라진다), even = 뽑은 빛의 잔 점을 누르는 폭(폭의 천분율),
-light = 빛마다 세기의 배수({"빛 이름": 1.2}), flush = 빛과 그늘이 갈리는 자리에 스미는 빛깔의 세기와 그 색(flush_color), way = 붓이 가는 쪽 [오른쪽, 아래](없으면 겉의 결을 따른다), strokes = 이 부분만의 붓(없으면 온 그림의 것), firm = 경계를 조이는 정도(0~1),
+light = 빛마다 세기의 배수({"빛 이름": 1.2}), flush = 빛과 그늘이 갈리는 자리에 스미는 빛깔의 세기와 그 색(flush_color), shade = 어두워질수록 옮겨 가는 바탕색 {"color", "most"}(천의 그늘이 제 색으로 어두워지기만 하지 않는다), way = 붓이 가는 쪽 [오른쪽, 아래](없으면 겉의 결을 따른다), strokes = 이 부분만의 붓(없으면 온 그림의 것), firm = 경계를 조이는 정도(0~1),
 fade = 멀어질수록 묻히는 색 {"color", "from", "to", "most"}(거리 m), glow = 스스로 내는 밝기(0~1), round = 붓을 겉이 가장 빨리 휘는 쪽으로 돌리는 몫(0~1), loose = 결을 아는 부분의 둘레에서 빠져나온 가는 올의 촘촘함(0이면 없음), meter = 빛의 밝기를 잴 때 이 부분도 보는가(넓은 땅은 뺀다)."""
 STROKES = [{"radius": 5.0, "long": 6, "full": 1.4, "ink": 0.62, "near": 0.15, "edge": 0.16, "easy": 0, "vary": 0.05},
            {"radius": 2.6, "long": 7, "full": 1.6, "ink": 0.58, "near": 0.25, "edge": 0.15, "easy": 0.02, "vary": 0.045},
@@ -214,6 +214,12 @@ def paint(cells: dict, style: dict, base: Path = Path(), part=(0, 0, 1, 1), full
         total += v[..., None] * c
         tone += v * float(c @ LUMA)
     dye = unit @ (np.float32([parts[g]["color"] for g in group]) / 255) ** 2.2
+    if any(parts[g]["shade"] for g in group):
+        t = np.clip(1 - tone / max(float(np.percentile(tone[read], 92)), 1e-3), 0, 1)
+        t = t * t * (3 - 2 * t)
+        for i, g in enumerate(group):
+            if f := parts[g]["shade"]:
+                dye = dye + ((np.float32(f["color"]) / 255) ** 2.2 - dye) * (t * f.get("most", 1) * unit[..., i])[..., None]
     red = unit @ np.float32([parts[g]["flush"] for g in group])
     if red.max() > 0:                                               # 빛과 그늘이 갈리는 띠에 스미는 빛깔
         t = tone / max(float(np.percentile(tone[solid], 95)), 1e-3) - 0.45
