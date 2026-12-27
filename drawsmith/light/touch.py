@@ -14,7 +14,7 @@
 push = 바깥선을 다른 길로 옮긴다(둘레가 함께 따라온다). heal = 군선을 지우고 둘레 색으로 메운다. fill = 면을 칠한다. line = 한 획을 긋는다.
 wash = 물감 한 겹(밑의 색에 겹친다). pen = 뿌리에서 눌렀다 빼는 획. lines = 그림 파일(sketch, tidy)의 선을 얹는다. edge = 부분의 둘레를 따라 긋는다. trim = 선에 맞춰 샌 색을 걷고 틈을 메운다. use = 따로 그려 둔 손질 파일을 놓는다 (D-43).
 part는 `paint --save-cells`로 남긴 값(--cells)에 든 재질의 이름이다. 밑그림 없이 빈 종이에서 시작하려면 파일에 "paper": [255, 255, 255]를 적는다.
-색은 [빨강, 초록, 파랑]이거나 "near"(칠할 자리 바깥의 색을 끌어온다)다. line의 near는 그 자리 색을 ink만큼 짙게 한 것이다.
+색은 [빨강, 초록, 파랑]이거나 "near"(칠할 자리 바깥의 색을 끌어온다)다. line의 near는 그 자리 색을 ink만큼 짙게 한 것이다. fill의 "under"는 밑의 색에 ink를 곱한 것이라 붓자국이 남는다(255보다 크면 밝아진다).
 """
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ from .wash import Seen, around, groove, pressed, rim, scraps, spilled, wash
 
 FORMAT = "drawsmith.touch/1"
 SHARED = {"do", "note"}
-PLACES = ("from", "to", "path", "shape", "source")
+PLACES = ("from", "to", "path", "shape", "source", "fade")
 DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, "width": None, "strength": 1},
-        "fill": {"shape": None, "color": "near", "strength": 1, "soft": 0, "smooth": False, "outside": False, "avoid": 0, "source": []},
+        "fill": {"shape": None, "color": "near", "strength": 1, "soft": 0, "smooth": False, "outside": False, "avoid": 0, "source": [], "fade": [], "ink": [255, 255, 255]},
         "line": {"path": None, "width": None, "color": "near", "ink": [92, 62, 74], "strength": 1, "ends": 0.1, "outside": False},
         "wash": {"color": None, "part": [], "shape": [], "smooth": False, "soft": 0.6, "strength": 1, "light": [], "even": 4, "least": 0,
                  "flow": 0.1, "pool": 0.12, "grain": 105, "seed": 3, "fresh": False},
@@ -48,7 +48,7 @@ DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, 
         "keep": {},
         "use": {"file": None, "at": [0, 0], "scale": 1}}
 """할 일마다의 항목과 기본값(None이면 꼭 적는다). reach = 함께 움직이는 둘레, soft = 가장자리의 무름, smooth = 꼭짓점을 둥글게 잇는가, outside = 그림이 없던 자리에도 칠하는가,
-avoid = near의 색을 떠 올 때 칠할 자리에서 이만큼 떨어진다(그은 선의 색이 묻지 않게), source = near의 색을 떠 올 면(적지 않으면 칠할 자리의 둘레), ends = 획의 양 끝이 가늘어지는 몫(0~0.5).
+avoid = near의 색을 떠 올 때 칠할 자리에서 이만큼 떨어진다(그은 선의 색이 묻지 않게), source = near의 색을 떠 올 면(적지 않으면 칠할 자리의 둘레), fade = [[x, y], [x, y]] 앞의 자리에서 다 칠하고 뒤의 자리로 가며 비운다(한쪽 가장자리만 또렷하고 반대쪽은 풀리는 면), ends = 획의 양 끝이 가늘어지는 몫(0~0.5).
 wash: light = [어두운 쪽, 밝은 쪽] 받은 빛이 앞의 값보다 어두우면 다 칠하고 뒤의 값보다 밝으면 비운다(그림에서 가장 밝은 곳이 1). 두 값이 가까우면 끊긴 그늘, 멀면 한 번에 번진 먹이 된다.
 even = 빛을 고르는 폭, least = 이보다 작은 조각은 둘레에 넣는다(넓이), flow = 짙고 옅은 정도, pool = 가장자리에 고이는 정도, grain = 얼룩의 크기, fresh = 밑을 흰 종이로 비우고 칠한다.
 pen: root = 가장 굵은 자리. edge: inward = 둘레에서 안으로, beside = 이 부분과 맞닿은 곳에만, shape = 이 면 안에만, gaps = 이미 짙은 선이 있는 곳은 거른다. trim: file = 선이 든 그림 파일, reach = 걷을 깊이, fill = 면과 선 사이의 틈이 이보다 좁으면 곁의 색으로 메운다. 선과 면이 둘러싼 작은 구멍은 넓어도 메운다. 같은 부분의 gaps는 메운 뒤의 둘레를 따른다.
@@ -116,6 +116,17 @@ def cover(shape: tuple[int, int], polygon: np.ndarray, soft: float = 0) -> np.nd
         ImageDraw.Draw(big).polygon([tuple(q) for q in ((polygon - [x0, y0] + 0.5) * FINE - 0.5).tolist()], fill=255)
         out[y0:y1, x0:x1] = np.asarray(big.resize((int(x1 - x0), int(y1 - y0)), Image.Resampling.BOX), "f4") / 255
     return blur(out, soft) if soft else out
+
+
+def thinning(shape: tuple[int, int], ends: np.ndarray) -> np.ndarray:
+    """앞의 자리에서 1, 뒤의 자리로 가며 0이 되는 몫(0~1)."""
+    a, b = np.asarray(ends, float)
+    go = b - a
+    if go @ go < 1e-6:
+        raise ValueError("fade의 두 자리가 같습니다")
+    y, x = np.mgrid[:shape[0], :shape[1]].astype("f4")
+    t = np.clip(((x - a[0]) * go[0] + (y - a[1]) * go[1]) / (go @ go), 0, 1).astype("f4")
+    return 1 - t * t * (3 - 2 * t)
 
 
 def stroke(shape: tuple[int, int], path: np.ndarray, width: float, ends: float) -> np.ndarray:
@@ -397,9 +408,13 @@ def one(img: np.ndarray, m: dict, at: dict, k: float) -> np.ndarray:
     else:
         shape = curve(np.concatenate([at["shape"], at["shape"][:1]])) if m["smooth"] else at["shape"]
         mark = cover(size, shape, m["soft"] * k)
+        if "fade" in at:
+            mark = mark * thinning(size, at["fade"])
         if m["color"] == "near":
             away = cover(size, at["source"]) > 0.9 if "source" in at else (blur(mark, m["avoid"] * k / 2) if m["avoid"] else mark) < 0.02
             color = near(img, away & ready)
+        elif m["color"] == "under":
+            color = np.minimum(img[..., :3] * np.float32(m["ink"]) / 255, 1)
         else:
             color = np.float32(m["color"]) / 255
     return lay(img, color, mark * m["strength"], m["outside"])
