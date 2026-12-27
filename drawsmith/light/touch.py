@@ -12,7 +12,7 @@
 
 자리와 굵기는 size에 적은 크기의 화소다. 그림이 그보다 크거나 작으면 함께 늘고 준다.
 push = 바깥선을 다른 길로 옮긴다(둘레가 함께 따라온다). heal = 군선을 지우고 둘레 색으로 메운다. fill = 면을 칠한다. line = 한 획을 긋는다.
-wash = 물감 한 겹(밑의 색에 겹친다). pen = 뿌리에서 눌렀다 빼는 획. lines = 그림 파일(sketch, tidy)의 선을 얹는다. edge = 부분의 둘레를 따라 긋는다. trim = 선에 맞춰 샌 색을 걷고 틈을 메운다. use = 따로 그려 둔 손질 파일을 놓는다 (D-43).
+wash = 물감 한 겹(밑의 색에 겹친다). pen = 뿌리에서 눌렀다 빼는 획. lines = 그림 파일(sketch, tidy)의 선을 얹는다. tuft = 끝이 갈라지는 획 한 뭉치. edge = 부분의 둘레를 따라 긋는다. trim = 선에 맞춰 샌 색을 걷고 틈을 메운다. use = 따로 그려 둔 손질 파일을 놓는다 (D-43).
 part는 `paint --save-cells`로 남긴 값(--cells)에 든 재질의 이름이다. 밑그림 없이 빈 종이에서 시작하려면 파일에 "paper": [255, 255, 255]를 적는다.
 색은 [빨강, 초록, 파랑]이거나 "near"(칠할 자리 바깥의 색을 끌어온다)다. line의 near는 그 자리 색을 ink만큼 짙게 한 것이다. fill의 "under"는 밑의 색에 ink를 곱한 것이라 붓자국이 남는다(255보다 크면 밝아진다).
 """
@@ -46,7 +46,8 @@ DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, 
         "paste": {"file": None, "box": None, "soft": 8, "strength": 1},
         "features": {"look": {}, "seed": 1},
         "keep": {},
-        "use": {"file": None, "at": [0, 0], "scale": 1}}
+        "tuft": {"path": None, "width": None, "color": None, "count": 8, "spread": 18, "short": 0.5, "strength": 1, "seed": 1},
+        "use": {"file": None, "at": [0, 0], "scale": 1, "fit": False, "colors": {}, "tint": [255, 255, 255], "strength": 1}}
 """할 일마다의 항목과 기본값(None이면 꼭 적는다). reach = 함께 움직이는 둘레, soft = 가장자리의 무름, smooth = 꼭짓점을 둥글게 잇는가, outside = 그림이 없던 자리에도 칠하는가,
 avoid = near의 색을 떠 올 때 칠할 자리에서 이만큼 떨어진다(그은 선의 색이 묻지 않게), source = near의 색을 떠 올 면(적지 않으면 칠할 자리의 둘레), fade = [[x, y], [x, y]] 앞의 자리에서 다 칠하고 뒤의 자리로 가며 비운다(한쪽 가장자리만 또렷하고 반대쪽은 풀리는 면), ends = 획의 양 끝이 가늘어지는 몫(0~0.5).
 wash: light = [어두운 쪽, 밝은 쪽] 받은 빛이 앞의 값보다 어두우면 다 칠하고 뒤의 값보다 밝으면 비운다(그림에서 가장 밝은 곳이 1). 두 값이 가까우면 끊긴 그늘, 멀면 한 번에 번진 먹이 된다.
@@ -56,8 +57,10 @@ lock = 올이 모인 다발 하나: width = 가장 넓은 자리, color = [짙�
 fur = 띠를 따라 난 짧은 털(깃, 소매 끝의 털): width = 띠의 폭, color = lock과 같다, long = 털의 길이(폭의 배수), lean = 털이 눕는 쪽 [오른쪽, 아래], spread = 띠의 둘레에서 바깥으로 벌어지는 정도, clump = 이웃한 털이 뭉쳐 함께 휘는 정도, sun = 빛이 오는 쪽, full = 촘촘함.
 brush = 붓을 한 번 더 지나가게 한다(part나 shape가 없으면 온 그림). paste = 따로 크게 칠한 부분의 그림을 box [왼쪽, 위, 오른쪽, 아래]에 놓는다. features = 얼굴의 이목구비를 그린다(look은 features.py의 LOOK).
 keep = 여기까지를 밑그림으로 삼는다(trim이 걷은 자리에 이것이 드러난다). 적지 않으면 처음 그림이다.
-use: file = 따로 그려 둔 손질 파일, at = 그 파일의 왼쪽 위가 놓일 자리, scale = 줄이는 배수. 자리와 굵기가 함께 준다."""
-LONG = ("width", "reach", "soft", "avoid", "even", "grain", "inward", "fill")          # 크기를 바꾸면 함께 느는 길이
+tuft = 한 뿌리에서 나와 끝에서 갈라지는 획 여럿: width = 가운데 획의 굵기, count = 획의 수, spread = 끝에서 벌어지는 폭, short = 가장 짧은 획의 길이(0~1).
+use: file = 따로 그려 둔 손질 파일, at = 그 파일의 왼쪽 위가 놓일 자리, scale = 줄이는 배수. 자리와 굵기가 함께 준다. strength = 모든 손질의 세기에 곱한다.
+fit = 그 파일의 spots(기준점 68개)가 이 그림의 기준점(--cells) 위에 오도록 자리를 옮긴다. at과 scale은 쓰지 않는다. colors = 그 파일의 colors에 적힌 이름의 색을 바꾼다. tint = 모든 색에 곱하는 빛(255가 그대로). under와 near에는 곱하지 않는다 (D-43)."""
+LONG = ("width", "reach", "soft", "avoid", "even", "grain", "inward", "fill", "spread")          # 크기를 바꾸면 함께 느는 길이
 OPEN = {"way"}                                 # None이어도 적지 않아도 되는 것
 BROAD = {"wash", "lines", "edge", "trim"}     # 자리만이 아니라 그림 전체를 보고 하는 것
 STROKES = [{"radius": 5, "long": 7, "full": 1.3, "ink": 0.55, "near": 0.2, "edge": 0.12, "easy": 0.01, "vary": 0.04},
@@ -180,28 +183,74 @@ def push(img: np.ndarray, was: np.ndarray, to: np.ndarray, reach: float) -> np.n
     return out
 
 
-def unfold(marks: list, base: Path, where: str = "marks", deep: int = 0) -> list[tuple[str, dict]]:
-    """use를 그 파일의 손질로 펼친다. (어디에 적힌 것인지, 손질)의 목록."""
+def moved(old: np.ndarray, new: np.ndarray, near: float = 0.45):
+    """old의 점들이 new 위로 가도록 자리를 옮기는 셈. (옮기는 함수, 길이의 배수). 점에서 멀어지면 고른 기울임만 남는다."""
+    old, new = np.asarray(old, float), np.asarray(new, float)
+    if old.shape != new.shape or len(old) < 4:
+        raise ValueError("spots의 수가 이 그림의 기준점과 다릅니다")
+    full = lambda p: np.concatenate([p, np.ones((len(p), 1))], 1)
+    flat = np.linalg.lstsq(full(old), new, rcond=None)[0]
+    size = near * np.ptp(old, axis=0).max()
+    bell = lambda p: np.exp(-((p[:, None] - old[None]) ** 2).sum(-1) / (2 * size * size))
+    pull = np.linalg.solve(bell(old) + 0.01 * np.eye(len(old)), new - full(old) @ flat)
+    return lambda p: full(p) @ flat + bell(p) @ pull, float(np.sqrt(abs(np.linalg.det(flat[:2]))))
+
+
+def tinted(m: dict, light: list) -> dict:
+    """손질에 적힌 색마다 빛을 곱한다."""
+    if list(light) == [255, 255, 255]:
+        return m
+    under = np.asarray(light, float) / 255
+    def go(v):
+        if isinstance(v, dict):
+            return {key: go(one) for key, one in v.items()}
+        if isinstance(v, list) and v and isinstance(v[0], list):
+            return [go(one) for one in v]
+        return np.clip(np.asarray(v, float) * under, 0, 255).tolist() if isinstance(v, list) and len(v) == 3 else v
+    return {**m, **{key: go(m[key]) for key in ("color", "look") if key in m}}
+
+
+def unfold(marks: list, base: Path, where: str = "marks", deep: int = 0, spots=None, colors: dict | None = None) -> list[tuple[str, dict]]:
+    """use를 그 파일의 손질로 펼친다. (어디에 적힌 것인지, 손질)의 목록. spots = 이 그림의 기준점(적힌 크기의 화소)을 주는 함수, colors = 이름 붙은 색."""
     out = []
     for i, m in enumerate(marks):
         here = f"{where}[{i}]"
+        if isinstance(m.get("color"), str) and m["color"] in (colors or {}):
+            m = {**m, "color": colors[m["color"]]}
         if m["do"] != "use":
             out.append((here, m))
             continue
         if deep > 4:
             raise LightError("파일이 서로를 부릅니다.", here)
         m = {**DOES["use"], **m}
-        path, s = base / m["file"], float(m["scale"])
-        for at, q in unfold(load(path)["marks"], path.parent, f"{here} {m['file']}:marks", deep + 1):
+        path = base / m["file"]
+        d = load(path)
+        names = d.get("colors", {})
+        if lost := sorted(set(m["colors"]) - set(names)):
+            raise LightError(f"그 파일에 없는 색의 이름: {', '.join(lost)}", here)
+        if m["fit"]:
+            if spots is None or len(d.get("spots", [])) < 4:
+                raise LightError("fit을 쓰려면 그 파일에 spots가, 이 그림에 기준점(--cells)이 있어야 합니다.", here)
+            try:
+                go, s = moved(d["spots"], spots())
+            except ValueError as exc:
+                raise LightError(str(exc), here) from None
+        else:
+            s = float(m["scale"])
+            go = lambda p, s=s, m=m: p * s + m["at"]
+        for at, q in unfold(d["marks"], path.parent, f"{here} {m['file']}:marks", deep + 1, colors={**names, **m["colors"]}):
             q = {**DOES[q["do"]], **q}
             for key in PLACES:
                 if q.get(key):
-                    q[key] = (np.asarray(q[key], float) * s + m["at"]).tolist()
+                    q[key] = go(np.asarray(q[key], float)).tolist()
             q.update({key: q[key] * s for key in LONG if q.get(key)})
             if q.get("least"):
                 q["least"] *= s * s
             if q.get("file"):
                 raise LightError("다른 파일에서 부르는 손질에는 선 파일을 쓸 수 없습니다.", at)
+            q = tinted(q, m["tint"])
+            if "strength" in q:
+                q["strength"] = q["strength"] * m["strength"]
             out.append((at, q))
     return out
 
@@ -357,6 +406,21 @@ def lock(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
     return img
 
 
+def tuft(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
+    """한 뿌리에서 나와 끝에서 갈라지는 획 여럿. 길이와 굵기가 저마다 달라 끝이 고르게 잘리지 않는다."""
+    rng, size, color = np.random.default_rng(m["seed"]), img.shape[:2], np.float32(m["color"]) / 255
+    along = np.gradient(path, axis=0)
+    side = np.stack([-along[:, 1], along[:, 0]], 1) / np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-9)
+    t = np.linspace(0, 1, len(path))
+    for i in range(int(m["count"])):
+        u, end = (rng.uniform(-1, 1), rng.uniform(m["short"], 1)) if i else (0, 1)
+        off = u * m["width"] * k * 0.35 + (u * t ** 1.7 + rng.uniform(-0.25, 0.25) * np.sin(t * np.pi)) * m["spread"] * k
+        line = (path + side * off[:, None])[:max(int(len(path) * end), 4)]
+        wide_ = m["width"] * k * (rng.uniform(0.12, 0.5) if i else 1)
+        img = lay(img, color, cover(size, pressed(line, max(wide_, 0.8), rng.uniform(0.12, 0.4))) * m["strength"], True)
+    return img
+
+
 def fur(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
     """띠를 따라 난 짧은 털. 고른 밑색을 덮고 짙은 털에서 밝은 털로 얹는다. 이웃한 털은 같은 쪽으로 뭉쳐 눕고, 둘레의 털은 바깥으로 벌어져 윤곽을 푼다."""
     from .features import Hand
@@ -395,6 +459,8 @@ def one(img: np.ndarray, m: dict, at: dict, k: float) -> np.ndarray:
         return push(img, curve(at["from"]), curve(at["to"]), m["reach"] * k)
     if m["do"] == "lock":
         return lock(img, curve(at["path"]), m, k)
+    if m["do"] == "tuft":
+        return tuft(img, curve(at["path"]), m, k)
     if m["do"] == "fur":
         return fur(img, curve(at["path"]), m, k)
     if m["do"] == "heal":
@@ -427,7 +493,10 @@ def touch(img: np.ndarray, d: dict, cells: str | None = None, base: Path = Path(
         raise LightError(f"그림({w}x{h})과 가로세로 비율이 다릅니다.", "size")
     k, img = w / d["size"][0], img.astype("f4")
     first, seen = img.copy(), Seen(cells, (h, w), k, d.get("even", 0))
-    for where, given in unfold(d["marks"], base):
+    def spots():
+        return np.asarray(seen.spots()[0]["marks"], float) * d["size"]
+
+    for where, given in unfold(d["marks"], base, spots=spots, colors=d.get("colors")):
         m = {**DOES[given["do"]], **given}
         if m["do"] == "keep":
             first = img.copy()
@@ -449,8 +518,9 @@ def touch(img: np.ndarray, d: dict, cells: str | None = None, base: Path = Path(
                 broad(img, first, m, at, k, seen, base)
                 continue
             every = np.concatenate(list(at.values()))
-            x0, y0 = np.clip(np.floor(every.min(0) - 90 * k).astype(int), 0, [w, h])           # 손질할 자리의 둘레만 셈한다
-            x1, y1 = np.clip(np.ceil(every.max(0) + 90 * k).astype(int), 0, [w, h])
+            room = (90 + 3 * m.get("soft", 0)) * k                                                 # 무르게 번지는 자리까지
+            x0, y0 = np.clip(np.floor(every.min(0) - room).astype(int), 0, [w, h])           # 손질할 자리의 둘레만 셈한다
+            x1, y1 = np.clip(np.ceil(every.max(0) + room).astype(int), 0, [w, h])
             if x1 <= x0 or y1 <= y0:
                 raise ValueError("그림 밖입니다")
             img[y0:y1, x0:x1] = one(img[y0:y1, x0:x1], m, {key: v - [x0, y0] for key, v in at.items()}, k)
