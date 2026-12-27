@@ -141,6 +141,7 @@ python3 -m drawsmith wear tee.json --on posed.json --from tee.npz --was body.jso
 장면에는 `{"use": "garment", "file": "jeans.npz"}`로 놓습니다. 맨 나중에 입힌 옷에 `"body": "재질 이름"`을 적으면 같은 자세의 몸도 함께 놓입니다. 재질은 `materials`에서 `"jeans.fabric"`처럼 이름을 붙여 바꿉니다.
 
 - 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`, `leather`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).
+- 두르는 방식(`on`)은 넷입니다: `fork`(두 갈래), `trunk`(몸통), `tube`(뻗은 것 하나), `coil`(기둥에 감는 긴 천). 감는 천은 `wind`에 바퀴 수(`turns`)와 모아 쥔 높이(`gather`)를 적으면 제 무게로 내려앉아 겹칩니다. 겉옷까지 겹쳐 입힐 때는 `--over`로 안쪽부터 차례로 입힙니다.
 - 몸을 뚫거나, 너무 당기거나, 바지통에 세로 주름이 서거나, 밑단에 천이 쌓이면 `주의:`로 알려 줍니다.
 
 그림을 뽑기 전에 `fit`으로 입힌 옷을 재고, 틀린 자리는 입힌 채로 표시해 옷본에 되옮깁니다(D-46). 새 옷본으로 다시 입혀 다시 재기를, 틀린 것이 없을 때까지 되풀이합니다.

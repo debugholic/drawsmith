@@ -22,6 +22,7 @@ struct Work {
     float root, bend_x, bend_z;   // 갈래의 뿌리 관절 높이와 가운데 관절 자리(m). root가 0이면 움직이지 않는다
     float lift[2], rest[2][2];    // 갈래를 든 정도(뿌리, 가운데), 마지막 자세(왼쪽, 오른쪽)의 굽힘. 라디안
     float root_band[2], bend_band[2], seat; // 관절 둘레에서 자세가 섞이는 높이(관절에서 위, 아래), 뿌리에서 몸통 밑바닥까지
+    float slow;                   // 모아 쥔 천을 놓을 때 튀지 않게 천천히만 움직이는 시간(초)
 };
 struct Tri {
     int i[3];
@@ -241,7 +242,8 @@ void drape(const Work *work, int n, int m, V *x, const int *t, const float *shee
                 if (x[i].z < .002f) x[i] = {x[i].x - (x[i].x - p[i].x) * .25f, x[i].y - (x[i].y - p[i].y) * .25f, .002f};
                 v[i] = (x[i] - p[i]) * (1 / dt);
                 float l = len(v[i]);
-                if (l > 3) v[i] = v[i] * (3 / l);
+                float most = now < w.slow ? .12f : now < w.slow + .3f ? .6f : 3;
+                if (l > most) v[i] = v[i] * (most / l);
             }
         }
     double sum = 0;
