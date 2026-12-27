@@ -19,7 +19,7 @@ FORMAT = "drawsmith.mesh/1"
 KEEP = 6                     # 남겨 둘 몸의 수. 넘으면 오래 안 쓴 것부터 지운다
 CLOTH_GAP = 0.004            # 천이 살에서 떠 있는 거리(m)
 HAIR = {"brows": 1, "lashes": 1, "beard": 0, "down": 1, "grey": 0.15}
-"""털. brows 눈썹, lashes 속눈썹, beard 수염, down 솜털의 숱(1이 보통, 0이면 없음), grey 옅은 올의 비율."""
+"""털. brows 눈썹, lashes 속눈썹, beard 수염, down 솜털의 숱(1이 보통, 0이면 없음. beard는 1을 넘으면 길게 기른 수염), grey 옅은 올의 비율."""
 
 
 def turned(v: np.ndarray) -> np.ndarray:
@@ -171,7 +171,7 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
     if marks is not None:
         lm, who = p[marks], skin.who(look or {"crease": .001, "smile": .001})     # 살갗을 적지 않은 얼굴은 형태만 보는 것이라 잔주름을 파지 않는다
         fine = face.Relief(p, n, lm, who, seed)
-        bristle = hair.beard(p, lm) * (1 - fine.lips) * min(want["beard"], 1) if want else None
+        bristle = hair.beard(p, lm, min(max(want["beard"] - 1, 0), 1)) * (1 - fine.lips) * min(want["beard"], 1) if want else None
         if look is not None:
             color, feel = skin.face(p, n, lm, seed, who, bristle, fine.lips)
             color *= 1 - 0.18 * fine.crease[:, None] * [0.8, 1.1, 1.2]

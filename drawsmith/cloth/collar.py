@@ -347,6 +347,8 @@ def sew(w: Worn, thread: str, ends: np.ndarray) -> None:
 def collar(w: Worn, step: dict, body) -> dict:
     """w의 목둘레에 깃을 단다. body = 옷을 입은 몸(Figure)."""
     name, thread = step.get("material", "fabric"), step.get("thread", "gold")
+    if step.get("like") in w.materials:                                   # 몸판과 같은 천이되 이름이 다른 깃. 장면에서 따로 다룰 수 있다
+        w.materials = {name: w.materials[step["like"]], **w.materials}
     if name not in w.materials:
         raise GarmentError(f"없는 재질입니다: {name!r}", "collar.material")
     if f"thread-{thread}" not in w.materials and thread not in THREADS:

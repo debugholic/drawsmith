@@ -157,11 +157,11 @@ class Marks(unittest.TestCase):
         self.assertGreater(np.abs(out - self.img)[30:70, 30:70].max(), 0.01)
         self.assertLess(np.abs(out - self.img)[:15].max(), 1e-4)
 
-    def fitted(self, spots, here, **more) -> np.ndarray:
-        """왼쪽 위에 붉은 점 하나를 찍은 견본을 이 그림의 기준점에 맞춰 옮긴 그림."""
+    def fitted(self, spots, here, of=None, **more) -> np.ndarray:
+        """왼쪽 위에 붉은 점 하나를 찍은 견본을 이 그림의 기준점에 맞춰 옮긴 자리."""
         with tempfile.TemporaryDirectory() as tmp:
             dot = {"do": "fill", "shape": [[20, 20], [30, 20], [30, 30], [20, 30]], "color": [255, 0, 0]}
-            (Path(tmp) / "a.json").write_text(json.dumps({"format": touch.FORMAT, "size": [100, 100], "spots": spots, "marks": [dot]}))
+            (Path(tmp) / "a.json").write_text(json.dumps({"format": touch.FORMAT, "size": [100, 100], "spots": spots, "marks": [dot]} | ({"of": of} if of else {})))
             marks = touch.unfold([{"do": "use", "file": "a.json", "fit": True, **more}], Path(tmp), spots=lambda: np.array(here, float))
         mark = next(m for m in marks[0] if isinstance(m, dict))
         return np.array(mark["shape"], float).mean(0)
@@ -177,6 +177,19 @@ class Marks(unittest.TestCase):
         for spots, more in ((one[:9].tolist(), {}), (one.tolist(), {"fit": False})):
             with self.assertRaises(LightError):
                 self.fitted(spots, one[:len(spots)], mirror=True, **more)
+
+    def test_a_part_follows_only_its_own_spots(self):
+        r = np.random.default_rng(4)
+        one = r.uniform(10, 90, (68, 2))
+        eye = [42, 43, 44, 45, 46, 47]
+        here = one.copy()
+        here[eye] += [6, -3]                                                 # 눈만 옮겨 앉은 얼굴
+        here[:20] += 40
+        part = one[eye].tolist()
+        np.testing.assert_allclose(self.fitted(part, here, of=eye), [31, 22], atol=0.5)
+        np.testing.assert_allclose(self.fitted(part, here, of=eye, at=[2, 1]), [33, 23], atol=0.5)
+        other = (here * [-1, 1] + [100, 0])[touch.PAIRS]
+        np.testing.assert_allclose(self.fitted(part, other, of=eye, mirror=True), [69, 22], atol=0.5)
 
     def test_features_need_a_face(self):
         with self.assertRaises(LightError):

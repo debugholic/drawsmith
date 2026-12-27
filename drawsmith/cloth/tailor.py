@@ -24,7 +24,7 @@ STEPS = {"hang": {"held", "free", "girth", "extra", "gap", "cross", "down", "ben
          "fade": {"material", "keep", "base", "areas", "seams", "folds", "grain", "seed"},
          "crease": {"material", "tubes", "stiff", "thick", "soft", "wide", "fold", "straight", "keep", "seed"},
          "turn": {"along", "wide", "from", "angle", "round"},
-         "collar": {"along", "stand", "leaf", "tip", "wide", "spread", "front", "lean", "thick", "stitch", "round", "snap", "material", "thread", "seconds", "seed"},
+         "collar": {"along", "stand", "leaf", "tip", "wide", "spread", "front", "lean", "thick", "stitch", "round", "snap", "material", "like", "thread", "seconds", "seed"},
          "band": {"along", "high", "thick", "rib", "close", "pull", "gap", "stitch", "material", "thread", "seed"},
          "placket": {"panel", "slit", "low", "wide", "thick", "lap", "buttons", "open", "size", "deep", "stitch", "box", "material", "thread", "button"},
          "tuck": {"into", "full", "high", "fold", "keep", "seed"},
