@@ -160,7 +160,6 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("blend", help="생김새를 적은 파일 → 바탕에서 풀어 낸 입체 모양 (D-36)")
     s.add_argument("person", metavar="생김새파일", help="drawsmith.blend/1")
     s.add_argument("-o", "--out", required=True, metavar="메시파일", help="장면에 놓을 항목은 곁의 .thing.json에 남는다")
-    s.add_argument("--beside", nargs="+", default=[], metavar="생김새파일", help="함께 나올 다른 생김새와 얼마나 다른지 같은 자로 견준다")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("resize", help="입체 몸의 사본을 적어 둔 치수에 맞춘다 (D-37)")
     s.add_argument("body", metavar="몸파일")
@@ -483,12 +482,10 @@ def _run_body(args) -> int:
 
 def _run_blend(args) -> int:
     """생김새 파일 → 메시 (D-36). 성공하면 0, 파일·값 오류면 1."""
-    from pathlib import Path
-
     from drawsmith.figure import blend
 
     try:
-        info = blend.run(args.person, args.out, args.beside)
+        info = blend.run(args.person, args.out)
     except blend.BlendError as exc:
         return _fail(args, exc.message, exc.where)
     if args.json:
@@ -497,8 +494,6 @@ def _run_blend(args) -> int:
         print(f"blend: 정점 {info['vertices']}개, 면 {info['faces']}개 → {info['out']}, {info['thing']}")
         for k, (want, got) in info["missed"].items():
             print(f"주의: {k}는 {want:g}을 바랐으나 {got:g}까지 갔습니다.", file=sys.stderr)
-        for k, q in info.get("beside", {}).items():
-            print(f"{Path(k).name}와의 거리 {q['apart']:.2f}, 거의 같은 자 {len(q['alike'])}개: {', '.join(q['alike'])}")
     return 0
 
 

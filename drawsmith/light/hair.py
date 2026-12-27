@@ -30,8 +30,8 @@ def segments(p, radius) -> np.ndarray:
     return np.concatenate([p[:, :-1], p[:, 1:], radius[:, :-1, None], radius[:, 1:, None]], -1).reshape(-1, 8)
 
 
-def beard(p: np.ndarray, lm: np.ndarray, full: float = 0) -> np.ndarray:
-    """수염이 나는 정도(0~1): 콧수염, 턱, 아랫입술 밑, 턱선. full(0~1)이 클수록 볼 쪽으로 올라오고 턱선까지 고르게 찬다."""
+def beard(p: np.ndarray, lm: np.ndarray) -> np.ndarray:
+    """수염이 나는 정도(0~1): 콧수염, 턱, 아랫입술 밑, 턱선."""
     chin, edge = lm[8], lm[[36, 45], 1].mean()                # edge = 눈꼬리의 깊이. 얼굴의 앞뒤를 여기서 잰다
     x, y, z = p.T
     ax, y = np.abs(x), y - edge
@@ -39,9 +39,7 @@ def beard(p: np.ndarray, lm: np.ndarray, full: float = 0) -> np.ndarray:
     jaw = np.clip((lm[57][2] - .55 - z) / .6, 0, 1) * np.clip((3.0 - ax) / 1.6, 0, 1) * np.clip((z - (chin[2] - 2.5)) / 1.2, 0, 1) * ramp(y, 5.2, 4.0)
     soul = np.exp(-((z - (lm[57][2] - .3)) / .45) ** 2) * np.exp(-(x / .42) ** 2) * (y < 1.6) * .8
     line = chin[2] + 1.0 + np.interp(ax, [2, 4, 5.5, 6.8, 7.6], [0, .8, 2.4, 5.2, 9.5])
-    foot = chin[2] - 3.5 + full * (line - chin[2] - 1)                             # 턱뼈의 뒤로 갈수록 올라간다. 기른 수염이 목덜미까지 번지지 않게
-    line = line + 1.1 * full
-    side = np.clip((line + 1.5 - z) / 1.8, 0, 1) * np.clip((z - foot) / 2, 0, 1) * ramp(y, 8.4 + 1.6 * full, 6.2 + 1.6 * full) * (ax > 1.5) * (.6 + .4 * full)
+    side = np.clip((line + 1.5 - z) / 1.8, 0, 1) * np.clip((z - (chin[2] - 3.5)) / 2, 0, 1) * ramp(y, 8.4, 6.2) * (ax > 1.5) * .6
     return np.maximum.reduce([lip, jaw, soul, side])
 
 
@@ -122,8 +120,8 @@ class Hair:
 
     def beard(self, many, lips):
         r, lm = self.r, self.lm
-        root, nrm = self.scatter(beard(self.p, lm, min(max(many - 1, 0), 1)) ** .8 * (1 - lips) ** 4, 27000 * many)
-        ax, long = np.abs(root[:, 0]), .35 + .65 * many                               # 숱이 적으면 짧고, 1을 넘으면 기른 수염이다
+        root, nrm = self.scatter(beard(self.p, lm) ** .8 * (1 - lips) ** 4, 27000 * many)
+        ax, long = np.abs(root[:, 0]), .35 + .65 * min(many, 1)                       # 숱이 적으면 짧기도 하다
         lip = (root[:, 2] > lm[57][2] + .2) & (ax < 3.2)
         flow = DOWN + np.stack([np.sign(root[:, 0]) * np.where(lip, .55, .12) + noise(root * 2.2, 1, 1) * .5, noise(root * 2.2, 1, 2) * .35 - .15, 0 * ax], -1) + r.normal(0, .22, root.shape)
         length = r.uniform(.22, .5, len(root)) + .75 * np.clip(1 - ax / 3.4, 0, 1) * r.random(len(root)) * np.where(lip, .55, 1)

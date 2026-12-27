@@ -98,7 +98,7 @@ def wear(path, body, size: float | None = None, over: list = (), start=None, was
     field = fig.field(x.min(0) - .12, x.max(0) + .12, g["wear"].get("memory", {}))
     outward(s, x, field)
     kind = held(g, s)
-    work = {k: f[k] for k in ("weight", "stretch", "shear", "friction", "crease")} | {"stiff": f["bend"] * 1e-6, "seconds": g["seconds"], "space": h, "thick": .0022, "slow": max((p.data["wind"].get("slow", .5) for p in s.panels if p.data["on"] == "coil"), default=0)}
+    work = {k: f[k] for k in ("weight", "stretch", "shear", "friction", "crease")} | {"stiff": f["bend"] * 1e-6, "seconds": g["seconds"], "space": h, "thick": .0022}
     if fig.fork:
         work |= {k: v for k, v in fig.fork.items() if k != "root_x"}
     x, report = drape(x, s.faces, s.sheet, kind, worn_in(g, s), field, work, led(g, s))

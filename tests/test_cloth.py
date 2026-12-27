@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from drawsmith.cloth import garment, line, mesh, pattern
-from drawsmith.cloth.figure import Figure, coil_place, tube_place
+from drawsmith.cloth.figure import Figure, tube_place
 from drawsmith.cloth.garment import GarmentError
 from tests.test_figure import run
 from tests.test_light import SCENE, ball
@@ -153,73 +153,6 @@ class Tube(unittest.TestCase):
     def test_other_side_follows_its_own_joints(self):
         self.assertGreater(max(self.rings({"joints": ["a", "b", "c"]}, True)), 0.04)
         self.assertLess(max(self.rings({"joints": ["a", "b", "c"], "other": ["d", "e", "f"]}, True)), 0.012)
-
-
-def post(high: float = 0.6, wide: float = 0.06) -> tuple:
-    """감을 기둥. 높이 0에서 high까지 둥근 통."""
-    a, z = np.meshgrid(np.linspace(0, 2 * np.pi, 48, endpoint=False), np.linspace(0, high, 31))
-    v = np.c_[wide * np.cos(a.ravel()), wide * np.sin(a.ravel()), z.ravel()]
-    i = np.arange(30 * 48)
-    j = i // 48 * 48 + (i % 48 + 1) % 48
-    return v, np.r_[np.c_[i, j, j + 48], np.c_[i, j + 48, i + 48]]
-
-
-class Coil(unittest.TestCase):
-    """긴 천을 기둥에 감는다."""
-    WIND = {"turns": 1.5, "gather": 0.05, "folds": 3, "step": 0.02}
-
-    def band(self, long: float) -> dict:
-        ends = {"low": [[0, 0], [long, 0]], "end": [[long, 0], [long, 0.15]], "top": [[long, 0.15], [0, 0.15]], "start": [[0, 0.15], [0, 0]]}
-        return {**VEST, "fabric": "jersey", "seconds": 0.4, "seams": [], "hold": [], "ridges": [], "stitches": [], "patches": [], "studs": [],
-                "panels": {"wrap": {"on": "coil", "wind": self.WIND, "edges": ends, "outline": list(ends)}}}
-
-    def place(self, long: float) -> np.ndarray:
-        s = pattern.sew(garment.check(self.band(long)), 0.02)
-        self.assertEqual([p.name for p in s.panels], ["wrap"])               # 감는 천에는 거울 짝이 없다
-        fig = SimpleNamespace(rig={"coil": {"joint": "tip", "reach": 0.1}}, parts={"post": post()}, joint=lambda k: np.array([0, 0, 0.4]))
-        return coil_place(s.panels[0], fig)
-
-    def test_goes_round_outside_the_post(self):
-        x = self.place(0.9)
-        self.assertGreater(np.hypot(x[:, 0], x[:, 1]).min(), 0.06)
-        self.assertEqual(len(np.unique(np.floor(np.arctan2(x[:, 1], x[:, 0]) / (np.pi / 4)))), 8)
-        self.assertAlmostEqual(np.ptp(x[:, 2]), self.WIND["gather"], delta=0.005)
-
-    def test_short_cloth_is_named(self):
-        with self.assertRaises(GarmentError) as e:
-            self.place(0.4)
-        self.assertEqual(e.exception.where, "panels.wrap")
-
-    def test_needs_the_way_it_is_wound(self):
-        d = self.band(0.9)
-        d["panels"]["wrap"]["wind"] = {"turns": 1}
-        with self.assertRaises(GarmentError) as e:
-            garment.check(d)
-        self.assertEqual(e.exception.where, "panels.wrap.wind.gather")
-
-    def test_points_no_face_uses_are_not_skin(self):
-        """면에 쓰이지 않는 점이 섞여 있어도 살갗에서 떨어진 자리는 바깥으로 읽힌다."""
-        v, t = post()
-        clean, mixed = Figure.__new__(Figure), Figure.__new__(Figure)
-        clean.fork = mixed.fork = None
-        clean.under = mixed.under = []
-        clean.parts, mixed.parts = {"post": (v, t)}, {"post": (np.r_[v, np.full((40, 3), [0.12, 0, 0.3])], t)}
-        a, b = (f.field([-0.2, -0.2, 0.1], [0.2, 0.2, 0.5], {}) for f in (clean, mixed))
-        for p, q in zip(a, b):
-            np.testing.assert_array_equal(np.asarray(p), np.asarray(q))
-
-    def test_wound_cloth_stays_on_the_post(self):
-        with tempfile.TemporaryDirectory() as k:
-            k = Path(k)
-            v, t = post()
-            (k / "rig.json").write_text(json.dumps({"format": "drawsmith.rig/1", "unit": 1, "coil": {"joint": "tip", "reach": 0.1}}))
-            (k / "post.json").write_text(json.dumps({"vertices": np.c_[v[:, 0], v[:, 2], -v[:, 1]].tolist(), "faces": t.tolist(), "joints": {"tip": [0, 0.4, 0]}}))
-            (k / "wrap.json").write_text(json.dumps(self.band(0.9)))
-            code, out = run("wear", str(k / "wrap.json"), "--on", str(k / "post.json"), "-o", str(k / "wrap.npz"), "--json")
-            self.assertEqual(code, 0, out)
-            x = np.load(k / "wrap.npz")["drape_x"]
-            self.assertLess(np.hypot(x[:, 0], x[:, 1]).max(), 0.2)
-            self.assertLess(x[:, 2].max(), 0.5)
 
 
 class Wear(unittest.TestCase):

@@ -242,13 +242,6 @@ class Tailor(unittest.TestCase):
         self.assertLess(out["steps"][0]["high"], 45)                         # 접혀 내려온다. 접히지 않으면 60을 넘는다
         self.assertTrue(len(z["ends:thread-gold"]))
 
-    def test_collar_can_carry_its_own_name(self):
-        code, out, z = self.tailor("open", steps(COLLAR | {"material": "leaf", "like": "fabric"}), *self.on())
-        self.assertEqual(code, 0, out)
-        self.assertGreater(len(z["tri:leaf"]), 1000)
-        self.assertEqual(len(z["tri:fabric"]), len(np.load(self.dir / "open.npz")["tri:fabric"]))
-        self.assertEqual(self.tailor("open", steps(COLLAR | {"material": "leaf"}), *self.on())[0], 1)
-
     def test_collar_needs_an_open_front(self):
         code, out, _ = self.tailor("knit", steps(COLLAR), *self.on())
         self.assertEqual((code, out["where"]), (1, "along"))

@@ -80,20 +80,6 @@ class ResizeTest(unittest.TestCase):
         rough = np.abs(np.diff(np.interp(x, [0, 5, 10], [1, 2, 1]), 2)).max()
         self.assertLess(np.abs(np.diff(resize.table([[0, 1], [5, 2], [10, 1]], x), 2)).max(), rough / 10)
 
-    def test_ridges_rise_along_the_path_only(self):
-        spec = {"format": "drawsmith.resize/1", "unit": 10, "ridges": [{"path": [[8, 40, 9], [8, 70, 9]], "high": 0.6, "wide": 2}]}
-        code, _ = self.run_cli("resize", self.body, "--to", self.put("t.json", spec), "-o", str(self.dir / "n.json"))
-        self.assertEqual(code, 0)
-        new = np.load(self.dir / "n.npz")["body_V"] * 10.0
-        out = np.linalg.norm(new[:, [0, 2]], axis=1) - np.linalg.norm(self.v[:, [0, 2]] * 10, axis=1)
-        x, y, z = self.v.T * 10
-        body = np.abs(np.hypot(x, z) - 12) < .1
-        on = body & (np.abs(y - 55) < 6) & (np.hypot(np.abs(x) - 8, z - 9) < .8)
-        self.assertGreater(out[on & (x > 0)].min(), 0.35)
-        self.assertGreater(out[on & (x < 0)].min(), 0.35)                    # 양쪽에 함께 선다
-        self.assertLess(out[body].max(), 0.65)
-        self.assertLess(np.abs(out[body & ((z < 0) | (y < 30) | (y > 80))]).max(), 0.02)
-
     def test_stretch_carries_the_face_along(self):
         self.spec["stretch"] = {"by": 3, "between": [60, 80]}
         v, t = tube((0, 70, 0), (0, 110, 0), 8, 12, 8)

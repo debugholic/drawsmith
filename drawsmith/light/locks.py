@@ -19,9 +19,9 @@ from .shape import unit
 from .skin import noise, ramp
 
 FORMAT = "drawsmith.locks/1"
-LOOK = {"seed": 3, "density": 200, "thick": 0.0048, "ragged": 0.55, "sparse": 0.7, "uneven": 0.1, "thin": 0.18, "loose": 0.12, "frizz": 0.03, "fly": 0.014,
+LOOK = {"seed": 3, "density": 200, "thick": 0.0048, "ragged": 0.55, "uneven": 0.1, "thin": 0.18, "loose": 0.12, "frizz": 0.03, "fly": 0.014,
         "bundles": [[1.5, 0.5, 0.07], [0.55, 0.7, 0.07], [0.18, 0.55, 0.04]], "ring": [0.8, 2.7], "swell": 13, "wind": [0, 0, 0], "wet": 0}
-"""기본값. density = 1㎠에 난 올, thick = 올의 반지름(cm), ragged = 털이 나는 선의 들쭉날쭉함(cm), sparse = 그 선에서 안으로 들어오며 숱이 다 차는 데까지의 거리(cm). 작으면 가발처럼 끊긴다, uneven = 길이의 고르지 않음, thin = 솎아 짧은 올의 비율,
+"""기본값. density = 1㎠에 난 올, thick = 올의 반지름(cm), ragged = 털이 나는 선의 들쭉날쭉함(cm), uneven = 길이의 고르지 않음, thin = 솎아 짧은 올의 비율,
 loose = 다발을 따르지 않는 올의 비율, frizz = 잔 흔들림, fly = 튀는 올의 비율, bundles = 다발의 크기마다 [크기 cm, 모이는 세기, 끝이 비끼는 정도],
 ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], swell = 굵은 물결 하나의 길이(cm), wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1)."""
 STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0, "wave": 0.0, "fore": 0.0, "tie": 0}
@@ -141,7 +141,7 @@ class Locks:
         a = p[q]
         area = .5 * np.linalg.norm(np.cross(a[:, 2] - a[:, 0], a[:, 3] - a[:, 1]), axis=1)
         self.fill = self._fill()
-        self.weight = area * ramp(self.inside[q].mean(1), -.2, max(self.d["sparse"], -.1)) * self.fill[q].mean(1)
+        self.weight = area * ramp(self.inside[q].mean(1), -.2, .7) * self.fill[q].mean(1)
         self.total = self.weight.sum()
         if self.total <= 0:
             raise LightError("line 위에 살이 없습니다. center와 line을 살펴 주십시오.", "locks.line")

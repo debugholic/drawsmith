@@ -30,7 +30,6 @@ MOULD, FORMAT = "drawsmith.mould/1", "drawsmith.blend/1"
 HOLD = 0.0525                 # 바람을 곧이곧대로 맞추지 않고 이만큼 늦춘다. 서로 어긋나는 바람에서 결이 튀지 않는다
 LIMIT = 2.4                   # 결 하나가 갈 수 있는 끝(표준편차)
 FAR = 0.5                     # 바란 값에서 이만큼 넘게 벗어나면 알린다(표준편차)
-ALIKE = 0.4                   # 두 생김새의 자가 이보다 가까우면 거의 같다고 본다(표준편차)
 KEYS = {"format", "mould", "want", "seed", "own", "nudge", "join", "thing", "name", "note"}
 
 
@@ -201,26 +200,9 @@ def blend(path) -> tuple[dict, dict, dict]:
     return mesh, thing, {"got": got, "missed": {k: [want[k], got[k]] for k in want if abs(want[k] - got[k]) > FAR}}
 
 
-def beside(path, others) -> dict:
-    """같은 자로 잰 다른 생김새와 얼마나 떨어져 있는가. apart = 자마다의 차이(표준편차)의 제곱평균, alike = 거의 같은 자."""
-    path = Path(path)
-    d = read(path, FORMAT)
-    m = Mould(path.parent / d["mould"])
-    def told(f):
-        q = read(f, FORMAT)
-        return m.measure(m.shape(m.solve(q.get("want", {}), q.get("seed", 0), q.get("own", 0.45))))
-    mine, out = told(path), {}
-    for f in map(Path, others):
-        gap = {k: abs(v - mine[k]) for k, v in told(f).items()}
-        out[str(f)] = {"apart": round(float(np.sqrt(np.mean([g * g for g in gap.values()]))), 2), "alike": [k for k, g in sorted(gap.items(), key=lambda r: r[1]) if g < ALIKE]}
-    return out
-
-
-def run(path, out, others=()) -> dict:
+def run(path, out) -> dict:
     """메시는 out에, 장면 파일의 things에 그대로 넣을 항목은 곁의 .thing.json에 남긴다."""
     mesh, thing, info = blend(path)
-    if others:
-        info["beside"] = beside(path, others)
     out = Path(out)
     out.write_text(json.dumps(mesh), encoding="utf-8")
     side = out.with_suffix(".thing.json")

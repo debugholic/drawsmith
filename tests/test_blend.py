@@ -56,14 +56,6 @@ class BlendTest(unittest.TestCase):
         _, _, info = blend.blend(self.person(want={"wide": 9}))
         self.assertIn("wide", info["missed"])
 
-    def test_beside_tells_how_far_apart_two_shapes_are(self):
-        me = self.person(want={"wide": 1.0, "tall": 0.0})
-        self.write({"format": blend.FORMAT, "mould": "mould.json", "own": 0, "want": {"wide": -1.0, "tall": 0.0}}, "other.json")
-        got = blend.beside(me, [me, self.dir / "other.json"])
-        self.assertEqual(got[str(me)]["apart"], 0)
-        self.assertAlmostEqual(got[str(self.dir / "other.json")]["apart"], 2 ** 0.5, delta=0.15)
-        self.assertEqual(got[str(self.dir / "other.json")]["alike"], ["tall"])
-
     def test_nudge_mirrors(self):
         mesh, _, _ = blend.blend(self.person(nudge=[{"at": [0, 1], "move": [0.5, 0, 0], "size": 0.5}]))
         v = np.array(mesh["vertices"])

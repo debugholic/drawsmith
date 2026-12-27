@@ -9,7 +9,7 @@ import numpy as np
 from drawsmith.light import engine
 
 SOURCE = Path(__file__).with_name("drape.cpp")
-WORK = np.dtype([(k, "f4") for k in ("weight", "stretch", "shear", "stiff", "friction", "crease", "seconds", "space", "thick", "root", "bend_x", "bend_z")] + [("lift", "f4", 2), ("rest", "f4", (2, 2)), ("root_band", "f4", 2), ("bend_band", "f4", 2), ("seat", "f4"), ("slow", "f4")])
+WORK = np.dtype([(k, "f4") for k in ("weight", "stretch", "shear", "stiff", "friction", "crease", "seconds", "space", "thick", "root", "bend_x", "bend_z")] + [("lift", "f4", 2), ("rest", "f4", (2, 2)), ("root_band", "f4", 2), ("bend_band", "f4", 2), ("seat", "f4")])
 """셈의 값. drape.cpp의 Work와 차례와 크기가 같아야 한다."""
 _LIB: C.CDLL | None = None
 

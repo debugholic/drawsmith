@@ -25,8 +25,7 @@ python3 -m drawsmith regress    # 기준 이미지 회귀 검사
 python3 -m drawsmith mass body.json pose.json masses.json --fit 1200 1650 -o masses.out.json   # 덩어리 바깥선
 python3 -m drawsmith figure pack/ pose.json --muscle 2.2 --fat 0.85 --yaw 28 -o body.json   # 자세 → 입체 몸 (node 필요)
 python3 -m drawsmith blend person.json -o head.json          # 생김새를 적은 파일 → 메시와 장면 항목 (D-36)
-python3 -m drawsmith blend person.json -o head.json --beside other.json   # 함께 나올 다른 생김새와 얼마나 다른지도 견줌
-python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤. "ridges"는 길을 따라 힘줄과 뼈의 등을 세움 (D-37)
+python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤 (D-37)
 python3 -m drawsmith gauge new.json --with gauge.json --sheet look.png   # 기준에 견주어 재고 앞·옆·뒤 회색 그림 (D-37)
 python3 -m drawsmith nails new.json --with nails.json -o plates.json   # 손끝을 찾아 손톱을 얹음. 장면에 object로 놓는다 (D-39)
 python3 -m drawsmith reface scene.json --with face.json -o child.json   # 장면에 있는 얼굴의 기준점을 옮김. 비례는 장면의 "warp"에 파일을 건다 (D-40, D-41)
@@ -63,15 +62,12 @@ python3 -m drawsmith paint scene.json --style style.json --save-cells v.npz -o p
 python3 -m drawsmith tidy line.json -o clean.json --jitter 0                 # 뽑은 선 정리: 잇고, 겹선을 빼고, 떨림을 편다 (D-43)
 python3 -m drawsmith link clean.json --with line.link.json --cells cells.npz -o one.json   # 구간을 골라 윤곽마다 한 획으로 다시 긋기 (D-44)
 python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png       # 빈 종이에 선과 번지는 물감으로 그리기 (D-43)
-python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47)
-python3 -m drawsmith paint scene.json --style planes.json --part 0.3,0.1,0.6,0.35 --scale 4 --like v.npz --save-cells f.npz -o face.png   # 한 부분만 크게, 온 그림과 같은 밝기로
-python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"), 붓으로 놓는 큰 다발("clump"), 끝이 갈라지는 획("tuft"). 다른 얼굴에서 다듬은 손질은 "use"의 "fit"으로 기준점에 맞춰 옮기고, 반대쪽을 보는 얼굴에는 "mirror"를 함께 적는다. 견본 파일에 "of"를 적으면 눈 하나나 입만 옮긴다. 온 그림에는 "paste"로 놓는다 (D-48)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
 
 - `mesh.json`은 `body` 명령의 결과입니다. `cover`는 옷으로 덮을 뼈 이름이고, 살갗을 입힐 때 꼭 적습니다.
 - 살갗은 `tan`, `fair`, `dark`, `young`, `old`가 있고 `{"like": "fair", "freckle": 3}`처럼 몇 값만 바꿀 수 있습니다.
-- 얼굴 기준점 68개의 정점 번호(`marks`)를 주면 얼굴로 칠하고, 눈과 털을 붙일 수 있습니다: `"eyes": [{"center": [3.1, 3.6, 7.9], "radius": 1.56}, …]`, `"gaze": [9, 0]`, `"hair": {"beard": 1}`(1을 넘으면 길게 기른 수염).
+- 얼굴 기준점 68개의 정점 번호(`marks`)를 주면 얼굴로 칠하고, 눈과 털을 붙일 수 있습니다: `"eyes": [{"center": [3.1, 3.6, 7.9], "radius": 1.56}, …]`, `"gaze": [9, 0]`, `"hair": {"beard": 1}`.
 - 머리카락은 `"locks": "locks.json"`으로 붙입니다. 다발 하나를 획 하나로 긋고, 바람과 물기는 같은 획에 더합니다(D-33).
 - 카메라를 `{"mesh": "mesh.json"}`으로 적으면 `outline`이 낸 선과 같은 자리에 놓입니다.
 - 배경은 `{"use": "building", "kind": "brick"}`(종류: `pink`, `brick`, `tower`, `ochre`), `{"use": "tree", "seed": 3, "at": [4, 6, 0]}`, `{"use": "car", "color": 2}`, `{"use": "lamps", "items": [[0, 5]]}`로 하나씩 놓거나, `{"use": "town"}`으로 동네 전체를 짓습니다. 동네는 카메라를 `[0, 0, 36]` 언저리에 두고 북쪽(+y)을 봅니다.
@@ -88,12 +84,9 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 ```
 
 - 장면의 `things`에 `{"use": "object", "file": "cup.json", "at": [0, 0, 0], "turn": 30}`으로 놓습니다(D-38).
-- 짓는 법은 여섯입니다: `turn`(옆모습 선을 돌림), `tube`(굵기가 변하는 관), `sheet`(얇은 판), `box`(모서리를 굴린 상자), `gather`(쥐거나 묶은 자리로 모인 천의 주름), `flow`(바람과 무게에 흐르는 천과 다발). 부분마다 하나씩 골라 조합합니다.
+- 짓는 법은 넷입니다: `turn`(옆모습 선을 돌림), `tube`(굵기가 변하는 관), `sheet`(얇은 판), `box`(모서리를 굴린 상자). 부분마다 하나씩 골라 조합합니다.
 - 색의 바뀜은 `tint`, 봉우리는 `ribs`, 고르지 않은 겉은 `dent`로 더합니다. 항목의 뜻은 `drawsmith/light/object.py` 머리글에 있습니다.
 - `line`과 `path`에 같은 점을 두 번 적으면 거기서 꺾입니다.
-- `flow`는 천이 지나는 가로줄(`rows`)을 위에서 아래로 셋 안팎 적으면 그 사이를 이어 흐르게 하고, 그 위에 주름을 얹습니다. 자락의 길이는 `hem`, 갈라진 끝은 `tips`, 가로로 감는 천은 `around`입니다.
-- 이미 입힌 옷의 한쪽을 걷어 내고 흐르는 천으로 바꾸려면 장면에 `"cut": [{"part": "coat.skirt", "at": [0, 0, 1.0], "off": [0, 0, -1]}]`을 적습니다. `at`에서 `off` 쪽이 잘리고, 두 항목이 없으면 그 부분을 모두 걷습니다.
-- 따로 지은 머리와 몸을 이으려면 장면에 `"weld": [{"part": "clay", "onto": "neck", "from": 1.545, "to": 1.58}]`을 적습니다. `clay`의 아래 끝이 `neck`의 겉에 붙고, `from`과 `to`(높이, m) 사이에서 제 모양으로 돌아갑니다. `neck`의 윗부분은 `cut`으로 걷습니다 (D-50).
 
 ### 머리카락
 
@@ -109,7 +102,7 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 - 모양은 뿌리의 높이에서 나옵니다. 가르마는 양쪽 획의 뿌리를 붙여 놓고 반대로 넘기면 생깁니다. 바싹 친 옆은 짧은 획과 작은 `fill`로, 긴 머리는 머리를 감싸는 길 뒤에 `hang`(제 무게로 늘어지는 길이 cm)을 붙여 적습니다. 정수리 획의 높이를 2~3.5cm로 올리면 볼륨이 살고, `wave`(cm)를 적으면 굵은 물결이 집니다.
 - 긴 앞머리를 가슴 앞으로 내리려면 획에 `fore`(1cm 내려갈 때 앞으로 가는 cm, 음수면 뒤로)를 적습니다. 짧은 앞머리를 낼 때는 옆머리까지 길이를 조금씩 늘린 획을 사이에 두고 뜬 높이를 맞추어야 붙인 듯 보이지 않습니다.
 - 묶은 머리는 `"ties": [{"at": [180, 48, 1], "out": [180, 30], "tail": 38}]`로 매듭을 두고, 묶을 획에 `"tie": 1`(매듭의 차례)을 적습니다. `roll`(cm)을 적으면 꼬리를 말아 올리고, `wide`, `full`, `bend`는 조인 굵기, 꼬리의 굵기, 꺾이는 거리입니다.
-- `wind`는 바람이 부는 쪽과 세기(장면 좌표), `wet`은 젖은 정도(0~1), 획의 `curl`은 감기는 반지름(cm)입니다. 이마 선이 가발처럼 끊겨 보이면 `sparse`(선에서 숱이 다 차는 데까지의 cm, 기본 0.7)를 1.5~2로 올립니다.
+- `wind`는 바람이 부는 쪽과 세기(장면 좌표), `wet`은 젖은 정도(0~1), 획의 `curl`은 감기는 반지름(cm)입니다.
 
 ## 자세
 
@@ -143,7 +136,6 @@ python3 -m drawsmith wear tee.json --on posed.json --from tee.npz --was body.jso
 장면에는 `{"use": "garment", "file": "jeans.npz"}`로 놓습니다. 맨 나중에 입힌 옷에 `"body": "재질 이름"`을 적으면 같은 자세의 몸도 함께 놓입니다. 재질은 `materials`에서 `"jeans.fabric"`처럼 이름을 붙여 바꿉니다.
 
 - 옷 파일의 틀: `rig`(두르기 파일), `fabric`(`denim`, `jersey`, `poplin`, `leather`), `panels`(조각), `seams`(이을 가장자리), `hold`(뻣뻣한 단), `ridges`(도톰한 솔기와 시보리), `stitches`(박음 줄), `patches`(주머니처럼 덧댄 천), `studs`(단추와 리벳), `cuffs`(접은 밑단), `wear`(입어서 변한 모양).
-- 두르는 방식(`on`)은 넷입니다: `fork`(두 갈래), `trunk`(몸통), `tube`(뻗은 것 하나), `coil`(기둥에 감는 긴 천). 감는 천은 `wind`에 바퀴 수(`turns`)와 모아 쥔 높이(`gather`)를 적으면 제 무게로 내려앉아 겹칩니다. 겉옷까지 겹쳐 입힐 때는 `--over`로 안쪽부터 차례로 입힙니다.
 - 몸을 뚫거나, 너무 당기거나, 바지통에 세로 주름이 서거나, 밑단에 천이 쌓이면 `주의:`로 알려 줍니다.
 
 그림을 뽑기 전에 `fit`으로 입힌 옷을 재고, 틀린 자리는 입힌 채로 표시해 옷본에 되옮깁니다(D-46). 새 옷본으로 다시 입혀 다시 재기를, 틀린 것이 없을 때까지 되풀이합니다.
