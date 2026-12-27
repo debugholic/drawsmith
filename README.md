@@ -64,7 +64,7 @@ python3 -m drawsmith link clean.json --with line.link.json --cells cells.npz -o 
 python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png       # 빈 종이에 선과 번지는 물감으로 그리기 (D-43)
 python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47)
 python3 -m drawsmith paint scene.json --style planes.json --part 0.3,0.1,0.6,0.35 --scale 4 --like v.npz --save-cells f.npz -o face.png   # 한 부분만 크게, 온 그림과 같은 밝기로
-python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"). 온 그림에는 "paste"로 놓는다 (D-48)
+python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"), 끝이 갈라지는 획("tuft"). 다른 얼굴에서 다듬은 손질은 "use"의 "fit"으로 기준점에 맞춰 옮긴다. 온 그림에는 "paste"로 놓는다 (D-48)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
 
