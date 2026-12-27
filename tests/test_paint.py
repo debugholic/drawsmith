@@ -248,6 +248,24 @@ class Touch(unittest.TestCase):
         twice = np.repeat(np.repeat(self.img, 2, 0), 2, 1)
         self.assertGreater(self.do(mark, img=twice)[130, 100, 2] - self.do(mark, img=twice)[130, 100, 0], 0.8)
 
+    def test_fill_fades_to_one_side(self):
+        mark = {"do": "fill", "shape": [[30, 30], [70, 30], [70, 70], [30, 70]], "color": [0, 0, 0], "fade": [[30, 50], [70, 50]]}
+        before, out = self.img[50, :, 0], self.do(mark)[50, :, 0]
+        self.assertLess(out[31], 0.05)                                    # 앞의 가장자리는 또렷하다
+        self.assertAlmostEqual(float(out[28]), float(before[28]), places=3)
+        self.assertAlmostEqual(float(out[69]), float(before[69]), delta=0.03)      # 뒤의 가장자리는 보이지 않는다
+        self.assertTrue((np.diff(out[31:69]) >= -1e-4).all())
+        with self.assertRaises(LightError):
+            self.do({**mark, "fade": [[30, 50], [30, 50]]})
+
+    def test_fill_under_keeps_the_strokes(self):
+        self.img[40:60, 50, :3] = 0.4
+        mark = {"do": "fill", "shape": [[30, 30], [70, 30], [70, 70], [30, 70]], "color": "under", "ink": [127.5, 255, 255]}
+        out = self.do(mark)
+        self.assertAlmostEqual(float(out[50, 50, 0]), 0.2, places=2)
+        self.assertAlmostEqual(float(out[50, 50, 1]), 0.4, places=2)
+        self.assertAlmostEqual(float(out[50, 60, 0]), float(self.img[50, 60, 0]) / 2, places=2)
+
     def test_curve_passes_through_points(self):
         p = [[0, 0], [10, 2], [12, 20], [40, 22]]
         c = touch.curve(p)
