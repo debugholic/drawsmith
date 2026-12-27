@@ -340,10 +340,12 @@ class Scene:
         if use == "mesh":
             if isinstance(t.get("locks"), str):              # 머리카락 파일
                 t = {**t, "locks": self.read(self.path.parent / Path(t["locks"]).expanduser())}
-            faces, strands = body.kept(self.mesh(t["file"]), t, where)
+            faces, strands, lies = body.kept(self.mesh(t["file"]), t, where)
             if "posed" in t:
-                faces, strands = body.posed(faces, strands, t["posed"], where)
+                faces, strands, lies = body.posed(faces, strands, lies, t["posed"], where)
             shapes = [faces] + ([strands] if strands else [])
+            if lies:
+                self.naps[id(faces)] = lies
         elif use == "garment":
             solids, threads, figure = self.worn[t["file"]]
             if "body" in t:                      # 옷과 같은 자세로 선 몸. between = [아래, 위](m). 그 밖은 따로 놓은 머리나 신발의 몫이라 뺀다
@@ -440,6 +442,7 @@ class Scene:
             raise LightError("놓을 것이 하나도 없습니다.", "things")
         if self.without:
             left = [{m: v for m, v in s.items() if not (isinstance(v, np.ndarray) and any(fnmatch.fnmatch(m, k) for k in self.without))} for s in shapes]
+            self.naps.update({id(new): self.naps[id(old)] for old, new in zip(shapes, left) if id(old) in self.naps})
             order = np.cumsum([bool(s) for s in left]) - 1                       # 통째로 빠진 모양만큼 심을 번호를 당긴다
             places = [(int(order[p[0]]), *p[1:]) for p in places if left[p[0]]]
             shapes = [s for s in left if s]

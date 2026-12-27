@@ -27,11 +27,15 @@ from .wash import pressed
 LIGHT = {"color": [255, 255, 255], "strength": 1.0, "full": 95, "power": 1.0, "most": 1.35, "sizes": [30, 14, 6], "over": 0}
 """빛 하나. color = 빛의 색(255를 넘어도 된다), strength = 세기, full = 이 빛을 다 받았다고 볼 자리(칠한 화소를 밝기로 줄 세운 백분율), power = 밝기의 굽음(1보다 크면 어두운 쪽이 넓어진다), most = 가장 밝은 곳의 한도,
 sizes = 이 빛의 밝기를 나눌 면의 크기(그림 폭의 천분율). 큰 것부터 적는다, over = tones로 칠하는 부분에서 밝기에 더하지 않고 이 빛의 색으로 덮는 몫(0~1. 뒤에서 되비치는 둘째 빛)."""
-PART = {"color": [180, 180, 180], "size": 1.0, "depth": 0.5, "even": 1.0, "light": {}, "flush": 0, "flush_color": [255, 120, 100], "shade": None, "way": None, "strokes": None, "firm": 0.5, "fade": None, "glow": 0, "round": 0, "loose": 0, "meter": True, "tones": None, "steps": None, "calm": 0}
+PART = {"color": [180, 180, 180], "size": 1.0, "depth": 0.5, "even": 1.0, "light": {}, "flush": 0, "flush_color": [255, 120, 100], "shade": None, "way": None, "strokes": None, "firm": 0.5, "fade": None, "glow": 0, "round": 0, "loose": 0, "meter": True, "tones": None, "steps": None, "calm": 0, "gloss": None}
 """부분 하나. color = 바탕색, size = 면 크기의 배수(작으면 더 잘게 나눈다), depth = 면끼리의 밝기 차이를 되돌려 주는 몫(0이면 매끄럽게 이어지고, 크면 면이 도드라진다), even = 뽑은 빛의 잔 점을 누르는 폭(폭의 천분율),
 light = 빛마다 세기의 배수({"빛 이름": 1.2}), flush = 빛과 그늘이 갈리는 자리에 스미는 빛깔의 세기와 그 색(flush_color), shade = 어두워질수록 옮겨 가는 바탕색 {"color", "most"}(천의 그늘이 제 색으로 어두워지기만 하지 않는다), way = 붓이 가는 쪽 [오른쪽, 아래](없으면 겉의 결을 따른다), strokes = 이 부분만의 붓(없으면 온 그림의 것), firm = 경계를 조이는 정도(0~1),
 fade = 멀어질수록 묻히는 색 {"color", "from", "to", "most"}(거리 m), glow = 스스로 내는 밝기(0~1), round = 붓을 겉이 가장 빨리 휘는 쪽으로 돌리는 몫(0~1), loose = 결을 아는 부분의 둘레에서 빠져나온 가는 올의 촘촘함(0이면 없음), meter = 빛의 밝기를 잴 때 이 부분도 보는가(넓은 땅은 뺀다),
-tones = 밝기마다의 색 [[밝기 0~1, 색], …]. 적으면 면으로 나누지 않고, 밝기를 몇 단으로 모아(steps) 이 색으로 옮긴다. color와 shade와 flush는 쓰지 않는다. steps = 그 단(STEPS), calm = 그늘의 경계선에서 물결을 펴는 길이(폭의 천분율. 0이면 그대로). 경계의 굳기는 바뀌지 않는다."""
+tones = 밝기마다의 색 [[밝기 0~1, 색], …]. 적으면 면으로 나누지 않고, 밝기를 몇 단으로 모아(steps) 이 색으로 옮긴다. color와 shade와 flush는 쓰지 않는다. steps = 그 단(STEPS), calm = 그늘의 경계선에서 물결을 펴는 길이(폭의 천분율. 0이면 그대로). 경계의 굳기는 바뀌지 않는다,
+gloss = tones로 칠하는 결 있는 부분의 윤기(GLOSS). 적지 않으면 없다."""
+GLOSS = {"from": [-0.45, -0.8, 0.4], "tight": 24, "most": 0.5, "color": [150, 158, 180], "wide": 2.5, "reach": 0.25}
+"""결에 걸리는 윤기. 빛이 결을 직각으로 스치는 자리에 띠로 선다. from = 윤기를 내는 빛이 있는 쪽 [오른쪽, 아래, 보는 사람 쪽], tight = 띠의 좁음(크면 가늘다), most = 가장 밝은 곳에서 color로 옮겨 가는 몫,
+wide = 띠가 가닥마다 끊기지 않게 겉의 방향을 고르는 폭(폭의 천분율), reach = 이 밝기(0~1)보다 어두운 그늘에서는 띠가 스러진다."""
 BACK = [0.16, 0.4, 0.66]                         # 덮는 빛(over)을 끊는 자리
 STEPS = {"cuts": [0.22, 0.42, 0.62, 0.8], "soft": 0.035, "mix": 0.6}
 """tones로 칠할 때의 단. cuts = 밝기를 끊는 자리, soft = 단 사이의 무름, mix = 단으로 모으는 몫(0이면 매끄럽게 이어지고 1이면 단마다 한 색)."""
@@ -89,6 +93,10 @@ def recipe(style: dict) -> dict:
             if len(v["tones"]) < 2 or any(a[0] >= b[0] for a, b in zip(v["tones"], v["tones"][1:])):
                 raise LightError("tones는 밝기가 커지는 차례로 둘 이상 적습니다.", f"paint.planes.parts.{k}.tones")
             v["steps"] = fill(STEPS, v["steps"] or {}, f"paint.planes.parts.{k}.steps")
+        if v["gloss"] is not None:
+            if v["tones"] is None:
+                raise LightError("gloss는 tones로 칠하는 부분에만 씁니다.", f"paint.planes.parts.{k}.gloss")
+            v["gloss"] = fill(GLOSS, v["gloss"], f"paint.planes.parts.{k}.gloss")
         if lost := sorted(set(v["light"]) - set(p["lights"])):
             raise LightError(f"lights에 없는 빛: {', '.join(lost)}", f"paint.planes.parts.{k}.light")
     p["without"] = style["paint"].get("without", [])
@@ -218,6 +226,24 @@ def calm(v: np.ndarray, on: np.ndarray, reach: float) -> np.ndarray:
     return out
 
 
+def sheen(cells: dict, light: np.ndarray, k: float, q: dict) -> np.ndarray:
+    """결에 걸리는 윤기(0~1). 가닥의 방향 t와, 빛과 눈의 가운데 방향 h가 직각에 가까울수록 밝다(Kajiya-Kay 1989). 뽑은 자료에는 화면 위의 결만 있어, 깊이 쪽은 결이 겉에 누워 있다는 것으로 셈한다."""
+    lie = cells.get("way")
+    if lie is None:
+        return np.zeros(light.shape, "f4")
+    c, s, there = (blur(lie[..., i], q["wide"] * k) for i in range(3))
+    n = np.stack([blur(cells["n"][..., i], q["wide"] * k) for i in range(3)], -1)
+    turn = np.arctan2(s, c) / 2
+    t = np.stack([np.cos(turn), np.sin(turn), np.zeros_like(turn)], -1)
+    t[..., 2] = -(t * n).sum(-1) / np.minimum(n[..., 2], -0.25)        # 보는 쪽을 향한 겉의 셋째 값은 음수다
+    t /= np.linalg.norm(t, axis=-1, keepdims=True)
+    from_ = np.float32([*q["from"][:2], -q["from"][2]])
+    half = from_ / max(np.linalg.norm(from_), 1e-6) + np.float32([0, 0, -1])
+    half /= max(np.linalg.norm(half), 1e-6)
+    lit_ = np.clip(light / max(q["reach"], 1e-3) - 1, 0, 1)
+    return np.float32(np.clip(1 - (t @ half) ** 2, 0, 1) ** (q["tight"] / 2) * np.clip(there * 2, 0, 1) * lit_ * lit_ * (3 - 2 * lit_))
+
+
 def stepped(v: np.ndarray, p: dict) -> np.ndarray:
     """밝기를 몇 단으로 모은다. 단과 단 사이는 soft만큼 푼다."""
     ends = np.float32([0, *p["cuts"], 1])
@@ -291,6 +317,8 @@ def paint(cells: dict, style: dict, base: Path = Path(), part=(0, 0, 1, 1), full
         at, table = [t[0] for t in q["tones"]], np.float32([t[1] for t in q["tones"]]) / 255
         t = stepped(np.clip(main, 0, 1), q["steps"])
         c = np.stack([np.interp(t, at, table[:, j]) for j in range(3)], -1)
+        if q["gloss"]:
+            c = c + (np.float32(q["gloss"]["color"]) / 255 - c) * (sheen(cells, main, k, q["gloss"]) * q["gloss"]["most"])[..., None]
         own = table[-2] / max(table[-2].max(), 1e-3)                    # 되비친 빛도 그 부분의 제 색을 조금 머금는다
         for v, f in over:
             much_ = stepped(np.clip(v, 0, 1), {**q["steps"], "cuts": BACK})[..., None] * f["over"] * min(f["strength"], 1)

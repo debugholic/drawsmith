@@ -1,4 +1,4 @@
-"""면을 나누는 채색과 그 위의 손질 (ARCHITECTURE.md D-47~D-50)."""
+"""면을 나누는 채색과 그 위의 손질 (ARCHITECTURE.md D-47~D-51)."""
 from __future__ import annotations
 
 import contextlib
@@ -100,6 +100,34 @@ class Planes(unittest.TestCase):
         half[:, 100:] = False
         np.testing.assert_array_equal(facet.calm(edge(3), half, 8)[:, 101:], edge(3)[:, 101:])
         self.assertIs(facet.calm(x, on, 0), x)
+
+    def test_gloss_lies_across_the_strands(self):
+        """위아래로 누운 결의 윤기는 가로 띠로 서고, 빛이 온 쪽으로 옮겨 가며, 그늘에서는 스러진다."""
+        cells, light = ball(), np.ones((SIDE, SIDE), "f4")
+        on = cells["shares"][..., 0]
+        cells["way"] = np.stack([-on, 0 * on, on, 0 * on], -1)
+        row = lambda up: facet.sheen(cells, light, 1, {**facet.GLOSS, "from": [0, up, 1]})[:, SIDE // 2].argmax()
+        band = facet.sheen(cells, light, 1, {**facet.GLOSS, "from": [0, 0, 1]})
+        self.assertAlmostEqual(row(0), SIDE / 2, delta=2)
+        self.assertLess(row(-1), row(0) - 10)
+        self.assertGreater(band[SIDE // 2, SIDE // 2 - 30:SIDE // 2 + 30].min(), 0.9)
+        self.assertLess(band[SIDE // 2 - 45, SIDE // 2], 0.1)
+        self.assertEqual(facet.sheen(cells, light * 0.1, 1, facet.GLOSS).max(), 0)
+        self.assertEqual(facet.sheen(ball(), light, 1, facet.GLOSS).max(), 0)                     # 결을 모르는 겉에는 없다
+
+    def test_gloss_needs_tones(self):
+        style = json.loads(json.dumps(STYLE))
+        style["paint"]["planes"]["parts"]["ball"] = {"gloss": {}}
+        with self.assertRaises(LightError):
+            facet.recipe(style)
+        style["paint"]["planes"]["parts"]["ball"] = {"gloss": {}, "tones": [[0, [5, 5, 8]], [1, [40, 41, 53]]]}
+        cells = ball()
+        on = cells["shares"][..., 0]
+        cells["way"] = np.stack([-on, 0 * on, on, 0 * on], -1)
+        shiny = facet.paint(cells, style)[0]
+        style["paint"]["planes"]["parts"]["ball"]["gloss"] = None
+        self.assertGreater(int(shiny.max(-1)[SIDE // 4:-SIDE // 4, SIDE // 4:-SIDE // 4].max()), 65)
+        self.assertGreater(shiny.mean(), facet.paint(cells, style)[0].mean())
 
     def test_part_is_as_bright_as_the_whole(self):
         dim = ball()

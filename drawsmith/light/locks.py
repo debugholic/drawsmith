@@ -20,15 +20,19 @@ from .skin import noise, ramp
 
 FORMAT = "drawsmith.locks/1"
 LOOK = {"seed": 3, "density": 200, "thick": 0.0048, "ragged": 0.55, "sparse": 0.7, "uneven": 0.1, "thin": 0.18, "loose": 0.12, "frizz": 0.03, "fly": 0.014,
-        "bundles": [[1.5, 0.5, 0.07], [0.55, 0.7, 0.07], [0.18, 0.55, 0.04]], "ring": [0.8, 2.7], "swell": 13, "wind": [0, 0, 0], "wet": 0}
+        "bundles": [[1.5, 0.5, 0.07], [0.55, 0.7, 0.07], [0.18, 0.55, 0.04]], "ring": [0.8, 2.7], "swell": 13, "wind": [0, 0, 0], "wet": 0,
+        "solid": 0, "broad": 0.16, "full": 0.4}
 """기본값. density = 1㎠에 난 올, thick = 올의 반지름(cm), ragged = 털이 나는 선의 들쭉날쭉함(cm), sparse = 그 선에서 안으로 들어오며 숱이 다 차는 데까지의 거리(cm). 작으면 가발처럼 끊긴다, uneven = 길이의 고르지 않음, thin = 솎아 짧은 올의 비율,
 loose = 다발을 따르지 않는 올의 비율, frizz = 잔 흔들림, fly = 튀는 올의 비율, bundles = 다발의 크기마다 [크기 cm, 모이는 세기, 끝이 비끼는 정도],
-ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], swell = 굵은 물결 하나의 길이(cm), wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1)."""
-STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0, "wave": 0.0, "fore": 0.0, "tie": 0}
+ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], swell = 굵은 물결 하나의 길이(cm), wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1).
+solid = 1㎠에 난 납작하고 끝이 뾰족한 가닥(D-51). 올처럼 같은 길을 따라 나고 같은 다발로 모이되 부피가 있다. 올(density)은 이와 따로 나므로 잔털만 남기려면 낮게 적는다,
+broad = 가닥의 반폭(cm). 가닥마다 절반에서 두 배 남짓까지 다르다, full = 반폭에 대한 두께."""
+STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0, "wave": 0.0, "fore": 0.0, "tie": 0, "alone": 0}
 """획의 기본값. wide = 맡는 자리의 넓이, tight = 다발이 모인 정도, curl = 감기는 반지름(cm),
 fill = 그 자리에 나는 올의 비율(0~1, 바싹 친 옆은 1보다 작게 적으면 살이 비친다),
 hang = 길이 끝난 뒤 제 무게로 늘어지는 길이(cm), wave = 굵은 물결의 폭(cm),
-fore = 늘어지는 몫이 앞으로 쏠리는 정도(1cm 내려갈 때 cm, 음수면 뒤로), tie = 묶이는 매듭(ties)의 차례(1부터, 0이면 묶지 않는다)."""
+fore = 늘어지는 몫이 앞으로 쏠리는 정도(1cm 내려갈 때 cm, 음수면 뒤로), tie = 묶이는 매듭(ties)의 차례(1부터, 0이면 묶지 않는다),
+alone = 1이면 이웃한 획과 길을 섞지 않는다. 뒤로 넘긴 결의 앞에 몇 가닥 내릴 때처럼 둘레와 맞서는 다발에 쓴다."""
 TIE = {"wide": 0.95, "tail": 26.0, "full": 1.9, "bend": 5.0, "roll": 0.0}
 """매듭의 기본값. wide = 끈으로 조인 자리의 반지름(cm), tail = 매듭 뒤의 길이(cm), full = 꼬리가 가장 부푼 반지름(cm),
 bend = 서 있던 꼬리가 아래로 꺾이는 거리(cm), roll = 꼬리를 말아 올리는 반지름(cm, 0이면 늘어뜨린다). at은 매듭의 자리로 길의 점과 같고, out은 꼬리가 나가는 쪽 [옆, 위]이다."""
@@ -36,6 +40,7 @@ KEYS = {"format", "center", "line", "strokes", "ties"} | set(LOOK)
 SHADES = (0.34, 0.33, 0.21, 0.12)        # 올의 짙기 넷(lock0~lock3)이 나뉘는 비율
 BAND = "band"                            # 머리를 묶는 끈의 재질
 BARE = "scalp"                           # 올 밑에 비치는 바탕의 재질
+TRESS = 16, 6, 2                         # 부피가 있는 가닥의 마디 수와 둘레의 칸(겉, 안)
 GUIDES, BEND = 2600, 3.0                 # 길잡이의 수, 늘어지기 시작할 때 꺾이는 거리(cm)
 
 
@@ -226,6 +231,7 @@ class Locks:
         far, j = far.reshape(GUIDES, -1), j.reshape(GUIDES, -1)
         w = (far / np.sqrt(how["wide"][j]) + .25) ** -6.0
         w *= alike(path + fall, j)                                                       # 가르마의 양쪽을 섞으면 납작해지고, 앞머리와 긴 머리를 섞으면 눈 위로 샌다
+        w[:, 1:] *= 1 - np.maximum(how["alone"][j[:, :1]], how["alone"][j[:, 1:]])
         w /= w.sum(1, keepdims=True)
         # 머리를 감싸는 몫만 뿌리의 방향에 맞춰 돌린다. 늘어지는 몫까지 돌리면 긴 머리가 종 모양으로 벌어진다
         way = sum(w[:, k, None, None] * (carried(nrm[j[:, k]], gn, path[j[:, k]]) + fall[j[:, k]]) for k in range(j.shape[1]))
@@ -272,22 +278,24 @@ class Locks:
         return out[:, None] * (big * (.6 + np.sin(turn)))[..., None] + np.cross([0, 0, 1], out)[:, None] * (big * .7 * np.cos(turn))[..., None]
 
     # ---------- 길잡이 → 올
-    def shapes(self) -> dict:
+    def lines(self, many: int, steps: int = 0) -> tuple:
+        """올 many개의 길(many, 마디, 3), 마디의 자리(0~1), 가장자리에 난 정도, 묶이는 매듭의 차례. steps = 마디 수. 0이면 길이에 맞춘다."""
         d, r = self.d, self.r
         g, way, main, tight, curl = self.guides()
-        many, wet = int(self.total * d["density"]), d["wet"]
         root, nrm, depth = self.drop(many)
         far, j = Points(g).near(root + r.normal(0, .07, root.shape), 6)
         w = (far + .1) ** -2.0 * np.where(main[j] == main[j[:, :1]], 1, .12)             # 다른 획의 길잡이는 조금만 섞어 갈라진 자리를 살린다
         w *= alike(way, j)
+        apart = self.strokes()[-1]["alone"][main[j]]
+        w *= np.where(main[j] == main[j[:, :1]], 1, 1 - np.maximum(apart, apart[:, :1]))
         w /= w.sum(1, keepdims=True)
         rim = 1 - ramp(depth, -.1, .55)                                                  # 가장자리일수록 짧고 가늘다
         own = r.uniform(.86, 1.04, many) * (1 - .6 * rim * r.uniform(.4, 1, many)) * np.where(r.random(many) < d["thin"], r.uniform(.5, .88, many), 1)
-        k = 40 if self.lengthy else 26 if curl.max() > 0 or max(s.get("hang", 0) for s in d["strokes"]) > 5 else 12
+        k = steps or (40 if self.lengthy else 26 if curl.max() > 0 or max(s.get("hang", 0) for s in d["strokes"]) > 5 else 12)
         u = np.linspace(0, 1, k) ** (1.4 if self.lengthy else 1)                           # 긴 올은 정수리의 둥근 데서 촘촘히 꺾는다
         p = sum(w[:, a, None, None] * along(way[j[:, a]], own[:, None] * u) for a in range(6)) + root[:, None] - nrm[:, None] * .03
         self.root, self.nrm, self.u, self.long = root, nrm, u[None, :, None], np.linalg.norm(np.diff(p, axis=1), axis=2).sum(1)[:, None, None]
-        self.side, self.of = unit(np.cross(nrm, p[:, 3] - p[:, 0])), main[j[:, 0]]
+        self.side, self.of, self.apart = unit(np.cross(nrm, p[:, 3] - p[:, 0])), main[j[:, 0]], apart[:, 0]
         knot = self.knots[self.of]
         p = self.gather(p, tight[j[:, 0]], r.random(many) < d["loose"])
         turn = (w * curl[j]).sum(1)
@@ -298,6 +306,12 @@ class Locks:
         i, high = self.above(x)
         x += self.n[i] * (np.maximum(.05 + .05 * r.random(len(x)) + .09 * ramp(-self.inside[i], 0, .8) - high, 0) * (np.abs(high) < 3))[:, None]
         p[:, 1:] = x.reshape(many, k - 1, 3)
+        return p, u, rim, knot
+
+    def shapes(self) -> dict:
+        d, r = self.d, self.r
+        many, wet = int(self.total * d["density"]), d["wet"]
+        p, u, rim, knot = self.lines(many)
         thick = d["thick"] * (1 + .08 * wet) * r.uniform(.7, 1.25, (many, 1)) * (1 - .35 * rim)[:, None]
         shade, name = r.choice(4, many, p=SHADES), "wet" if wet >= .5 else "lock"
         parts = [(knot == 0, p, thick * (1 - .45 * u ** 3))]
@@ -314,6 +328,37 @@ class Locks:
                 if (mine := shade[who] == c).any():
                     out.setdefault(f"{name}{c}", []).append(segments(x[mine], radius[mine]))
         return {k: np.concatenate(v) for k, v in out.items()}
+
+    # ---------- 길잡이 → 부피가 있는 가닥
+    def tresses(self) -> list[tuple]:
+        """올과 같은 길로 나는 납작하고 뾰족한 가닥. [(재질, 꼭짓점, 네모, 방향, 결이 가는 쪽, 뿌리 0에서 끝 1)]. 가닥마다 넷 가운데 한 재질을 쓴다."""
+        d = self.d
+        self.r = r = np.random.default_rng(int(d["seed"]) + 1)
+        p, u, rim, _ = self.lines(max(int(self.total * d["solid"]), 1), TRESS[0])
+        m, k, (over, under) = len(p), p.shape[1], TRESS[1:]
+        ahead = unit(np.gradient(p, axis=1))
+        up = unit(p - self.middle)
+        up = unit(up - ahead * (up * ahead).sum(2, keepdims=True))
+        for _ in range(4):
+            up[:, 1:-1] = unit(.5 * up[:, 1:-1] + .25 * (up[:, :-2] + up[:, 2:]))
+        lean = (r.normal(0, .35, (m, 1, 1)))                                             # 저마다 조금 기울어 겹친 자리에 틈이 보인다
+        side = np.cross(ahead, up)
+        side, up = side * np.cos(lean) + up * np.sin(lean), up * np.cos(lean) - side * np.sin(lean)
+        wide = d["broad"] * np.exp(r.normal(0, .42, m)) * (1 - .5 * rim) * np.clip(self.long[:, 0, 0] / 7, .35, 1.15)
+        wide = wide[:, None] * ((.12 + .88 * ramp(u, 0, .3)) * np.clip(1 - ramp(u, .25, 1.) ** .9, 0, 1) + .003)       # 끝까지 도톰하다 급히 뾰족해지지 않게 길게 줄인다
+        a = np.r_[np.linspace(0, np.pi, over, endpoint=False), np.linspace(np.pi, 2 * np.pi, under, endpoint=False)]
+        x, y = np.cos(a), np.where(np.sin(a) > 0, np.sin(a), .4 * np.sin(a)) * d["full"]
+        v = p[:, :, None] + wide[..., None, None] * (side[:, :, None] * x[:, None] + up[:, :, None] * y[:, None])
+        n = unit(side[:, :, None] * (x * d["full"])[:, None] + up[:, :, None] * (np.sin(a) * (1 + 0 * x))[:, None])
+        i = np.arange(k * len(a)).reshape(k, -1)
+        i = np.c_[i, i[:, :1]]
+        q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
+        shade, out = r.choice(4, m, p=SHADES), []
+        for c in range(4):
+            if len(mine := np.where(shade == c)[0]):
+                f = (q[None] + (np.arange(len(mine)) * k * len(a))[:, None, None]).reshape(-1, 4)
+                out.append((f"tress{c}", v[mine].reshape(-1, 3), f, n[mine].reshape(-1, 3), np.repeat(ahead[mine].reshape(-1, 3), len(a), 0), np.tile(np.repeat(u, len(a)), len(mine))))
+        return out
 
     def tied(self, who, tie):
         """묶은 올: 뿌리에서 머리통을 따라 매듭으로 모이고, 매듭을 지나 꼬리가 된다. (올마다의 점, 끈의 토막)"""
@@ -394,7 +439,7 @@ class Locks:
             m, first = len(lead), lead[who]
             ratio = (self.long[first] / np.maximum(self.long, 1e-6))[:, 0, 0]
             same = ramp(np.minimum(ratio, 1 / np.maximum(ratio, 1e-6)), .2, .4)          # 짧은 올이 긴 올을 따르면 눈앞까지 끌려 내려온다
-            on = np.clip(same * pull * (.45 + .9 * tight) * r.uniform(.5, 1.25, m)[who] * r.uniform(.6, 1.1, len(p)) * np.where(loose, .15, 1) * np.where(self.of[first] == self.of, 1, .15)
+            on = np.clip(same * pull * (.45 + .9 * tight) * r.uniform(.5, 1.25, m)[who] * r.uniform(.6, 1.1, len(p)) * np.where(loose, .15, 1) * np.where(self.of[first] == self.of, 1, .15 * (1 - np.maximum(self.apart[first], self.apart)))
                          * (1 + .7 * wet), 0, .97) * np.clip(self.long[:, 0, 0] / 2.5, .15, 1)
             p = p + (p[first] + (self.root - self.root[first])[:, None] * (.3 - .2 * wet) - p) * on[:, None, None] * u ** (1.3 - .5 * wet)
             a, b = r.normal(0, lean, (2, m))

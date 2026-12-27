@@ -226,7 +226,7 @@ class Light(unittest.TestCase):
     def test_cover_splits_at_the_bone_line(self):
         s = S.Scene(self.scene())
         from drawsmith.light import body
-        out, _ = body.build(s.mesh("ball.json"), s.d["things"][1], "")
+        out, *_ = body.build(s.mesh("ball.json"), s.d["things"][1], "")
         self.assertEqual(set(out), {"skin", "shorts"})
         self.assertGreater(out["skin"][0][..., 2].min(), -0.06)
         self.assertLess(out["shorts"][0][..., 2].max(), 0.06)
@@ -266,12 +266,12 @@ class Light(unittest.TestCase):
     def test_posed_turns_faces_and_strands(self):
         tri = np.random.default_rng(1).random((4, 3, 3)).astype("f4")
         r, by = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1.0]]), np.array([1, 2, 3.0])
-        faces, strands = body.posed({"a": (tri, 0, np.ones((4, 18), "f4"))}, {"h": np.ones((2, 8), "f4")}, {"turn": r.tolist(), "move": by.tolist()}, "t")
+        faces, strands, _ = body.posed({"a": (tri, 0, np.ones((4, 18), "f4"))}, {"h": np.ones((2, 8), "f4")}, {}, {"turn": r.tolist(), "move": by.tolist()}, "t")
         np.testing.assert_allclose(faces["a"][0], tri @ r.T + by, atol=1e-6)
         np.testing.assert_allclose(faces["a"][2][0, :3], r @ np.ones(3), atol=1e-6)
         np.testing.assert_allclose(strands["h"][0, :3], r @ np.ones(3) + by, atol=1e-6)
         with self.assertRaises(LightError):
-            body.posed({}, {}, {"turn": [[1, 1, 0], [0, 1, 0], [0, 0, 1]], "move": [0, 0, 0]}, "t")
+            body.posed({}, {}, {}, {"turn": [[1, 1, 0], [0, 1, 0], [0, 0, 1]], "move": [0, 0, 0]}, "t")
 
     def test_lids_stay_outside_the_eye(self):
         r, d = np.random.default_rng(5), np.random.default_rng(6).normal(size=(500, 3))
@@ -414,6 +414,43 @@ class Light(unittest.TestCase):
         root, _, path, _, long, how = grown.strokes()
         self.assertEqual(len(root), 4)
         np.testing.assert_allclose(np.linalg.norm(np.diff(path, axis=1), axis=2).sum(1), long, rtol=.02)
+
+    def test_solid_tresses(self):
+        p = np.concatenate([t[1] for t in self.grow(solid=1.5, broad=.4)[1].tresses()]).reshape(-1, locks.TRESS[0], sum(locks.TRESS[1:]), 3)
+        wide = np.linalg.norm(p[:, :, 0] - p[:, :, locks.TRESS[1]], axis=2)        # 가닥마다 마디의 폭
+        self.assertGreater(len(wide), 100)
+        self.assertLess(wide[:, -1].max(), .05)                                    # 끝은 뾰족하다
+        self.assertTrue((wide[:, 0] < wide.max(1)).all())                          # 뿌리는 좁다
+        self.assertAlmostEqual(np.median(wide.max(1)), .8, delta=.2)         # broad는 반폭이다
+        self.assertGreater(np.percentile(wide.max(1), 95), 2.2 * np.percentile(wide.max(1), 5))
+        names = {t[0] for t in self.grow(solid=1.5)[1].tresses()}
+        self.assertEqual(names, {f"tress{k}" for k in range(4)})
+
+    def test_a_lone_stroke_keeps_its_way(self):
+        """둘레와 맞서는 획은 alone이면 제 길로 간다."""
+        up = [{"path": [[a, 40, 0], [a, 55, 2], [a, 75, 3]]} for a in (-20, 20)]
+        down = {"path": [[0, 40, 0], [0, 38, 1.5], [0, 10, 1]]}
+
+        def off(**more):
+            """끝이 획의 끝에서 벗어난 거리."""
+            grown = self.grow(strokes=[*up, {**down, **more}], bundles=[[5, 1, 0], [2, 1, 0]], thin=0)[1]
+            p = grown.lines(1500)[0][grown.of == 2]
+            root, _, path, *_ = grown.strokes()
+            return np.linalg.norm(p[:, -1] - p[:, 0] - path[2, -1], axis=1).mean()
+        self.assertLess(off(alone=1), off() - .1)
+
+    def test_tresses_lead_the_brush(self):
+        """빚은 다발은 올처럼 결이 가는 쪽을 남긴다. 돌려 세워도 따라 돈다."""
+        from drawsmith.light import body
+        thing = {"unit": .1, "locks": {**self.LOCKS, "solid": 1, "density": 1}}
+        faces, _, lies = body.build(ball(24, 32), thing, "")
+        for k, v in lies.items():
+            self.assertEqual(len(v), len(faces[k][0]))
+            np.testing.assert_allclose(v[:, :3], faces[k][0].mean(1), atol=1e-6)
+        r = np.array([[0., -1, 0], [1, 0, 0], [0, 0, 1]])
+        turned = body.posed(faces, {}, lies, {"turn": r.tolist(), "move": [0, 0, 1]}, "")[2]
+        np.testing.assert_allclose(turned["tress0"][:, 3:6], lies["tress0"][:, 3:6] @ r.T, atol=1e-5)
+        self.assertEqual(body.build(ball(24, 32), {**thing, "locks": self.LOCKS}, "")[2], {})
 
     def test_the_hairline_thins_out(self):
         up = lambda g: np.degrees(np.arcsin(g.root[:, 2] / np.linalg.norm(g.root, axis=1)))

@@ -83,9 +83,14 @@ def corners(q: np.ndarray, *values) -> np.ndarray:
     return np.concatenate(values, 1)[t]
 
 
+def solid(c: np.ndarray) -> np.ndarray:
+    """넓이가 없는 삼각형을 뺀다."""
+    return c[np.linalg.norm(np.cross(c[:, 1, :3] - c[:, 0, :3], c[:, 2, :3] - c[:, 0, :3]), axis=1) > 1e-12]
+
+
 def packed(c: np.ndarray) -> tuple:
     """칸 = 자리 3, 방향 3, 색 3, 살결 4 → (삼각형, 면 값, 꼭짓점 방향과 색)."""
-    c = c[np.linalg.norm(np.cross(c[:, 1, :3] - c[:, 0, :3], c[:, 2, :3] - c[:, 0, :3]), axis=1) > 1e-12]
+    c = solid(c)
     return c[..., :3], c[..., 9:].mean(1), np.concatenate([c[..., 3:6].reshape(-1, 9), c[..., 6:9].reshape(-1, 9)], 1)
 
 
@@ -111,7 +116,7 @@ def frame_of(thing: dict, size: float, where: str) -> tuple[np.ndarray, np.ndarr
     return m.T @ r @ m, turned(to) * size * 100
 
 
-def posed(faces: dict, strands: dict, to: dict, where: str) -> tuple[dict, dict]:
+def posed(faces: dict, strands: dict, lies: dict, to: dict, where: str) -> tuple[dict, dict, dict]:
     """세워 지은 메시를 통째로 옮긴다. to = {"turn": 회전 3x3, "move": [x, y, z]}, 장면 좌표 m. 눈꺼풀과 주름은 선 자리에서 셈하므로, 고개를 숙이거나 기울인 얼굴은 메시를 돌려 적지 않고 이것으로 옮긴다."""
     try:
         r, by = np.array(to["turn"], float), np.array(to["move"], float)
@@ -120,10 +125,11 @@ def posed(faces: dict, strands: dict, to: dict, where: str) -> tuple[dict, dict]
     except (KeyError, TypeError, ValueError):
         raise LightError('posed는 {"turn": 회전 3x3, "move": [x, y, z]}로 적습니다.', f"{where}.posed") from None
     faces = {m: (np.float32(a @ r.T + by), feel, np.float32(np.concatenate([(w[:, :9].reshape(-1, 3, 3) @ r.T).reshape(-1, 9), w[:, 9:]], 1))) for m, (a, feel, w) in faces.items()}
-    return faces, {m: np.float32(np.c_[s[:, :3] @ r.T + by, s[:, 3:6] @ r.T + by, s[:, 6:]]) for m, s in strands.items()}
+    lies = {m: np.float32(np.c_[s[:, :3] @ r.T + by, s[:, 3:6] @ r.T, s[:, 6:]]) for m, s in lies.items()}
+    return faces, {m: np.float32(np.c_[s[:, :3] @ r.T + by, s[:, 3:6] @ r.T + by, s[:, 6:]]) for m, s in strands.items()}, lies
 
 
-def kept(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
+def kept(mesh: dict, thing: dict, where: str) -> tuple[dict, dict, dict]:
     """build의 결과를 `$DRAW_WORK/light/`에 남겨 두고 다시 쓴다. 메시, 장면의 그 항목, 이 폴더의 코드가 모두 같을 때만 같은 것으로 본다."""
     code = b"".join(f.read_bytes() for f in sorted(Path(__file__).parent.glob("*.py")))
     own = {k: v for k, v in thing.items() if k not in ("file", "at", "turn")}
@@ -134,20 +140,20 @@ def kept(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
         with np.load(at) as z:
             data = {k: z[k] for k in z.files}
         return ({k[2:-2]: tuple(data[k[:-1] + str(i)] for i in range(3)) for k in data if k.startswith("f/") and k.endswith("/0")},
-                {k[2:]: v for k, v in data.items() if k.startswith("s/")})
-    faces, strands = build(mesh, thing, where)
+                {k[2:]: v for k, v in data.items() if k.startswith("s/")}, {k[2:]: v for k, v in data.items() if k.startswith("w/")})
+    faces, strands, lies = build(mesh, thing, where)
     faces = {m: tuple(np.asarray(a, "f4") for a in v) for m, v in faces.items()}
-    strands = {m: v.astype("f4") for m, v in strands.items()}
+    strands, lies = ({m: v.astype("f4") for m, v in s.items()} for s in (strands, lies))
     part = at.with_suffix(f".{os.getpid()}.part.npz")
-    np.savez(part, **{f"f/{m}/{i}": a for m, v in faces.items() for i, a in enumerate(v)}, **{f"s/{m}": v for m, v in strands.items()})
+    np.savez(part, **{f"f/{m}/{i}": a for m, v in faces.items() for i, a in enumerate(v)}, **{f"s/{m}": v for m, v in strands.items()}, **{f"w/{m}": v for m, v in lies.items()})
     os.replace(part, at)
     old = sorted((f for f in cache().glob("body-????????????????.npz")), key=lambda f: f.stat().st_mtime)
     for f in old[:-KEEP]:
         f.unlink(missing_ok=True)
-    return faces, strands
+    return faces, strands, lies
 
 
-def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
+def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict, dict]:
     """({재질: (삼각형, 면 값, 꼭짓점 방향과 색)}, {재질: 털 토막}). 장면 좌표, 단위 m, 옮기거나 돌리기 전."""
     size, look, seed = thing.get("unit", 0.24), thing.get("skin"), thing.get("seed", 0)
     if look is not None and "cover" not in thing:
@@ -181,13 +187,15 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
             strands = hair.Hair(p, n, q, lm, fine.lips, eyeballs, want, seed).shapes()
     elif look is not None:
         color, feel = skin.body(p, seed, skin.who(look))
-    scalp = None
+    scalp, tresses, lies = None, [], {}
     if "locks" in thing:
         want = locks.check(thing["locks"], f"{where}.locks")
         r, to = frame_of(thing, size, where)                             # 세운 자리에서 심고 자세 잡은 자리로 옮긴다
         want = {**want, "wind": list(np.array(want["wind"], float) @ r)}
         grown = locks.Locks((p - to) @ r, n @ r, q, turned(np.array(want["center"], float)) * size * 100, want)
         strands = {**strands, **{k: np.c_[s[:, :3] @ r.T + to, s[:, 3:6] @ r.T + to, s[:, 6:]] for k, s in grown.shapes().items()}}
+        if want["solid"]:
+            tresses = [(m, v @ r.T + to, f, w @ r.T, way @ r.T, late) for m, v, f, w, way, late in grown.tresses()]
         under, on = grown.bare()
         under = under @ r.T + to
         scalp = shape.cut(corners(q, under / 100, n, np.ones_like(p), np.zeros((len(p), 4))), corners(q, on[:, None])[..., 0])[0]
@@ -206,4 +214,8 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict]:
     for c, r in eyeballs:
         for name, v, f, way, tint, clear in eyes.build(c, r, gaze, iris=thing.get("iris")):
             groups.setdefault(name, []).append(corners(f, v / 100, way, tint, np.tile([clear, 0, 0, 0], (len(v), 1))))
-    return {m: packed(np.concatenate(c)) for m, c in groups.items()}, {m: s / 100 for m, s in strands.items()}
+    for name, v, f, way, along, late in tresses:
+        c = solid(corners(f, v / 100, way, np.ones_like(v), np.zeros((len(v), 4)), along, late[:, None]))
+        groups.setdefault(name, []).append(c[..., :13])
+        lies.setdefault(name, []).append(np.c_[c[..., :3].mean(1), c[..., 13:].mean(1)])
+    return {m: packed(np.concatenate(c)) for m, c in groups.items()}, {m: s / 100 for m, s in strands.items()}, {m: np.concatenate(v) for m, v in lies.items()}
