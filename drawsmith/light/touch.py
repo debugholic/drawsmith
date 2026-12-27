@@ -238,12 +238,14 @@ def unfold(marks: list, base: Path, where: str = "marks", deep: int = 0, spots=N
                 raise LightError("fit을 쓰려면 그 파일에 spots가, 이 그림에 기준점(--cells)이 있어야 합니다.", here)
             try:
                 to, which = np.asarray(spots(), float), d.get("of", range(len(d["spots"])))
+                if len(which) != len(d["spots"]) or ("of" not in d and len(which) != len(to)) or max(which) >= len(to):
+                    raise ValueError("spots의 수가 이 그림의 기준점과 다릅니다")
                 if m["mirror"]:
                     if len(to) != len(PAIRS):
                         raise ValueError(f"mirror는 기준점이 {len(PAIRS)}개인 그림에만 씁니다")
                     which = [PAIRS[i] for i in which]
                 turn = np.float64([-1, 1]) if m["mirror"] else np.ones(2)
-                fit, s = moved(np.asarray(d["spots"], float) * turn, to if len(which) == len(to) and not m["mirror"] else to[list(which)])
+                fit, s = moved(np.asarray(d["spots"], float) * turn, to[list(which)])
                 go = lambda p, fit=fit, turn=turn, by=np.asarray(m["at"], float): fit(p * turn + by)
             except ValueError as exc:
                 raise LightError(str(exc), here) from None
