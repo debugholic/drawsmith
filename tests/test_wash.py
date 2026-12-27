@@ -183,6 +183,12 @@ class Marks(unittest.TestCase):
                 touch.touch(self.paper, d(**more), cells_, self.dir)
             self.assertIn(word, e.exception.message)
 
+    def test_use_scales_lengths_but_not_ratios(self):
+        marks = [{"do": "tuft", "path": [[0, 0], [9, 9]], "width": 4, "color": [0, 0, 0], "spread": 30}, {"do": "fur", "path": [[0, 0], [9, 9]], "width": 12, "color": [0, 0, 0], "spread": 0.4}]
+        (self.dir / "in.json").write_text(json.dumps({"format": touch.FORMAT, "size": [100, 100], "marks": marks}), encoding="utf-8")
+        tuft, fur = (m for _, m in touch.unfold([{"do": "use", "file": "in.json", "scale": 0.5}], self.dir))
+        self.assertEqual((tuft["width"], tuft["spread"], fur["width"], fur["spread"]), (2, 15, 6, 0.4))
+
     def test_tuft_parts_toward_the_ends(self):
         tuft = {"do": "tuft", "path": [[20, 80], [80, 80], [140, 80]], "width": 6, "color": [0, 0, 0], "count": 12, "spread": 30, "short": 0.6}
         ink = 1 - self.do(tuft)[..., 0]
