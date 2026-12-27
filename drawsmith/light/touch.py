@@ -46,6 +46,7 @@ DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, 
         "paste": {"file": None, "box": None, "soft": 8, "strength": 1},
         "features": {"look": {}, "seed": 1},
         "keep": {},
+        "clump": {"path": None, "width": None, "color": None, "root": 0.4, "side": 0.45, "lit": 0.5, "count": 9, "strength": 1, "seed": 1},
         "tuft": {"path": None, "width": None, "color": None, "count": 8, "spread": 18, "short": 0.5, "strength": 1, "seed": 1},
         "use": {"file": None, "at": [0, 0], "scale": 1, "fit": False, "colors": {}, "tint": [255, 255, 255], "strength": 1}}
 """할 일마다의 항목과 기본값(None이면 꼭 적는다). reach = 함께 움직이는 둘레, soft = 가장자리의 무름, smooth = 꼭짓점을 둥글게 잇는가, outside = 그림이 없던 자리에도 칠하는가,
@@ -57,6 +58,7 @@ lock = 올이 모인 다발 하나: width = 가장 넓은 자리, color = [짙�
 fur = 띠를 따라 난 짧은 털(깃, 소매 끝의 털): width = 띠의 폭, color = lock과 같다, long = 털의 길이(폭의 배수), lean = 털이 눕는 쪽 [오른쪽, 아래], spread = 띠의 둘레에서 바깥으로 벌어지는 정도, clump = 이웃한 털이 뭉쳐 함께 휘는 정도, sun = 빛이 오는 쪽, full = 촘촘함.
 brush = 붓을 한 번 더 지나가게 한다(part나 shape가 없으면 온 그림). paste = 따로 크게 칠한 부분의 그림을 box [왼쪽, 위, 오른쪽, 아래]에 놓는다. features = 얼굴의 이목구비를 그린다(look은 features.py의 LOOK).
 keep = 여기까지를 밑그림으로 삼는다(trim이 걷은 자리에 이것이 드러난다). 적지 않으면 처음 그림이다.
+clump = 붓으로 크게 놓는 다발 하나(lock은 올을 하나씩 긋는다): 뿌리는 바늘처럼 가늘게 나와 root에서 가장 넓고(width), 오목하게 줄다가 끝이 갈라진다. color = lock과 같다, side = 빛을 받는 쪽(양수면 길을 따라가는 눈의 왼쪽, 음수면 오른쪽), lit = 밝은 면의 세기, count = 갈라지는 획의 수.
 tuft = 한 뿌리에서 나와 끝에서 갈라지는 획 여럿: width = 가운데 획의 굵기, count = 획의 수, spread = 끝에서 벌어지는 폭, short = 가장 짧은 획의 길이(0~1).
 use: file = 따로 그려 둔 손질 파일, at = 그 파일의 왼쪽 위가 놓일 자리, scale = 줄이는 배수. 자리와 굵기가 함께 준다. strength = 모든 손질의 세기에 곱한다.
 fit = 그 파일의 spots(기준점 68개)가 이 그림의 기준점(--cells) 위에 오도록 자리를 옮긴다. at과 scale은 쓰지 않는다. colors = 그 파일의 colors에 적힌 이름의 색을 바꾼다. tint = 모든 색에 곱하는 빛(255가 그대로). under와 near에는 곱하지 않는다 (D-43)."""
@@ -421,6 +423,27 @@ def tuft(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
     return img
 
 
+def clump(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
+    """붓으로 크게 놓는 다발 하나. 짙은 면, 바탕 면, 빛을 받는 좁은 면을 차례로 겹치고 끝을 가는 획으로 가른다."""
+    half, tones, n = m["width"] * k / 2, m["color"], len(path)
+    along = np.gradient(path, axis=0)
+    side = np.stack([along[:, 1], -along[:, 0]], 1) / np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-9)
+    t = np.linspace(0, 1, n)
+    full = np.minimum(1, t / max(m["root"], 0.02)) ** 1.1 * np.minimum(1, (1 - t) / 0.75) ** 1.25
+    for tone, wide_, a, b, off, soft, much in ((0, 1, 0, 1, 0, 0.05, 1), (1, 0.62, 0.1, 0.85, 0.5, 0.12, 0.75), (2, 0.2, 0.24, 0.66, 1, 0.1, m["lit"])):
+        at = (t >= a) & (t <= b)
+        r = half * wide_ * full[at] * (np.sin(np.pi * (t[at] - a) / (b - a)) ** 0.7 if tone else 1)
+        mid = path[at] + side[at] * (half * m["side"] * off * full[at])[:, None]
+        mark = cover(img.shape[:2], np.concatenate([mid + side[at] * r[:, None], (mid - side[at] * r[:, None])[::-1]]), soft * half)
+        img = lay(img, np.float32(tones[tone]) / 255, mark * much * m["strength"], True)
+    more = np.linspace(1, 2, max(n // 14, 2))[1:, None]
+    tail = np.concatenate([path, path[-1] + (path[-1] - path[-max(n // 14, 2)]) * (more - 1)])
+    ends = {"color": tones[0], "count": m["count"], "width": max(m["width"] * 0.1, 2), "spread": m["width"] * 0.575, "short": 0.35, "strength": 0.95 * m["strength"], "seed": m["seed"]}
+    img = tuft(img, tail[int(n * 0.42):], ends, k)
+    fine = {**ends, "color": tones[1], "count": max(m["count"] * 2 // 3, 1), "width": max(m["width"] * 0.03, 1.5), "spread": m["width"] * 0.45, "strength": 0.5 * m["strength"], "seed": m["seed"] + 50}
+    return tuft(img, path[int(n * 0.12):max(int(n * 0.86), 5)], fine, k)
+
+
 def fur(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
     """띠를 따라 난 짧은 털. 고른 밑색을 덮고 짙은 털에서 밝은 털로 얹는다. 이웃한 털은 같은 쪽으로 뭉쳐 눕고, 둘레의 털은 바깥으로 벌어져 윤곽을 푼다."""
     from .features import Hand
@@ -459,6 +482,8 @@ def one(img: np.ndarray, m: dict, at: dict, k: float) -> np.ndarray:
         return push(img, curve(at["from"]), curve(at["to"]), m["reach"] * k)
     if m["do"] == "lock":
         return lock(img, curve(at["path"]), m, k)
+    if m["do"] == "clump":
+        return clump(img, curve(at["path"]), m, k)
     if m["do"] == "tuft":
         return tuft(img, curve(at["path"]), m, k)
     if m["do"] == "fur":

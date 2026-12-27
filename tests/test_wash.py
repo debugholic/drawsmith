@@ -199,6 +199,19 @@ class Marks(unittest.TestCase):
         self.assertTrue(np.array_equal(self.do(tuft), self.do(tuft)))
         self.assertFalse(np.array_equal(self.do(tuft), self.do({**tuft, "seed": 2})))
 
+    def test_clump_swells_then_parts(self):
+        """뿌리와 끝은 가늘고 가운데가 넓다. 밝은 면은 빛을 받는 쪽에만 놓인다."""
+        mark = {"do": "clump", "path": [[20, 80], [80, 80], [140, 80]], "width": 40, "color": [[20, 20, 20], [90, 90, 90], [220, 220, 220]], "lit": 1}
+        out = self.do(mark)[..., 0]
+        dark = lambda x, o=out: int((o[:, x] < 0.95).sum())
+        self.assertGreater(dark(66), 30)
+        self.assertLess(dark(24), dark(66) / 2)
+        self.assertLess(dark(132), dark(66) / 2)
+        self.assertGreater(out[66:80, 70].max(), 0.6)
+        self.assertLess(out[82:94, 70].max(), 0.5)
+        other = self.do({**mark, "side": -0.45})[..., 0]
+        self.assertGreater(other[80:94, 70].max(), 0.6)
+
     def test_wide_soft_fill_has_no_seam(self):
         out = self.do({"do": "fill", "shape": [[-20, -20], [20, -20], [20, 180], [-20, 180]], "color": [0, 0, 0], "soft": 40, "outside": True})
         self.assertLess(np.abs(np.diff(out[80, :, 0])).max(), 0.03)
