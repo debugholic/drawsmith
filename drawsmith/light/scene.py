@@ -20,12 +20,12 @@ import numpy as np
 
 from drawsmith.geometry.camera import Camera
 
-from . import body, building, facade, image, object as thing, shape, skin, sky, town, tree, press, warp
+from . import body, building, facade, image, object as thing, shape, skin, sky, town, tree, press, warp, weld
 from .engine import KINDS, MAT, Light, LightError
 from .surface import MATERIALS
 
 FORMAT = "drawsmith.scene/1"
-KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times", "warp", "lights", "clear", "press", "cut"}
+KEYS = {"format", "title", "size", "camera", "sky", "things", "materials", "photo", "drawing", "rays", "bounces", "calm", "night", "times", "warp", "lights", "clear", "press", "cut", "weld"}
 THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
           "mesh": {"file", "unit", "at", "turn", "seed", "skin", "cover", "marks", "eyes", "iris", "gaze", "squint", "hair", "locks", "flesh", "smooth", "material", "cloth", "frame", "posed"},
           "building": {"kind", "at", "turn"}, "tree": {"seed", "height", "spread", "leaves", "at", "turn"}, "car": {"color", "at", "turn"}, "lamps": {"items"},
@@ -369,6 +369,26 @@ class Scene:
             shapes = self.warp.shapes(shapes)
         return shapes, [(i, *t.get("at", [0, 0, 0]), math.radians(t.get("turn", 0)), 1, 0.5) for i in range(len(shapes))], lamps
 
+    def _parts(self, name: str, where: str) -> list:
+        """이름이 맞는 겉과 그것이 놓인 자리: [(모양, 재질, 회전, 옮김)]."""
+        out = [(s, m, *self.place(t)) for i, t in enumerate(self.d["things"]) for s in self.made[i][0] for m in s
+               if fnmatch.fnmatch(m, name) and not isinstance(s[m], np.ndarray)]
+        if not out:
+            raise LightError(f"없는 부분: {name}", where)
+        return out
+
+    def _weld(self, c: dict, where: str) -> None:
+        """따로 지은 두 겉을 잇는다. part의 겉에서 높이가 to 아래인 점을 onto의 겉으로 옮긴다. from 아래는 꼭 맞고, 그 사이는 서서히 제자리로 돌아간다(m)."""
+        if set(c) - {"note"} != {"part", "onto", "from", "to"} or not c["from"] < c["to"]:
+            raise LightError("weld에는 part, onto, from, to를 적고, from은 to보다 낮아야 합니다.", where)
+        under = [s[m][0].reshape(-1, 3) @ r.T + by for s, m, r, by in self._parts(c["onto"], where)]
+        for s, m, r, by in self._parts(c["part"], where):
+            tri, feel, bend = s[m]
+            got, turned = weld.weld(tri.reshape(-1, 3) @ r.T + by, None if bend is None else bend[:, :9].reshape(-1, 3) @ r.T, np.concatenate(under), c["from"], c["to"], where)
+            if bend is not None:
+                bend = np.concatenate([(turned @ r).reshape(-1, 9), bend[:, 9:]], 1).astype("f4")
+            s[m] = (((got - by) @ r).reshape(tri.shape).astype("f4"), feel, bend)
+
     def _cut(self, c: dict, where: str) -> None:
         """옷의 한쪽을 잘라 낸다. part = 재질의 이름(무늬 글자도 된다), at과 off = 이 자리에서 off 쪽을 잘라 낸다(없으면 통째로), within = [[x, y, z], 반지름] 안의 것만."""
         if lost := sorted(set(c) - {"part", "at", "off", "within", "note"}):
@@ -380,9 +400,10 @@ class Scene:
             for s in self.made[i][0]:
                 for m in [m for m, v in s.items() if fnmatch.fnmatch(m, c["part"]) and not isinstance(v, np.ndarray)]:
                     hit = True
-                    keep = (s[m][0].mean(1) - np.array(c["at"], float)) @ np.array(c["off"], float) <= 0 if "at" in c else np.zeros(len(s[m][0]), bool)
+                    mid = s[m][0].reshape(-1, 3, 3).mean(1)
+                    keep = (mid - np.array(c["at"], float)) @ np.array(c["off"], float) <= 0 if "at" in c else np.zeros(len(s[m][0]), bool)
                     if "within" in c:
-                        keep |= np.linalg.norm(s[m][0].mean(1) - np.array(c["within"][0], float), axis=1) > c["within"][1]
+                        keep |= np.linalg.norm(mid - np.array(c["within"][0], float), axis=1) > c["within"][1]
                     if keep.any():
                         s[m] = tuple(v[keep] if isinstance(v, np.ndarray) and len(v) == len(keep) else v for v in s[m])
                     else:
@@ -404,6 +425,8 @@ class Scene:
             self.made = {i: self.put(t, f"things[{i}]") for i, t in enumerate(self.d["things"])}
             if self.warp:                                                # 겉을 펴면 그 위에 얹힌 다른 것도 따라가야 하므로 다 놓은 뒤에 한다
                 self.warp.soften([s for i, t in enumerate(self.d["things"]) if t["use"] in WARPED and t.get("warp", True) for s in self.made[i][0]])
+            for i, c in enumerate(self.d.get("weld", [])):
+                self._weld(c, f"weld[{i}]")
             for i, c in enumerate(self.d.get("cut", [])):
                 self._cut(c, f"cut[{i}]")
             if self.d.get("press"):

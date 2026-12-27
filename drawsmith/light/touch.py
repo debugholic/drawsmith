@@ -30,6 +30,9 @@ from .wash import Seen, around, groove, pressed, rim, scraps, spilled, wash
 
 FORMAT = "drawsmith.touch/1"
 SHARED = {"do", "note"}
+PAIRS = [*range(16, -1, -1), *range(26, 16, -1), *range(27, 31), *range(35, 30, -1), 45, 44, 43, 42, 47, 46, 39, 38, 37, 36, 41, 40,
+         *range(54, 47, -1), *range(59, 54, -1), *range(64, 59, -1), *range(67, 64, -1)]
+"""기준점 68개를 좌우로 뒤집을 때 저마다 짝이 되는 번호."""
 PLACES = ("from", "to", "path", "shape", "source", "fade")
 DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, "width": None, "strength": 1},
         "fill": {"shape": None, "color": "near", "strength": 1, "soft": 0, "smooth": False, "outside": False, "avoid": 0, "source": [], "fade": [], "ink": [255, 255, 255]},
@@ -48,7 +51,7 @@ DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, 
         "keep": {},
         "clump": {"path": None, "width": None, "color": None, "root": 0.4, "side": 0.45, "lit": 0.5, "count": 9, "strength": 1, "seed": 1},
         "tuft": {"path": None, "width": None, "color": None, "count": 8, "spread": 18, "short": 0.5, "strength": 1, "seed": 1},
-        "use": {"file": None, "at": [0, 0], "scale": 1, "fit": False, "colors": {}, "tint": [255, 255, 255], "strength": 1}}
+        "use": {"file": None, "at": [0, 0], "scale": 1, "fit": False, "mirror": False, "colors": {}, "tint": [255, 255, 255], "strength": 1}}
 """할 일마다의 항목과 기본값(None이면 꼭 적는다). reach = 함께 움직이는 둘레, soft = 가장자리의 무름, smooth = 꼭짓점을 둥글게 잇는가, outside = 그림이 없던 자리에도 칠하는가,
 avoid = near의 색을 떠 올 때 칠할 자리에서 이만큼 떨어진다(그은 선의 색이 묻지 않게), source = near의 색을 떠 올 면(적지 않으면 칠할 자리의 둘레), fade = [[x, y], [x, y]] 앞의 자리에서 다 칠하고 뒤의 자리로 가며 비운다(한쪽 가장자리만 또렷하고 반대쪽은 풀리는 면), ends = 획의 양 끝이 가늘어지는 몫(0~0.5).
 wash: light = [어두운 쪽, 밝은 쪽] 받은 빛이 앞의 값보다 어두우면 다 칠하고 뒤의 값보다 밝으면 비운다(그림에서 가장 밝은 곳이 1). 두 값이 가까우면 끊긴 그늘, 멀면 한 번에 번진 먹이 된다.
@@ -61,7 +64,7 @@ keep = 여기까지를 밑그림으로 삼는다(trim이 걷은 자리에 이것
 clump = 붓으로 크게 놓는 다발 하나(lock은 올을 하나씩 긋는다): 뿌리는 바늘처럼 가늘게 나와 root에서 가장 넓고(width), 오목하게 줄다가 끝이 갈라진다. color = lock과 같다, side = 빛을 받는 쪽(양수면 길을 따라가는 눈의 왼쪽, 음수면 오른쪽), lit = 밝은 면의 세기, count = 갈라지는 획의 수.
 tuft = 한 뿌리에서 나와 끝에서 갈라지는 획 여럿: width = 가운데 획의 굵기, count = 획의 수, spread = 끝에서 벌어지는 폭, short = 가장 짧은 획의 길이(0~1).
 use: file = 따로 그려 둔 손질 파일, at = 그 파일의 왼쪽 위가 놓일 자리, scale = 줄이는 배수. 자리와 굵기가 함께 준다. strength = 모든 손질의 세기에 곱한다.
-fit = 그 파일의 spots(기준점 68개)가 이 그림의 기준점(--cells) 위에 오도록 자리를 옮긴다. at과 scale은 쓰지 않는다. colors = 그 파일의 colors에 적힌 이름의 색을 바꾼다. tint = 모든 색에 곱하는 빛(255가 그대로). under와 near에는 곱하지 않는다 (D-43)."""
+fit = 그 파일의 spots(기준점 68개)가 이 그림의 기준점(--cells) 위에 오도록 자리를 옮긴다. at과 scale은 쓰지 않는다. mirror = 좌우를 뒤집어 옮긴다(반대쪽을 보는 얼굴. 빛이 오는 쪽도 함께 뒤집힌다). colors = 그 파일의 colors에 적힌 이름의 색을 바꾼다. tint = 모든 색에 곱하는 빛(255가 그대로). under와 near에는 곱하지 않는다 (D-43)."""
 LONG = ("width", "reach", "soft", "avoid", "even", "grain", "inward", "fill", "spread")          # 크기를 바꾸면 함께 느는 길이
 OPEN = {"way"}                                 # None이어도 적지 않아도 되는 것
 BROAD = {"wash", "lines", "edge", "trim"}     # 자리만이 아니라 그림 전체를 보고 하는 것
@@ -234,9 +237,16 @@ def unfold(marks: list, base: Path, where: str = "marks", deep: int = 0, spots=N
             if spots is None or len(d.get("spots", [])) < 4:
                 raise LightError("fit을 쓰려면 그 파일에 spots가, 이 그림에 기준점(--cells)이 있어야 합니다.", here)
             try:
-                go, s = moved(d["spots"], spots())
+                if m["mirror"] and len(d["spots"]) != len(PAIRS):
+                    raise ValueError(f"mirror는 기준점이 {len(PAIRS)}개인 파일에만 씁니다")
+                to = np.asarray(spots(), float)
+                turn = np.float64([-1, 1]) if m["mirror"] else np.ones(2)
+                fit, s = moved(np.asarray(d["spots"], float)[PAIRS if m["mirror"] else slice(None)] * turn, to)
+                go = lambda p, fit=fit, turn=turn: fit(p * turn)
             except ValueError as exc:
                 raise LightError(str(exc), here) from None
+        elif m["mirror"]:
+            raise LightError("mirror는 fit과 함께 씁니다.", here)
         else:
             s = float(m["scale"])
             go = lambda p, s=s, m=m: p * s + m["at"]
@@ -248,6 +258,8 @@ def unfold(marks: list, base: Path, where: str = "marks", deep: int = 0, spots=N
             q.update({key: q[key] * s for key in LONG if q.get(key) and (key != "spread" or q["do"] == "tuft")})          # 털의 spread는 길이가 아니라 비율이다
             if q.get("least"):
                 q["least"] *= s * s
+            if m["mirror"]:                                                     # 빛을 받는 쪽과 눕는 쪽도 뒤집는다
+                q.update({key: -q[key] for key in ("side",) if key in q} | {key: [-q[key][0], q[key][1]] for key in ("lean", "sun") if key in q})
             if q.get("file"):
                 raise LightError("다른 파일에서 부르는 손질에는 선 파일을 쓸 수 없습니다.", at)
             q = tinted(q, m["tint"])

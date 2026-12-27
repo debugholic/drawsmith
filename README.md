@@ -64,7 +64,7 @@ python3 -m drawsmith link clean.json --with line.link.json --cells cells.npz -o 
 python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png       # 빈 종이에 선과 번지는 물감으로 그리기 (D-43)
 python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47)
 python3 -m drawsmith paint scene.json --style planes.json --part 0.3,0.1,0.6,0.35 --scale 4 --like v.npz --save-cells f.npz -o face.png   # 한 부분만 크게, 온 그림과 같은 밝기로
-python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"), 붓으로 놓는 큰 다발("clump"), 끝이 갈라지는 획("tuft"). 다른 얼굴에서 다듬은 손질은 "use"의 "fit"으로 기준점에 맞춰 옮긴다. 온 그림에는 "paste"로 놓는다 (D-48)
+python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"), 붓으로 놓는 큰 다발("clump"), 끝이 갈라지는 획("tuft"). 다른 얼굴에서 다듬은 손질은 "use"의 "fit"으로 기준점에 맞춰 옮기고, 반대쪽을 보는 얼굴에는 "mirror"를 함께 적는다. 온 그림에는 "paste"로 놓는다 (D-48)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
 
@@ -92,6 +92,7 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 - `line`과 `path`에 같은 점을 두 번 적으면 거기서 꺾입니다.
 - `flow`는 천이 지나는 가로줄(`rows`)을 위에서 아래로 셋 안팎 적으면 그 사이를 이어 흐르게 하고, 그 위에 주름을 얹습니다. 자락의 길이는 `hem`, 갈라진 끝은 `tips`, 가로로 감는 천은 `around`입니다.
 - 이미 입힌 옷의 한쪽을 걷어 내고 흐르는 천으로 바꾸려면 장면에 `"cut": [{"part": "coat.skirt", "at": [0, 0, 1.0], "off": [0, 0, -1]}]`을 적습니다. `at`에서 `off` 쪽이 잘리고, 두 항목이 없으면 그 부분을 모두 걷습니다.
+- 따로 지은 머리와 몸을 이으려면 장면에 `"weld": [{"part": "clay", "onto": "neck", "from": 1.545, "to": 1.58}]`을 적습니다. `clay`의 아래 끝이 `neck`의 겉에 붙고, `from`과 `to`(높이, m) 사이에서 제 모양으로 돌아갑니다. `neck`의 윗부분은 `cut`으로 걷습니다 (D-50).
 
 ### 머리카락
 
