@@ -8,6 +8,8 @@
      "eyes": {"scale": 1, "move": [0, -0.1, 0], "apart": 0},           scale은 수 하나나 축마다 셋, apart는 두 눈을 저마다 바깥으로 미는 만큼
      "moves": [{"marks": [27, 36], "scale": [0.6, 0.7, 0.5], "about": [0, [27], [31, 35]], "move": [0, 0, 0]},   기준점 27~35.
                {"marks": [0, 17], "each": [[0, 0, 0], ...]}],         about = 축마다 수, 또는 평균할 기준점들. 없으면 그 점들의 가운데
+     "meet": [{"pairs": [[61, 67], [62, 66], [63, 65]], "ends": [48, 54], "drop": 0, "gap": 0.002}],   위아래 기준점 짝을 한 높이로 모아 벌어진 틈을 다문다.
+                                                                       ends는 그 높이에서 drop만큼 아래로, gap은 짝 사이에 남길 틈의 절반
      "push": [{"at": [0.66, -0.69], "move": [0.05, 0, 0.1]}],          기준점이 없는 살. 양쪽을 함께 민다
      "calm": {"times": 30, "height": [-1.6, 0.2], "front": [-0.15, 0.07],   골을 고르는 횟수와 자리. 앞의 둘은 y의 범위, z는 여기서부터 차오른다
               "spare": [{"marks": [[48, 68]], "far": [0.13, 0.27]}], "lids": [0.04, 0.14]},   기준점과 눈꺼풀에서 이만큼은 그대로 둔다. 여러 개면 목록으로 적는다
@@ -26,7 +28,7 @@ import numpy as np
 from .figure import FigureError
 
 FORMAT = "drawsmith.reface/1"
-KEYS = {"format", "note", "eyes", "moves", "push", "calm", "skin", "hair", "far", "sides", "ridges", "soft"}
+KEYS = {"format", "note", "eyes", "moves", "push", "calm", "skin", "hair", "far", "sides", "ridges", "soft", "meet"}
 FAR = 0.63                    # 기준점에서 이보다 먼 살은 제자리에 묶는다
 BACK = -1.05                  # 이보다 뒤에 있는 살도 묶는다
 HOLD = 500                    # 묶을 점의 수
@@ -103,6 +105,20 @@ class Face:
         return self.rim[np.linalg.norm(self.v[self.rim] - c, axis=1) < AROUND * r / 1.5]
 
 
+def close(at: np.ndarray, m: dict, where: str) -> None:
+    """위아래 짝을 한 높이, 한 깊이로 모은다. 끝의 점은 같은 높이에서 drop만큼 내려간다."""
+    pairs, ends = np.array(m.get("pairs", []), int).reshape(-1, 2), m.get("ends", [])
+    used = [*pairs.ravel().tolist(), *ends]
+    if not len(pairs) or not all(0 <= i < len(at) for i in used):
+        raise FigureError(f"pairs는 기준점 [위, 아래]의 목록이고 번호는 0~{len(at) - 1}입니다.", where)
+    if set(used) & set(range(36, 48)):
+        raise FigureError("눈의 기준점(36~47)은 eyes로 옮깁니다.", where)
+    y, gap = at[pairs, 1].mean(), m.get("gap", 0.002)
+    at[pairs, 2] = at[pairs, 2].mean(1, keepdims=True)
+    at[pairs[:, 0], 1], at[pairs[:, 1], 1] = y + gap, y - gap
+    at[ends, 1] = y - m.get("drop", 0)
+
+
 def targets(face: Face, d: dict) -> tuple[np.ndarray, np.ndarray, list]:
     """(묶을 자리, 옮길 만큼, 새 눈알)."""
     lm = face.v[face.marks]
@@ -133,6 +149,8 @@ def targets(face: Face, d: dict) -> tuple[np.ndarray, np.ndarray, list]:
         if each.shape != (len(ids), 3):
             raise FigureError(f"each는 기준점마다 한 줄씩 {len(ids)}줄이어야 합니다.", where)
         new[ids] += (lm[ids] - about) * (np.array(m.get("scale", [1, 1, 1]), float) - 1) + m.get("move", [0, 0, 0]) + each
+    for i, m in enumerate(d.get("meet", [])):
+        close(new, m, f"meet[{i}]")
     front = np.where((face.v[:, 2] > lm[[0, 16], 2].mean()) & ~face.inner)[0]
     for m in d.get("push", []):
         for s in (1, -1):

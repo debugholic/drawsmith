@@ -64,6 +64,27 @@ class BlendTest(unittest.TestCase):
         self.assertAlmostEqual(got[str(self.dir / "other.json")]["apart"], 2 ** 0.5, delta=0.15)
         self.assertEqual(got[str(self.dir / "other.json")]["alike"], ["tall"])
 
+    def test_person_stands_on_the_basic_one(self):
+        self.write({"format": blend.FORMAT, "mould": "mould.json", "own": 0, "want": {"wide": 1.0, "tall": 2.0}, "thing": {"skin": "tan", "unit": 2}}, "basic.json")
+        me = self.write({"format": blend.FORMAT, "on": "basic.json", "want": {"wide": -0.4, "tall": 1.0}, "thing": {"skin": "pale"}}, "me.json")
+        d = blend.person(me)
+        self.assertAlmostEqual(d["want"]["wide"], 0.6)
+        self.assertEqual(d["want"]["tall"], blend.WIDEST)
+        self.assertEqual((d["own"], d["thing"]), (0, {"skin": "pale", "unit": 2}))
+        self.write({"format": blend.FORMAT, "mould": "mould.json", "own": 0, "want": d["want"]}, "plain.json")
+        a, b = (np.array(blend.blend(self.dir / f)[0]["vertices"]) for f in ("me.json", "plain.json"))
+        self.assertLess(np.abs(a - b).max(), 1e-3)
+        self.write({"format": blend.FORMAT, "on": "me.json"}, "third.json")
+        with self.assertRaises(blend.BlendError):
+            blend.blend(self.dir / "third.json")
+
+    def test_more_rulers_and_a_broken_finish(self):
+        self.write({"rulers": {"lean": {"x": {"0": 1}}}}, "more.json")
+        self.assertIn("lean", blend.blend(self.person(rulers="more.json"))[2]["got"])
+        self.write({"rulers": {}, "format": "other"}, "bad.json")
+        with self.assertRaises(blend.BlendError):
+            blend.blend(self.person(reface="bad.json"))
+
     def test_nudge_mirrors(self):
         mesh, _, _ = blend.blend(self.person(nudge=[{"at": [0, 1], "move": [0.5, 0, 0], "size": 0.5}]))
         v = np.array(mesh["vertices"])

@@ -25,6 +25,7 @@ python3 -m drawsmith regress    # 기준 이미지 회귀 검사
 python3 -m drawsmith mass body.json pose.json masses.json --fit 1200 1650 -o masses.out.json   # 덩어리 바깥선
 python3 -m drawsmith figure pack/ pose.json --muscle 2.2 --fat 0.85 --yaw 28 -o body.json   # 자세 → 입체 몸 (node 필요)
 python3 -m drawsmith blend person.json -o head.json          # 생김새를 적은 파일 → 메시와 장면 항목 (D-36)
+                                                              #   "on"에 기본 생김새 파일을 적으면 그 위에 이 사람의 차이만 얹음
 python3 -m drawsmith blend person.json -o head.json --beside other.json   # 함께 나올 다른 생김새와 얼마나 다른지도 견줌
 python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤. "ridges"는 길을 따라 힘줄과 뼈의 등을 세움 (D-37)
 python3 -m drawsmith gauge new.json --with gauge.json --sheet look.png   # 기준에 견주어 재고 앞·옆·뒤 회색 그림 (D-37)

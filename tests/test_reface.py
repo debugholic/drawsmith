@@ -121,6 +121,17 @@ class Reface(unittest.TestCase):
         self.assertEqual((thing["skin"], thing["hair"]), ({"like": "tan", "crease": 0.1}, {"brows": 0.5}))
         self.assertEqual(self.thing["skin"], "tan")
 
+    def test_meet_closes_the_gap(self):
+        face = reface.Face(self.mesh, self.thing)
+        d = {"format": reface.FORMAT, "meet": [{"pairs": [[61, 67], [62, 66], [63, 65]], "ends": [48, 54], "drop": 0.02, "gap": 0.002}]}
+        p = np.array(reface.reface(self.mesh, self.thing, d)[0]["vertices"])
+        at = face.enter(p)[face.marks]
+        self.assertLess(np.ptp(at[[61, 62, 63], 1]), 0.02)
+        self.assertLess(np.abs(at[[61, 62, 63], 1] - at[[67, 66, 65], 1] - 0.004).max(), 0.02)
+        for bad in ({"pairs": []}, {"pairs": [[61, 90]]}, {"pairs": [[37, 41]]}):
+            with self.subTest(bad), self.assertRaises(FigureError):
+                reface.reface(self.mesh, self.thing, {**d, "meet": [bad]})
+
     def test_errors(self):
         for d in ({**SPEC, "moves": [{"marks": [30, 40], "move": [0, 0, 0]}]}, {**SPEC, "moves": [{"marks": [0, 90]}]}, {**SPEC, "moves": [{"marks": [0, 17], "each": [[0, 0, 0]]}]}):
             with self.subTest(d), self.assertRaises(FigureError):
