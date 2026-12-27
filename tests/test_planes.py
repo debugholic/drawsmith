@@ -1,4 +1,4 @@
-"""면을 나누는 채색과 그 위의 손질 (ARCHITECTURE.md D-47~D-49)."""
+"""면을 나누는 채색과 그 위의 손질 (ARCHITECTURE.md D-47~D-50)."""
 from __future__ import annotations
 
 import contextlib
@@ -12,8 +12,9 @@ import numpy as np
 from PIL import Image
 
 from drawsmith import cli
-from drawsmith.light import brush, facet, press, touch
+from drawsmith.light import brush, facet, press, touch, weld
 from drawsmith.light.engine import LightError
+from drawsmith.light.scene import Scene
 
 from .test_reface import toy
 
@@ -156,6 +157,27 @@ class Marks(unittest.TestCase):
         self.assertGreater(np.abs(out - self.img)[30:70, 30:70].max(), 0.01)
         self.assertLess(np.abs(out - self.img)[:15].max(), 1e-4)
 
+    def fitted(self, spots, here, **more) -> np.ndarray:
+        """왼쪽 위에 붉은 점 하나를 찍은 견본을 이 그림의 기준점에 맞춰 옮긴 그림."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dot = {"do": "fill", "shape": [[20, 20], [30, 20], [30, 30], [20, 30]], "color": [255, 0, 0]}
+            (Path(tmp) / "a.json").write_text(json.dumps({"format": touch.FORMAT, "size": [100, 100], "spots": spots, "marks": [dot]}))
+            marks = touch.unfold([{"do": "use", "file": "a.json", "fit": True, **more}], Path(tmp), spots=lambda: np.array(here, float))
+        mark = next(m for m in marks[0] if isinstance(m, dict))
+        return np.array(mark["shape"], float).mean(0)
+
+    def test_mirror_lands_on_the_other_side(self):
+        r = np.random.default_rng(2)
+        one = r.uniform(10, 90, (68, 2))
+        other = (one * [-1, 1] + [100, 0])[touch.PAIRS]
+        np.testing.assert_allclose(self.fitted(one.tolist(), one), [25, 25], atol=0.5)
+        np.testing.assert_allclose(self.fitted(one.tolist(), other, mirror=True), [75, 25], atol=0.5)
+        self.assertEqual(sorted(touch.PAIRS), list(range(68)))
+        self.assertEqual([touch.PAIRS[i] for i in touch.PAIRS], list(range(68)))              # 두 번 뒤집으면 제자리다
+        for spots, more in ((one[:9].tolist(), {}), (one.tolist(), {"fit": False})):
+            with self.assertRaises(LightError):
+                self.fitted(spots, one[:len(spots)], mirror=True, **more)
+
     def test_features_need_a_face(self):
         with self.assertRaises(LightError):
             self.draw({"do": "features"})
@@ -191,6 +213,56 @@ class Press(unittest.TestCase):
         for ask in ({"part": "cloth"}, {"part": "cloth", "under": "foot"}, {"part": "cloth", "under": "hand", "much": 1}):
             with self.assertRaises(LightError):
                 press.press(self.scene(), [ask], self.EYE)
+
+
+class Weld(unittest.TestCase):
+    @staticmethod
+    def tube(radius: float, low: float, high: float, out: int = 1, at: float = 0) -> np.ndarray:
+        """세워 둔 원통의 겉. out이 -1이면 안쪽을 본다."""
+        a, z = np.meshgrid(np.linspace(0, 2 * np.pi, 49), np.linspace(low, high, 31))
+        p = np.stack([radius * np.cos(a) + at, radius * np.sin(a), z], -1)
+        a, b, c, d = p[:-1, :-1], p[:-1, 1:], p[1:, 1:], p[1:, :-1]
+        t = np.concatenate([np.stack([a, b, c], 2).reshape(-1, 3, 3), np.stack([a, c, d], 2).reshape(-1, 3, 3)])
+        return t[:, ::out].reshape(-1, 3)
+
+    def test_low_end_sits_on_the_other_and_the_top_stays(self):
+        q, p = self.tube(0.06, 0.2, 0.4), np.concatenate([self.tube(0.065, 0.1, 0.32), self.tube(0.055, 0.1, 0.32, -1)])
+        got, turned = weld.weld(q, weld.side(q), p, 0.26, 0.30, "weld[0]")
+        far = np.linalg.norm(got[:, :2], axis=1)
+        np.testing.assert_allclose(far[q[:, 2] < 0.255], 0.065 + weld.LIFT, atol=4e-4)         # 안쪽 겹(0.055)에는 붙지 않는다
+        np.testing.assert_array_equal(got[q[:, 2] >= 0.30], q[q[:, 2] >= 0.30])
+        np.testing.assert_allclose(np.linalg.norm(turned, axis=1), 1, atol=1e-6)
+        self.assertGreater((turned[:, :2] * q[:, :2]).sum(1).min(), 0)
+
+    def test_what_is_far_is_left_alone(self):
+        q = self.tube(0.02, 0.28, 0.4, at=0.2)
+        got, _ = weld.weld(q, None, self.tube(0.065, 0.1, 0.32), 0.26, 0.30, "weld[0]")
+        np.testing.assert_allclose(got, q, atol=1e-6)
+        with self.assertRaises(LightError):
+            weld.weld(q, None, self.tube(0.065, 0.1, 0.32), 1.26, 1.30, "weld[0]")
+
+    def test_scene_welds_then_cuts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "s.json"
+            scene = {"format": "drawsmith.scene/1", "size": [20, 20], "camera": {"at": [0, -2, 0.3], "look": [0, 0, 0.3], "view": 10}, "sky": {"even": 1},
+                     "things": [{"use": "tree", "at": [0.01, 0, 0]}, {"use": "tree"}]}
+
+            def left(**more):
+                path.write_text(json.dumps({**scene, **more}))
+                s = Scene(path)
+                put = {"things[0]": ("leaf", self.tube(0.06, 0.2, 0.4)), "things[1]": ("bark", self.tube(0.065, 0.1, 0.32))}
+                s.put = lambda t, where: ([{put[where][0]: (np.float32(put[where][1]).reshape(-1, 9), np.zeros((2880, 4), "f4"), None)}], [(0, *t.get("at", [0, 0, 0]), 0, 1, 0.5)], [])
+                s.load()
+                return [s.made[i][0][0][m][0].reshape(-1, 3) for i, m in ((0, "leaf"), (1, "bark"))]
+
+            ask = {"part": "leaf", "onto": "bark", "from": 0.26, "to": 0.30}
+            top, base = left(weld=[ask], cut=[{"part": "bark", "at": [0, 0, 0.25], "off": [0, 0, 1]}])
+            low = top[:, 2] < 0.255
+            np.testing.assert_allclose(np.linalg.norm(top[low, :2] + [0.01, 0], axis=1), 0.0655, atol=6e-4)        # 놓인 자리까지 셈한다
+            self.assertLess(base[:, 2].max(), 0.26)
+            for bad in ({**ask, "onto": "cup"}, {**ask, "to": 0.2}, {"part": "leaf", "onto": "bark"}, {**ask, "much": 1}):
+                with self.assertRaises(LightError):
+                    left(weld=[bad])
 
 
 class Commands(unittest.TestCase):
