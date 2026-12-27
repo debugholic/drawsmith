@@ -114,7 +114,9 @@ def strip(w: Worn, step: dict) -> dict:
     tri, turn, sheet, worn, _ = plate(g, thick, .002, lambda q: near.at(q)[0], step.get("seed", 3), 0)
     w.materials[name] = {**w.materials[like], **({"color": step["color"], "dark": [c * .8 for c in step["color"]]} if "color" in step else {})}
     put(w, name, tri, turn, sheet, worn)
-    w.laid.append((tri.reshape(-1, 3)[::5].astype(float), turn.reshape(-1, 3)[::5].astype(float)))
+    at, way = tri.reshape(-1, 3)[::5].astype(float), turn.reshape(-1, 3)[::5].astype(float)
+    top = (way * near.at(at)[0]).sum(1) > .7                                  # 접힌 끝과 밑면까지 넘기면, 위에 얹힐 띠가 그 옆 방향을 따라 천 속으로 꺼진다
+    w.laid.append((at[top], way[top]))
     for by in (step.get("stitch", .004), wide - step.get("stitch", .004)) if step.get("stitch", .004) else ():
         q = np.stack([[np.interp(first + by, rows, g[:, j, c]) for c in range(3)] for j in range(g.shape[1])])
         m = unit(blur(cloth.at(q)[0], 3))
