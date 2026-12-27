@@ -243,7 +243,7 @@ def unfold(marks: list, base: Path, where: str = "marks", deep: int = 0, spots=N
             for key in PLACES:
                 if q.get(key):
                     q[key] = go(np.asarray(q[key], float)).tolist()
-            q.update({key: q[key] * s for key in LONG if q.get(key)})
+            q.update({key: q[key] * s for key in LONG if q.get(key) and (key != "spread" or q["do"] == "tuft")})          # 털의 spread는 길이가 아니라 비율이다
             if q.get("least"):
                 q["least"] *= s * s
             if q.get("file"):
