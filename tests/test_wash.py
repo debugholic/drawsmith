@@ -178,7 +178,7 @@ class Marks(unittest.TestCase):
         self.assertAlmostEqual(float(np.median(out[y, x, 2])), 100 / 255, delta=0.02)
         half = touch.touch(self.paper, d(strength=0.5), at, self.dir)
         self.assertAlmostEqual(float(half[..., 1].min()), 0.5, delta=0.02)
-        for more, cells_, word in (({}, None, "--cells"), ({"colors": {"moon": [0, 0, 0]}}, at, "moon"), ({}, self.spotted(new[:9]), "spots")):
+        for more, cells_, word in (({}, None, "--cells"), ({"colors": {"moon": [0, 0, 0]}}, at, "moon"), ({}, self.spotted(new[:9]), "spots"), ({}, self.spotted(np.concatenate([new, new[:3]])), "spots")):
             with self.assertRaises(LightError) as e:
                 touch.touch(self.paper, d(**more), cells_, self.dir)
             self.assertIn(word, e.exception.message)
