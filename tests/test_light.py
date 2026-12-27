@@ -439,6 +439,30 @@ class Light(unittest.TestCase):
             return np.linalg.norm(p[:, -1] - p[:, 0] - path[2, -1], axis=1).mean()
         self.assertLess(off(alone=1), off() - .1)
 
+    FLOW = {"from": [180, 60], "size": [[0, 30, 4, 1], [180, 30, 8, 1]]}
+
+    def test_flow_becomes_strokes(self):
+        d = {k: v for k, v in self.LOCKS.items() if k != "strokes"}
+        way = lambda s, k: locks.toward(*np.array(s["path"])[k, :2])
+        a = locks.check({**d, "flow": self.FLOW}, "locks")["strokes"]
+        self.assertEqual(a, locks.check({**d, "flow": self.FLOW}, "locks")["strokes"])
+        crown = locks.toward(180., 60.)
+        self.assertGreater(np.mean([way(s, 0) @ crown > way(s, -1) @ crown for s in a]), .97)          # 가마에서 멀어진다
+        long = lambda pick: np.mean([np.arccos(np.clip(way(s, 0) @ way(s, -1), -1, 1)) for s in a if pick(way(s, 0))])
+        self.assertGreater(long(lambda w: w[1] > .5), 1.4 * long(lambda w: w[1] < -.5))                 # 길이는 size를 따라 이어진다
+        swept = locks.check({**d, "flow": {**self.FLOW, "ways": [{"at": [0, 30], "to": [-1, 0, 0], "pull": 4}]}}, "locks")["strokes"]
+        self.assertLess(np.mean([(way(s, -1) - way(s, 0))[0] for s in swept if way(s, 0)[1] < -.6]), -.15)
+        self.assertEqual(len(locks.check({**self.LOCKS, "flow": self.FLOW}, "locks")["strokes"]), len(a) + 3)
+        self.grow(flow=self.FLOW, strokes=[])[1].tresses()
+        for bad in ({"from": [180, 60]}, {**self.FLOW, "size": [[0, 30, 4]]}, {**self.FLOW, "ways": [{"at": [0, 0]}]}, {**self.FLOW, "gap": 0}, {**self.FLOW, "more": 1}):
+            with self.assertRaises(LightError):
+                locks.check({**d, "flow": bad}, "locks")
+
+    def test_tresses_stay_narrow(self):
+        t = self.grow(solid=6, broad=.2)[1].tresses()
+        v = np.concatenate([x[1] for x in t]).reshape(-1, locks.TRESS[0], sum(locks.TRESS[1:]), 3)
+        self.assertLess(np.linalg.norm(v[:, :, 0] - v[:, :, locks.TRESS[1]], axis=-1).max(), .2 * 2 * 2.1)
+
     def test_tresses_lead_the_brush(self):
         """빚은 다발은 올처럼 결이 가는 쪽을 남긴다. 돌려 세워도 따라 돈다."""
         from drawsmith.light import body

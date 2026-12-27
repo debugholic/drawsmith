@@ -6,6 +6,11 @@
      "wind": [-1, 0.35, 0.3], "wet": 0}
 
 path의 점 = [옆으로 돈 각, 위로 오른 각, 살에서 뜬 높이(cm)]. 각은 center(메시 좌표)에서 본 방향(도)이고 옆 0은 앞, 90은 몸의 왼쪽, 위 90은 꼭대기다.
+획을 하나씩 긋지 않고 흐름의 값만 적을 수도 있다(D-52). 흐름에서 나온 획 뒤에 strokes의 획을 잇는다:
+
+    "flow": {"from": [165, 62], "ways": [{"at": [0, 25], "to": [-1, 0, 0], "pull": 1.5}],
+             "size": [[0, 18, 4.4, 2.0], [0, 45, 7, 1.8], [90, 5, 2.4, 0.8], [180, -20, 3, 1]]}
+
 line은 털이 나기 시작하는 선으로, 옆 0에서 180까지 적으면 양쪽에 같이 쓴다. 여기서는 단위 cm, 장면 좌표(x 오른쪽, y 뒤, z 위)로 셈한다.
 """
 from __future__ import annotations
@@ -36,7 +41,14 @@ alone = 1이면 이웃한 획과 길을 섞지 않는다. 뒤로 넘긴 결의 �
 TIE = {"wide": 0.95, "tail": 26.0, "full": 1.9, "bend": 5.0, "roll": 0.0}
 """매듭의 기본값. wide = 끈으로 조인 자리의 반지름(cm), tail = 매듭 뒤의 길이(cm), full = 꼬리가 가장 부푼 반지름(cm),
 bend = 서 있던 꼬리가 아래로 꺾이는 거리(cm), roll = 꼬리를 말아 올리는 반지름(cm, 0이면 늘어뜨린다). at은 매듭의 자리로 길의 점과 같고, out은 꼬리가 나가는 쪽 [옆, 위]이다."""
-KEYS = {"format", "center", "line", "strokes", "ties"} | set(LOOK)
+FLOW = {"fall": 1.6, "ways": [], "gap": 11.0, "wide": 1.0, "tight": 1.5}
+"""흐름의 기본값. from = 가마의 자리 [옆, 위]. 결은 여기서 사방으로 퍼져 나간다, fall = 옆과 뒤로 내려갈수록 아래로 처지는 세기,
+size = [옆, 위, 길이 cm, 뜬 높이 cm]를 몇 자리에만 적으면 그 사이는 저절로 이어진다(옆을 모두 0 이상으로 적으면 양쪽에 같이 쓴다),
+ways = 가마와 다르게 쓸리는 자리마다 WAY, gap = 획 사이의 간격(도), wide와 tight는 획의 것과 같다."""
+WAY = {"pull": 1.0, "reach": 40.0}
+"""쓸리는 자리의 기본값. at = 자리 [옆, 위], to = 쓸리는 쪽(장면 좌표), pull = 가마에서 퍼지는 힘에 견준 세기, reach = 미치는 넓이(도), both = 참이면 반대쪽에도 뒤집어 쓴다."""
+SKULL = 9.5                              # 흐름을 따라가는 길이를 각으로 바꿀 때의 반지름(cm)
+KEYS = {"format", "center", "line", "strokes", "ties", "flow"} | set(LOOK)
 SHADES = (0.34, 0.33, 0.21, 0.12)        # 올의 짙기 넷(lock0~lock3)이 나뉘는 비율
 BAND = "band"                            # 머리를 묶는 끈의 재질
 BARE = "scalp"                           # 올 밑에 비치는 바탕의 재질
@@ -59,21 +71,23 @@ def check(d, where: str) -> dict:
         raise LightError(f"format은 {FORMAT!r}이어야 합니다.", where)
     if lost := sorted(set(d) - KEYS):
         raise LightError(f"모르는 항목: {', '.join(lost)}", where)
-    for k in ("center", "line", "strokes"):
+    for k in ("center", "line", *(() if "flow" in d else ("strokes",))):
         if not isinstance(d.get(k), list) or not d[k]:
             raise LightError("필요한 항목이 없습니다.", f"{where}.{k}")
     number(d["center"], (3,), "center")
     line = number(d["line"], (len(d["line"]), 2), "line")
     if len(line) < 2 or (np.diff(line[:, 0]) <= 0).any() or line[0, 0] < -180 or line[-1, 0] > 180:
         raise LightError("line은 옆으로 돈 각이 커지는 차례로 두 점 넘게 적습니다.", f"{where}.line")
-    out = {**LOOK, **d}
+    out = {**LOOK, "strokes": [], **d}
+    if not isinstance(out["strokes"], list):
+        raise LightError("획은 목록으로 적습니다.", f"{where}.strokes")
     for k, v in LOOK.items():
         if k != "bundles":
             number(out[k], np.shape(v), k, *((-np.inf,) if k == "wind" else (0.01,) if k in ("ring", "swell") else (0, 1) if k in ("wet", "thin", "loose", "fly") else (1e-4,) if k in ("density", "thick") else (0,)))
     if out["bundles"]:
         number([b[:1] if isinstance(b, list) else b for b in out["bundles"]], (len(out["bundles"]), 1), "bundles", 0.02)
         number(out["bundles"], (len(out["bundles"]), 3), "bundles", 0)
-    for i, s in enumerate(d["strokes"]):
+    for i, s in enumerate(out["strokes"]):
         at = f"strokes[{i}]"
         if not isinstance(s, dict) or not isinstance(s.get("path"), list) or (lost := set(s) - {"path", "both"} - set(STROKE)):
             raise LightError(f"획에 적을 수 있는 항목: path, both, {', '.join(STROKE)}", f"{where}.{at}")
@@ -92,10 +106,70 @@ def check(d, where: str) -> dict:
         for k in TIE:
             number(t[k], (), f"{at}.{k}", 0 if k == "roll" else 0.1)
         out["ties"].append(t)
-    for i, s in enumerate(d["strokes"]):
+    for i, s in enumerate(out["strokes"]):
         if s.get("tie", 0) not in range(len(out["ties"]) + 1):
             raise LightError("tie는 ties의 차례(1부터)로 적습니다.", f"{where}.strokes[{i}].tie")
+    if "flow" in d:
+        out["strokes"] = flowing(spelled(d["flow"], number, where), line, int(out["seed"])) + out["strokes"]
     return out
+
+
+def spelled(f, number, where: str) -> dict:
+    """흐름의 잘못을 알리고 기본값을 채운다."""
+    if not isinstance(f, dict) or not {"from", "size"} <= set(f) or set(f) - {"from", "size"} - set(FLOW):
+        raise LightError(f"흐름에는 from과 size가 있어야 하고, 더 적을 수 있는 항목: {', '.join(FLOW)}", f"{where}.flow")
+    f = {**FLOW, **f}
+    number(f["from"], (2,), "flow.from")
+    if not isinstance(f["size"], list) or not isinstance(f["ways"], list) or not f["size"]:
+        raise LightError("size와 ways는 목록으로 적습니다.", f"{where}.flow")
+    size = number(f["size"], (len(f["size"]), 4), "flow.size")
+    number(size[:, 2], (len(size),), "flow.size", 0.1), number(size[:, 3], (len(size),), "flow.size", 0)
+    for k, low in (("fall", 0), ("gap", 3), ("wide", 0.01), ("tight", 0)):
+        number(f[k], (), f"flow.{k}", low)
+    ways = []
+    for i, v in enumerate(f["ways"]):
+        at = f"flow.ways[{i}]"
+        if not isinstance(v, dict) or not {"at", "to"} <= set(v) or set(v) - {"at", "to", "both"} - set(WAY):
+            raise LightError(f"쓸리는 자리에는 at과 to가 있어야 하고, 더 적을 수 있는 항목: both, {', '.join(WAY)}", f"{where}.{at}")
+        v = {**WAY, **v}
+        number(v["at"], (2,), f"{at}.at"), number(v["to"], (3,), f"{at}.to"), number(v["pull"], (), f"{at}.pull", 0), number(v["reach"], (), f"{at}.reach", 1)
+        ways += [v] + [{**v, "at": [-v["at"][0], v["at"][1]], "to": [-v["to"][0], *v["to"][1:]]}] * bool(v.get("both"))
+    return {**f, "ways": ways, "size": np.r_[size, size * [-1, 1, 1, 1]] if (size[:, 0] >= 0).all() else size}
+
+
+def flowing(f: dict, line: np.ndarray, seed: int) -> list[dict]:
+    """흐름 → 획. 털이 나는 자리에 뿌리를 고르게 놓고, 저마다 결을 따라 제 길이만큼 걸어간 길을 획으로 삼는다."""
+    r, down = np.random.default_rng(seed + 7), np.array([0, 0, -1.0])
+    many = int(4 * np.pi / np.radians(f["gap"]) ** 2)
+    k = np.arange(many) + .5                                                             # 고른 자리: 황금각으로 도는 나선
+    up, around = np.degrees(np.arcsin(1 - 2 * k / many)), (k * 137.50776 + 180) % 360 - 180
+    around, up = around + r.normal(0, f["gap"] * .12, many), np.clip(up + r.normal(0, f["gap"] * .12, many), -89, 89)
+    side = np.abs(around) if line[0, 0] >= 0 else around
+    here = up > np.interp(side, *line.T) - f["gap"] * .4
+    p, crown = toward(around[here], up[here]), toward(*np.array(f["from"], float))
+
+    def flat(v, p):
+        return v - p * (v * p).sum(-1, keepdims=True)
+
+    def near(at, p):
+        return np.degrees(np.arccos(np.clip(p @ toward(at[..., 0], at[..., 1]).T, -1, 1)))
+
+    def ahead(p):
+        high = np.degrees(np.arcsin(np.clip(p[:, 2:], -1, 1)))
+        v = unit(flat(p - crown, p) + 1e-9) + flat(down, p) * f["fall"] * (1 - ramp(high, 5, 45))
+        for w in f["ways"]:
+            v = v + unit(np.array(w["to"], float)) * w["pull"] * np.exp(-(near(np.array([w["at"]], float), p) / w["reach"]) ** 2)
+        return unit(flat(v, p) + 1e-9)
+
+    w = (near(f["size"][:, :2], p) + 4) ** -3.0
+    long, high = (w @ f["size"][:, 2:] / w.sum(1, keepdims=True)).T * [[1], [1]] * np.clip(r.normal(1, .06, (2, len(p))), .85, 1.15)
+    path = []
+    for t in np.linspace(0, 1, 5):
+        rise = high * np.sin(np.pi * min(t * .8, .5)) ** .8 * (1 - .35 * ramp(np.array(t), .6, 1))      # 뿌리에서 솟았다가 끝에서 조금 내려앉는다
+        path.append(np.c_[np.degrees(np.arctan2(p[:, 0], -p[:, 1])), np.degrees(np.arcsin(np.clip(p[:, 2], -1, 1))), rise])
+        for _ in range(6):
+            p = unit(p + ahead(p) * (long / 24 / (SKULL + high))[:, None])
+    return [{"path": q.tolist(), "wide": f["wide"], "tight": f["tight"]} for q in np.stack(path, 1)]
 
 
 def toward(around, up) -> np.ndarray:
@@ -344,7 +418,7 @@ class Locks:
         lean = (r.normal(0, .35, (m, 1, 1)))                                             # 저마다 조금 기울어 겹친 자리에 틈이 보인다
         side = np.cross(ahead, up)
         side, up = side * np.cos(lean) + up * np.sin(lean), up * np.cos(lean) - side * np.sin(lean)
-        wide = d["broad"] * np.exp(r.normal(0, .42, m)) * (1 - .5 * rim) * np.clip(self.long[:, 0, 0] / 7, .35, 1.15)
+        wide = d["broad"] * np.exp(np.clip(r.normal(0, .42, m), -.8, .55)) * (1 - .5 * rim) * np.clip(self.long[:, 0, 0] / 7, .35, 1.15)
         wide = wide[:, None] * ((.12 + .88 * ramp(u, 0, .3)) * np.clip(1 - ramp(u, .25, 1.) ** .9, 0, 1) + .003)       # 끝까지 도톰하다 급히 뾰족해지지 않게 길게 줄인다
         a = np.r_[np.linspace(0, np.pi, over, endpoint=False), np.linspace(np.pi, 2 * np.pi, under, endpoint=False)]
         x, y = np.cos(a), np.where(np.sin(a) > 0, np.sin(a), .4 * np.sin(a)) * d["full"]
