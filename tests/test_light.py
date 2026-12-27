@@ -415,6 +415,13 @@ class Light(unittest.TestCase):
         self.assertEqual(len(root), 4)
         np.testing.assert_allclose(np.linalg.norm(np.diff(path, axis=1), axis=2).sum(1), long, rtol=.02)
 
+    def test_the_hairline_thins_out(self):
+        up = lambda g: np.degrees(np.arcsin(g.root[:, 2] / np.linalg.norm(g.root, axis=1)))
+        near = lambda g: ((up(g) > 20) & (up(g) < 27)).mean()                      # 선에서 1.2cm 안쪽
+        hard, soft = (self.grow(ragged=0, sparse=k, density=30)[1] for k in (.3, 3))
+        self.assertLess(near(soft), .75 * near(hard))
+        self.assertLess(abs((up(soft) > 50).mean() / (up(hard) > 50).mean() - 1), .25)     # 안쪽은 그대로다
+
     def test_wind_water_curl_and_fill(self):
         still, dry = self.grow()
         end = lambda a: a[:, 3:6].mean(0)
