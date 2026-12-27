@@ -25,7 +25,7 @@ python3 -m drawsmith regress    # 기준 이미지 회귀 검사
 python3 -m drawsmith mass body.json pose.json masses.json --fit 1200 1650 -o masses.out.json   # 덩어리 바깥선
 python3 -m drawsmith figure pack/ pose.json --muscle 2.2 --fat 0.85 --yaw 28 -o body.json   # 자세 → 입체 몸 (node 필요)
 python3 -m drawsmith blend person.json -o head.json          # 생김새를 적은 파일 → 메시와 장면 항목 (D-36)
-python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤 (D-37)
+python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤. "ridges"는 길을 따라 힘줄과 뼈의 등을 세움 (D-37)
 python3 -m drawsmith gauge new.json --with gauge.json --sheet look.png   # 기준에 견주어 재고 앞·옆·뒤 회색 그림 (D-37)
 python3 -m drawsmith nails new.json --with nails.json -o plates.json   # 손끝을 찾아 손톱을 얹음. 장면에 object로 놓는다 (D-39)
 python3 -m drawsmith reface scene.json --with face.json -o child.json   # 장면에 있는 얼굴의 기준점을 옮김. 비례는 장면의 "warp"에 파일을 건다 (D-40, D-41)
@@ -64,13 +64,13 @@ python3 -m drawsmith link clean.json --with line.link.json --cells cells.npz -o 
 python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png       # 빈 종이에 선과 번지는 물감으로 그리기 (D-43)
 python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47)
 python3 -m drawsmith paint scene.json --style planes.json --part 0.3,0.1,0.6,0.35 --scale 4 --like v.npz --save-cells f.npz -o face.png   # 한 부분만 크게, 온 그림과 같은 밝기로
-python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"), 붓으로 놓는 큰 다발("clump"), 끝이 갈라지는 획("tuft"). 다른 얼굴에서 다듬은 손질은 "use"의 "fit"으로 기준점에 맞춰 옮기고, 반대쪽을 보는 얼굴에는 "mirror"를 함께 적는다. 온 그림에는 "paste"로 놓는다 (D-48)
+python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"), 붓으로 놓는 큰 다발("clump"), 끝이 갈라지는 획("tuft"). 다른 얼굴에서 다듬은 손질은 "use"의 "fit"으로 기준점에 맞춰 옮기고, 반대쪽을 보는 얼굴에는 "mirror"를 함께 적는다. 견본 파일에 "of"를 적으면 눈 하나나 입만 옮긴다. 온 그림에는 "paste"로 놓는다 (D-48)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
 
 - `mesh.json`은 `body` 명령의 결과입니다. `cover`는 옷으로 덮을 뼈 이름이고, 살갗을 입힐 때 꼭 적습니다.
 - 살갗은 `tan`, `fair`, `dark`, `young`, `old`가 있고 `{"like": "fair", "freckle": 3}`처럼 몇 값만 바꿀 수 있습니다.
-- 얼굴 기준점 68개의 정점 번호(`marks`)를 주면 얼굴로 칠하고, 눈과 털을 붙일 수 있습니다: `"eyes": [{"center": [3.1, 3.6, 7.9], "radius": 1.56}, …]`, `"gaze": [9, 0]`, `"hair": {"beard": 1}`.
+- 얼굴 기준점 68개의 정점 번호(`marks`)를 주면 얼굴로 칠하고, 눈과 털을 붙일 수 있습니다: `"eyes": [{"center": [3.1, 3.6, 7.9], "radius": 1.56}, …]`, `"gaze": [9, 0]`, `"hair": {"beard": 1}`(1을 넘으면 길게 기른 수염).
 - 머리카락은 `"locks": "locks.json"`으로 붙입니다. 다발 하나를 획 하나로 긋고, 바람과 물기는 같은 획에 더합니다(D-33).
 - 카메라를 `{"mesh": "mesh.json"}`으로 적으면 `outline`이 낸 선과 같은 자리에 놓입니다.
 - 배경은 `{"use": "building", "kind": "brick"}`(종류: `pink`, `brick`, `tower`, `ochre`), `{"use": "tree", "seed": 3, "at": [4, 6, 0]}`, `{"use": "car", "color": 2}`, `{"use": "lamps", "items": [[0, 5]]}`로 하나씩 놓거나, `{"use": "town"}`으로 동네 전체를 짓습니다. 동네는 카메라를 `[0, 0, 36]` 언저리에 두고 북쪽(+y)을 봅니다.

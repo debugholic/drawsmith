@@ -64,7 +64,7 @@ keep = 여기까지를 밑그림으로 삼는다(trim이 걷은 자리에 이것
 clump = 붓으로 크게 놓는 다발 하나(lock은 올을 하나씩 긋는다): 뿌리는 바늘처럼 가늘게 나와 root에서 가장 넓고(width), 오목하게 줄다가 끝이 갈라진다. color = lock과 같다, side = 빛을 받는 쪽(양수면 길을 따라가는 눈의 왼쪽, 음수면 오른쪽), lit = 밝은 면의 세기, count = 갈라지는 획의 수.
 tuft = 한 뿌리에서 나와 끝에서 갈라지는 획 여럿: width = 가운데 획의 굵기, count = 획의 수, spread = 끝에서 벌어지는 폭, short = 가장 짧은 획의 길이(0~1).
 use: file = 따로 그려 둔 손질 파일, at = 그 파일의 왼쪽 위가 놓일 자리, scale = 줄이는 배수. 자리와 굵기가 함께 준다. strength = 모든 손질의 세기에 곱한다.
-fit = 그 파일의 spots(기준점 68개)가 이 그림의 기준점(--cells) 위에 오도록 자리를 옮긴다. at과 scale은 쓰지 않는다. mirror = 좌우를 뒤집어 옮긴다(반대쪽을 보는 얼굴. 빛이 오는 쪽도 함께 뒤집힌다). colors = 그 파일의 colors에 적힌 이름의 색을 바꾼다. tint = 모든 색에 곱하는 빛(255가 그대로). under와 near에는 곱하지 않는다 (D-43)."""
+fit = 그 파일의 spots(기준점 68개)가 이 그림의 기준점(--cells) 위에 오도록 자리를 옮긴다. scale은 쓰지 않고, at은 맞추기 전에 그 파일의 크기로 미는 거리다(눈동자가 보는 쪽). 그 파일에 of를 적으면 spots가 68개 가운데 몇 번인지 뜻한다(눈 하나, 입만 옮기는 견본). mirror = 좌우를 뒤집어 옮긴다(반대쪽을 보는 얼굴. 빛이 오는 쪽도 함께 뒤집힌다). colors = 그 파일의 colors에 적힌 이름의 색을 바꾼다. tint = 모든 색에 곱하는 빛(255가 그대로). under와 near에는 곱하지 않는다 (D-43)."""
 LONG = ("width", "reach", "soft", "avoid", "even", "grain", "inward", "fill", "spread")          # 크기를 바꾸면 함께 느는 길이
 OPEN = {"way"}                                 # None이어도 적지 않아도 되는 것
 BROAD = {"wash", "lines", "edge", "trim"}     # 자리만이 아니라 그림 전체를 보고 하는 것
@@ -237,12 +237,14 @@ def unfold(marks: list, base: Path, where: str = "marks", deep: int = 0, spots=N
             if spots is None or len(d.get("spots", [])) < 4:
                 raise LightError("fit을 쓰려면 그 파일에 spots가, 이 그림에 기준점(--cells)이 있어야 합니다.", here)
             try:
-                if m["mirror"] and len(d["spots"]) != len(PAIRS):
-                    raise ValueError(f"mirror는 기준점이 {len(PAIRS)}개인 파일에만 씁니다")
-                to = np.asarray(spots(), float)
+                to, which = np.asarray(spots(), float), d.get("of", range(len(d["spots"])))
+                if m["mirror"]:
+                    if len(to) != len(PAIRS):
+                        raise ValueError(f"mirror는 기준점이 {len(PAIRS)}개인 그림에만 씁니다")
+                    which = [PAIRS[i] for i in which]
                 turn = np.float64([-1, 1]) if m["mirror"] else np.ones(2)
-                fit, s = moved(np.asarray(d["spots"], float)[PAIRS if m["mirror"] else slice(None)] * turn, to)
-                go = lambda p, fit=fit, turn=turn: fit(p * turn)
+                fit, s = moved(np.asarray(d["spots"], float) * turn, to if len(which) == len(to) and not m["mirror"] else to[list(which)])
+                go = lambda p, fit=fit, turn=turn, by=np.asarray(m["at"], float): fit(p * turn + by)
             except ValueError as exc:
                 raise LightError(str(exc), here) from None
         elif m["mirror"]:

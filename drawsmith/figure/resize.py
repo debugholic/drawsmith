@@ -11,7 +11,8 @@
                "at": [[0, 1.03], [0.3, {"tape": 31.5}], [1, 1]]}],                  관절을 잇는 줄. 0은 첫 관절, 1은 끝 관절
      "middle": {"at": [[100, {"tape": 93}], [113, {"tape": 83, "deep": 1.05}], [134, [0.97, 0.93]]], "carry": ["e.left"]},   높이마다
      "slope": {"by": 2.2, "at": [[4, 0], [8, 1], [32, 0]], "above": [132, 150], "below": [155, 160], "front": [1, 5, 147, 151]},   옆으로 간 거리마다 내리는 몫
-     "stretch": {"by": 1.2, "between": [147.5, 155.5]}}                             이 높이 사이를 늘인다
+     "stretch": {"by": 1.2, "between": [147.5, 155.5]},                             이 높이 사이를 늘인다
+     "ridges": [{"path": [[6, 158, 1], [1, 146, 8]], "high": 0.4, "wide": 1.1}]}    살 위에 길을 따라 두두룩한 등(음수면 골)을 세운다. 양쪽을 함께
 
 기준 파일:
     {"format": "drawsmith.gauge/1", "unit": 25.7, "look": [0, 90, 180],
@@ -188,6 +189,31 @@ class Row:
         return foot, t
 
 
+def ridge(v: np.ndarray, tris: np.ndarray, net: Net, r: dict, hold: np.ndarray) -> np.ndarray:
+    """길을 따라 살을 겉에 수직으로 밀어 올리는 만큼. 길은 가까운 겉에 붙이고, 양 끝은 스러진다."""
+    n = np.cross(v[tris[:, 1]] - v[tris[:, 0]], v[tris[:, 2]] - v[tris[:, 0]])
+    up = np.stack([np.bincount(tris.reshape(-1), np.repeat(c, 3), len(v)) for c in n.T], 1)
+    up = net.even(up, 6)
+    up /= np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-9)
+    path = np.asarray(r["path"], float)
+    s = np.linspace(0, len(path) - 1, 24 * (len(path) - 1) + 1)
+    line = np.stack([np.interp(s, np.arange(len(path)), c) for c in path.T], 1)
+    out = np.zeros(len(v))
+    for flip in ((1, -1) if r.get("both", True) else (1,)):
+        q = line * [flip, 1, 1]
+        near = np.linalg.norm(v[None] - q[::12, None], axis=2).min(0) < 4 * r["wide"] + 6
+        w = v[near]
+        on = np.linalg.norm(w[None] - q[:, None], axis=2).argmin(1)
+        q, face = w[on], up[near][on]
+        d = np.linalg.norm(w[None] - q[:, None], axis=2)
+        k = d.argmin(0)
+        t = k / (len(q) - 1)
+        end = r.get("ends", 0.15)
+        high = np.exp(-(d.min(0) / r["wide"]) ** 2) * ease(t, -0.02, end) * (1 - ease(t, 1 - end, 1.02)) * np.clip((up[near] * face[k]).sum(1), 0, 1)
+        out[near] = np.maximum(out[near], high)
+    return (out * r["high"] * (1 - hold))[:, None] * up
+
+
 def resize(body, spec):
     """(몸 자료, 옮긴 거리를 얼굴에 옮기는 함수, 잰 값). body는 (meta, 배열들)."""
     meta, z = body
@@ -272,6 +298,9 @@ def resize(body, spec):
         for _ in range(3):                                               # 펴고 되밀어 줄어들지 않게 고른다
             new = new + (net.even(new, 25) - new) * on * 0.9
             new = new - (net.even(new, 25) - new) * on * 0.55
+    for i, r in enumerate(spec.get("ridges", [])):
+        need(r, ("path", "high", "wide"), f"ridges[{i}]")
+        new = new + ridge(new, z["body_T"], net, r, hold)
     shift = new - v0
     lift = (lambda y: 0 * y) if "stretch" not in spec else (lambda y: spec["stretch"]["by"] * ease(y, *spec["stretch"]["between"]))
     new[:, 1] += lift(v0[:, 1])
