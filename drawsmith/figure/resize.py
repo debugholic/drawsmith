@@ -366,8 +366,9 @@ def run_resize(body, spec, out, face=None) -> dict:
         mesh["vertices"] = (follow(np.array(mesh["vertices"], float) * k) / k).round(4).tolist()
         for e in t.get("eyes", []):
             e["center"][1] = round(float(e["center"][1] + lift(e["center"][1] * k) / k), 4)
-        if isinstance(t.get("locks"), dict) and "center" in t["locks"]:
-            t["locks"]["center"][1] = round(float(t["locks"]["center"][1] + lift(t["locks"]["center"][1] * k) / k), 4)
+        for one in t["locks"] if isinstance(t.get("locks"), list) else [t.get("locks")]:
+            if isinstance(one, dict) and "center" in one:
+                one["center"][1] = round(float(one["center"][1] + lift(one["center"][1] * k) / k), 4)
         side = out.with_suffix(".mesh.json")
         side.write_text(json.dumps(mesh), encoding="utf-8")
         t["file"] = side.name

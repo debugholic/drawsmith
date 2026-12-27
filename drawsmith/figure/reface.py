@@ -258,6 +258,8 @@ def run(scene, spec, out) -> dict:
     if scene.parent.resolve() != out.parent.resolve():                         # 다른 폴더로 남기면 곁의 파일을 찾을 수 있게 적는다
         moved(s, "warp")
         for i, o in enumerate(s["things"]):
+            if isinstance(o.get("locks"), list):
+                o["locks"] = [str((scene.parent / k).resolve()) if isinstance(k, str) and not Path(k).expanduser().is_absolute() else k for k in o["locks"]]
             moved(o, "locks")
             if i != rows[0]:
                 moved(o, "file")

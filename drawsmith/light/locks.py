@@ -11,7 +11,7 @@ path의 점 = [옆으로 돈 각, 위로 오른 각, 살에서 뜬 높이(cm)]. 
     "flow": {"from": [165, 62], "ways": [{"at": [0, 25], "to": [-1, 0, 0], "pull": 1.5}],
              "size": [[0, 18, 4.4, 2.0], [0, 45, 7, 1.8], [90, 5, 2.4, 0.8], [180, -20, 3, 1]]}
 
-line은 털이 나기 시작하는 선으로, 옆 0에서 180까지 적으면 양쪽에 같이 쓴다. 여기서는 단위 cm, 장면 좌표(x 오른쪽, y 뒤, z 위)로 셈한다.
+line은 털이 나기 시작하는 선으로, 옆 0에서 180까지 적으면 양쪽에 같이 쓴다. 수염은 line을 아래 끝, under를 위 끝으로 적고, 입술처럼 비울 자리를 holes에 [옆, 위, 옆 반폭, 위 반폭]으로 적는다(D-53). 여기서는 단위 cm, 장면 좌표(x 오른쪽, y 뒤, z 위)로 셈한다.
 """
 from __future__ import annotations
 
@@ -43,12 +43,12 @@ TIE = {"wide": 0.95, "tail": 26.0, "full": 1.9, "bend": 5.0, "roll": 0.0}
 bend = 서 있던 꼬리가 아래로 꺾이는 거리(cm), roll = 꼬리를 말아 올리는 반지름(cm, 0이면 늘어뜨린다). at은 매듭의 자리로 길의 점과 같고, out은 꼬리가 나가는 쪽 [옆, 위]이다."""
 FLOW = {"fall": 1.6, "ways": [], "gap": 11.0, "wide": 1.0, "tight": 1.5}
 """흐름의 기본값. from = 가마의 자리 [옆, 위]. 결은 여기서 사방으로 퍼져 나간다, fall = 옆과 뒤로 내려갈수록 아래로 처지는 세기,
-size = [옆, 위, 길이 cm, 뜬 높이 cm]를 몇 자리에만 적으면 그 사이는 저절로 이어진다(옆을 모두 0 이상으로 적으면 양쪽에 같이 쓴다),
+size = [옆, 위, 길이 cm, 뜬 높이 cm]나 [..., 그 뒤로 늘어지는 길이 cm]를 몇 자리에만 적으면 그 사이는 저절로 이어진다(옆을 모두 0 이상으로 적으면 양쪽에 같이 쓴다),
 ways = 가마와 다르게 쓸리는 자리마다 WAY, gap = 획 사이의 간격(도), wide와 tight는 획의 것과 같다."""
 WAY = {"pull": 1.0, "reach": 40.0}
 """쓸리는 자리의 기본값. at = 자리 [옆, 위], to = 쓸리는 쪽(장면 좌표), pull = 가마에서 퍼지는 힘에 견준 세기, reach = 미치는 넓이(도), both = 참이면 반대쪽에도 뒤집어 쓴다."""
 SKULL = 9.5                              # 흐름을 따라가는 길이를 각으로 바꿀 때의 반지름(cm)
-KEYS = {"format", "center", "line", "strokes", "ties", "flow"} | set(LOOK)
+KEYS = {"format", "center", "line", "under", "holes", "strokes", "ties", "flow"} | set(LOOK)
 SHADES = (0.34, 0.33, 0.21, 0.12)        # 올의 짙기 넷(lock0~lock3)이 나뉘는 비율
 BAND = "band"                            # 머리를 묶는 끈의 재질
 BARE = "scalp"                           # 올 밑에 비치는 바탕의 재질
@@ -78,7 +78,16 @@ def check(d, where: str) -> dict:
     line = number(d["line"], (len(d["line"]), 2), "line")
     if len(line) < 2 or (np.diff(line[:, 0]) <= 0).any() or line[0, 0] < -180 or line[-1, 0] > 180:
         raise LightError("line은 옆으로 돈 각이 커지는 차례로 두 점 넘게 적습니다.", f"{where}.line")
-    out = {**LOOK, "strokes": [], **d}
+    out = {**LOOK, "strokes": [], "holes": [], **d}
+    if "under" in d:
+        number(d["under"], (len(d["under"]) if isinstance(d["under"], list) else 0, 2), "under")
+        top = np.array(d["under"], float)
+        if len(top) < 2 or (np.diff(top[:, 0]) <= 0).any() or (top[0, 0] >= 0) != (line[0, 0] >= 0):
+            raise LightError("under는 line처럼 옆으로 돈 각이 커지는 차례로 두 점 넘게 적습니다.", f"{where}.under")
+    if not isinstance(out["holes"], list):
+        raise LightError("비울 자리는 목록으로 적습니다.", f"{where}.holes")
+    for i, h in enumerate(out["holes"]):
+        number(h, (4,), f"holes[{i}]"), number(h[2:], (2,), f"holes[{i}]", 1)
     if not isinstance(out["strokes"], list):
         raise LightError("획은 목록으로 적습니다.", f"{where}.strokes")
     for k, v in LOOK.items():
@@ -110,7 +119,7 @@ def check(d, where: str) -> dict:
         if s.get("tie", 0) not in range(len(out["ties"]) + 1):
             raise LightError("tie는 ties의 차례(1부터)로 적습니다.", f"{where}.strokes[{i}].tie")
     if "flow" in d:
-        out["strokes"] = flowing(spelled(d["flow"], number, where), line, int(out["seed"])) + out["strokes"]
+        out["strokes"] = flowing(spelled(d["flow"], number, where), out, int(out["seed"])) + out["strokes"]
     return out
 
 
@@ -122,8 +131,8 @@ def spelled(f, number, where: str) -> dict:
     number(f["from"], (2,), "flow.from")
     if not isinstance(f["size"], list) or not isinstance(f["ways"], list) or not f["size"]:
         raise LightError("size와 ways는 목록으로 적습니다.", f"{where}.flow")
-    size = number(f["size"], (len(f["size"]), 4), "flow.size")
-    number(size[:, 2], (len(size),), "flow.size", 0.1), number(size[:, 3], (len(size),), "flow.size", 0)
+    size = number(f["size"], (len(f["size"]), 5 if len(f["size"][0]) == 5 else 4), "flow.size")
+    number(size[:, 2], (len(size),), "flow.size", 0.1), number(size[:, 3:], size[:, 3:].shape, "flow.size", 0)
     for k, low in (("fall", 0), ("gap", 3), ("wide", 0.01), ("tight", 0)):
         number(f[k], (), f"flow.{k}", low)
     ways = []
@@ -134,18 +143,29 @@ def spelled(f, number, where: str) -> dict:
         v = {**WAY, **v}
         number(v["at"], (2,), f"{at}.at"), number(v["to"], (3,), f"{at}.to"), number(v["pull"], (), f"{at}.pull", 0), number(v["reach"], (), f"{at}.reach", 1)
         ways += [v] + [{**v, "at": [-v["at"][0], v["at"][1]], "to": [-v["to"][0], *v["to"][1:]]}] * bool(v.get("both"))
-    return {**f, "ways": ways, "size": np.r_[size, size * [-1, 1, 1, 1]] if (size[:, 0] >= 0).all() else size}
+    return {**f, "ways": ways, "size": np.r_[size, size * [-1, *[1] * (size.shape[1] - 1)]] if (size[:, 0] >= 0).all() else size}
 
 
-def flowing(f: dict, line: np.ndarray, seed: int) -> list[dict]:
+def grown(d: dict, around, up, slack: float = 0.0) -> np.ndarray:
+    """그 각의 자리에 털이 나는가. slack(도)만큼 밖까지 난다고 본다."""
+    line = np.array(d["line"], float)
+    side = np.abs(around) if line[0, 0] >= 0 else around
+    here = up > np.interp(side, *line.T) - slack
+    if "under" in d:
+        here &= up < np.interp(side, *np.array(d["under"], float).T) + slack
+    for x, y, wide, high in d.get("holes", ()):
+        here &= ((around - x) / wide) ** 2 + ((up - y) / high) ** 2 > 1
+    return here
+
+
+def flowing(f: dict, d: dict, seed: int) -> list[dict]:
     """흐름 → 획. 털이 나는 자리에 뿌리를 고르게 놓고, 저마다 결을 따라 제 길이만큼 걸어간 길을 획으로 삼는다."""
     r, down = np.random.default_rng(seed + 7), np.array([0, 0, -1.0])
     many = int(4 * np.pi / np.radians(f["gap"]) ** 2)
     k = np.arange(many) + .5                                                             # 고른 자리: 황금각으로 도는 나선
     up, around = np.degrees(np.arcsin(1 - 2 * k / many)), (k * 137.50776 + 180) % 360 - 180
     around, up = around + r.normal(0, f["gap"] * .12, many), np.clip(up + r.normal(0, f["gap"] * .12, many), -89, 89)
-    side = np.abs(around) if line[0, 0] >= 0 else around
-    here = up > np.interp(side, *line.T) - f["gap"] * .4
+    here = grown(d, around, up, f["gap"] * .4)
     p, crown = toward(around[here], up[here]), toward(*np.array(f["from"], float))
 
     def flat(v, p):
@@ -162,14 +182,16 @@ def flowing(f: dict, line: np.ndarray, seed: int) -> list[dict]:
         return unit(flat(v, p) + 1e-9)
 
     w = (near(f["size"][:, :2], p) + 4) ** -3.0
-    long, high = (w @ f["size"][:, 2:] / w.sum(1, keepdims=True)).T * [[1], [1]] * np.clip(r.normal(1, .06, (2, len(p))), .85, 1.15)
+    long, high, *hang = (w @ f["size"][:, 2:] / w.sum(1, keepdims=True)).T
+    long, high = np.array([long, high]) * np.clip(r.normal(1, .06, (2, len(p))), .85, 1.15)
     path = []
     for t in np.linspace(0, 1, 5):
         rise = high * np.sin(np.pi * min(t * .8, .5)) ** .8 * (1 - .35 * ramp(np.array(t), .6, 1))      # 뿌리에서 솟았다가 끝에서 조금 내려앉는다
         path.append(np.c_[np.degrees(np.arctan2(p[:, 0], -p[:, 1])), np.degrees(np.arcsin(np.clip(p[:, 2], -1, 1))), rise])
         for _ in range(6):
             p = unit(p + ahead(p) * (long / 24 / (SKULL + high))[:, None])
-    return [{"path": q.tolist(), "wide": f["wide"], "tight": f["tight"]} for q in np.stack(path, 1)]
+    more = [{"hang": float(h)} for h in hang[0]] if hang else [{}] * len(p)
+    return [{"path": q.tolist(), "wide": f["wide"], "tight": f["tight"], **m} for q, m in zip(np.stack(path, 1), more)]
 
 
 def toward(around, up) -> np.ndarray:
@@ -215,6 +237,8 @@ class Locks:
         self.lengthy = max(s.get("hang", 0) for s in d["strokes"]) > 12
         self.steps = 48 if self.lengthy else 24                                          # 길잡이의 마디. 긴 머리를 성기게 끊으면 둥근 정수리를 가로질러 살에 묻힌다
         self.near = np.where(self.far < 1.8 * np.median(self.far[high]))[0]              # 몸 전체가 든 메시에서 먼 살은 뺀다
+        if "under" in d:
+            self.near = self.outer(way)
         self.ways = Points(unit(way[self.near]))
         self.inside, self.drawn = self._inside(way), None
         a = p[q]
@@ -225,19 +249,33 @@ class Locks:
         if self.total <= 0:
             raise LightError("line 위에 살이 없습니다. center와 line을 살펴 주십시오.", "locks.line")
 
+    def outer(self, way):
+        """가운데에서 볼 때 가장 바깥에 있는 살. 입안과 이처럼 안에 든 겉에 수염이 심기면 획의 길이 안팎을 오가며 꺾인다."""
+        to, far = unit(way[self.near]), self.far[self.near]
+        around, up = np.degrees(np.arctan2(to[:, 0], -to[:, 1])), np.degrees(np.arcsin(np.clip(to[:, 2], -1, 1)))
+        here = grown(self.d, around, up)
+        close = far < 1.4 * np.percentile(far[here] if here.any() else far, 75)                  # 턱 너머의 어깨도 뺀다
+        step = max(2, 2.5 * np.sqrt(41253 / len(to)))                                    # 칸마다 가장 먼 살. 성긴 메시에서는 칸을 키워 겉의 점이 하나는 들게 한다
+        cell = ((around + 180) // step).astype(int) * 100 + ((up + 90) // step).astype(int)
+        most = np.zeros(cell.max() + 1)
+        np.maximum.at(most, cell[close], far[close])
+        return self.near[close & (far > most[cell] - 1) & ((to * self.n[self.near]).sum(1) > 0)]
+
     def _inside(self, way):
-        """꼭짓점마다 털이 나는 선에서 안쪽으로 들어온 거리(cm). 밖은 음수."""
+        """꼭짓점마다 털이 나는 자리의 가장자리에서 안쪽으로 들어온 거리(cm). 밖은 음수."""
         line = np.array(self.d["line"], float)
         around, up = np.degrees(np.arctan2(way[:, 0], -way[:, 1])), np.degrees(np.arcsin(np.clip(way[:, 2] / np.maximum(self.far, 1e-9), -1, 1)))
         both = line[0, 0] >= 0
-        a = np.linspace(*((0, 180) if both else (-180, 180)), 400)
-        edge = self.place(np.stack([a, np.interp(a, *line.T), 0 * a], -1))
-        side = np.abs(around) if both else around
+        a, t = np.linspace(*((0, 180) if both else (-180, 180)), 400), np.linspace(0, 2 * np.pi, 120)
+        rims = [np.interp(np.abs(a) if both else a, *np.array(self.d[k], float).T) for k in ("line", "under") if k in self.d]
+        rims = [np.c_[a, v][rims[0] < rims[-1] if len(rims) > 1 else slice(None)] for v in rims]    # 두 선이 엇갈려 털이 없는 쪽은 가장자리가 아니다
+        rims += [np.c_[x + wide * np.cos(t), y + high * np.sin(t)] for x, y, wide, high in self.d.get("holes", ())]
+        edge = self.place(np.pad(np.concatenate(rims), ((0, 0), (0, 1)))) - self.middle * [1, 0, 0]
         q = np.c_[np.where(both, np.abs(self.p[:, 0] - self.middle[0]), self.p[:, 0] - self.middle[0]), self.p[:, 1:]]
-        away = Points(np.c_[edge[:, 0] - self.middle[0], edge[:, 1:]]).near(q)[0]
+        away = Points(np.c_[np.abs(edge[:, 0]) if both else edge[:, 0], edge[:, 1:]]).near(q)[0]
         reach = np.zeros(len(self.p), bool)
         reach[self.near] = True
-        h = np.where((up > np.interp(side, *line.T)) & reach, away, -away)
+        h = np.where(grown(self.d, around, up) & reach, away, -away)
         return h + self.d["ragged"] * (.5 * noise(self.p * 1.1, 1, 61) + .32 * noise(self.p * 3.1, 1, 62)) * (np.abs(h) < 3)
 
     def _fill(self):
@@ -288,7 +326,8 @@ class Locks:
             end, long = far[-1], far[-1] + s.get("hang", 0)
             at = np.linspace(0, long, self.steps)
             ahead, more = unit(fine[-1:] - fine[-6:-5])[0], np.maximum(at - end, 0)[:, None]
-            bend = BEND * (1 - np.exp(-more / BEND))                                     # 가던 쪽을 이만큼 이어 가다 아래로 꺾인다
+            slow = min(BEND, .5 * end) if "under" in self.d else BEND                       # 수염은 길이 짧아 살에서 벗어나자마자 처진다
+            bend = slow * (1 - np.exp(-more / slow))                                     # 가던 쪽을 이만큼 이어 가다 아래로 꺾인다
             root.append(self.p[i]), nrm.append(self.n[i]), length.append(long)
             path.append(np.stack([np.interp(at, far, fine[:, k]) for k in range(3)], -1) - fine[0])
             fall.append(ahead * bend - (more - bend) * [0, s.get("fore", 0), 1])

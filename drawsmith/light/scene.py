@@ -338,8 +338,10 @@ class Scene:
             return town.town(**more)
         lamps = []
         if use == "mesh":
-            if isinstance(t.get("locks"), str):              # 머리카락 파일
-                t = {**t, "locks": self.read(self.path.parent / Path(t["locks"]).expanduser())}
+            if "locks" in t:                                 # 머리카락 파일. 수염처럼 따로 나는 털은 목록으로 잇는다
+                def opened(k):
+                    return self.read(self.path.parent / Path(k).expanduser()) if isinstance(k, str) else k
+                t = {**t, "locks": [opened(k) for k in t["locks"]] if isinstance(t["locks"], list) else opened(t["locks"])}
             faces, strands, lies = body.kept(self.mesh(t["file"]), t, where)
             if "posed" in t:
                 faces, strands, lies = body.posed(faces, strands, lies, t["posed"], where)

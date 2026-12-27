@@ -458,6 +458,28 @@ class Light(unittest.TestCase):
             with self.assertRaises(LightError):
                 locks.check({**d, "flow": bad}, "locks")
 
+    BEARD = {"line": [[0, -60], [90, -60], [180, -60]], "under": [[0, 0], [80, 10], [95, -80], [180, -80]], "holes": [[0, -20, 15, 5]], "strokes": [],
+             "flow": {"from": [0, 85], "size": [[0, -20, 1, .3, 1], [0, -50, .5, .3, 5]]}}
+
+    def test_a_beard_grows_between_two_lines(self):
+        """under 위와 holes 안에는 나지 않고, 안쪽에 겉이 하나 더 있어도 바깥 살에만 난다."""
+        out, inner = ball(48, 80, 10.0), ball(48, 80, 7.0)
+        p = np.array(out["vertices"] + inner["vertices"])[:, [0, 2, 1]] * [1, -1, 1]
+        q = np.array([[k + n for k in (f if len(f) == 4 else [*f, f[-1]])] for n, m in ((0, out), (len(out["vertices"]), inner)) for f in m["faces"]])
+        g = locks.Locks(p, shape.unit(p), q, [0, 0, 0], locks.check({**self.LOCKS, **self.BEARD}, "locks"))
+        x = g.lines(3000)[0]
+        root = x[:, 0]
+        self.assertGreater(np.linalg.norm(root, axis=1).min(), 9.5)
+        around, up = np.degrees(np.arctan2(root[:, 0], -root[:, 1])), np.degrees(np.arcsin(root[:, 2] / np.linalg.norm(root, axis=1)))
+        self.assertLess(np.percentile(up, 99), 14)
+        self.assertLess(np.abs(around).max(), 105)
+        self.assertLess(((around / 15) ** 2 + ((up + 20) / 5) ** 2 < .4).mean(), .002)                  # 입술 자리는 빈다
+        long = np.linalg.norm(np.diff(x, axis=1), axis=2).sum(1)
+        self.assertGreater(long[(up < -45) & (np.abs(around) < 30)].mean(), 1.5 * long[(up > -15) & (np.abs(around) < 30)].mean())    # 늘어지는 길이도 자리마다 다르다
+        for bad in ({"under": [[0, 0]]}, {"under": [[-180, 0], [180, 0]]}, {"holes": [[0, 0, 5]]}, {"holes": 3}):
+            with self.assertRaises(LightError):
+                locks.check({**self.LOCKS, **self.BEARD, **bad}, "locks")
+
     def test_tresses_stay_narrow(self):
         t = self.grow(solid=6, broad=.2)[1].tresses()
         v = np.concatenate([x[1] for x in t]).reshape(-1, locks.TRESS[0], sum(locks.TRESS[1:]), 3)

@@ -187,18 +187,21 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict, dict]:
             strands = hair.Hair(p, n, q, lm, fine.lips, eyeballs, want, seed).shapes()
     elif look is not None:
         color, feel = skin.body(p, seed, skin.who(look))
-    scalp, tresses, lies = None, [], {}
-    if "locks" in thing:
-        want = locks.check(thing["locks"], f"{where}.locks")
+    scalps, tresses, lies = [], [], {}
+    many = thing.get("locks", [])
+    for i, one in enumerate(many if isinstance(many, list) else [many]):
+        want = locks.check(one, f"{where}.locks" + f"[{i}]" * isinstance(many, list))
         r, to = frame_of(thing, size, where)                             # 세운 자리에서 심고 자세 잡은 자리로 옮긴다
         want = {**want, "wind": list(np.array(want["wind"], float) @ r)}
         grown = locks.Locks((p - to) @ r, n @ r, q, turned(np.array(want["center"], float)) * size * 100, want)
-        strands = {**strands, **{k: np.c_[s[:, :3] @ r.T + to, s[:, 3:6] @ r.T + to, s[:, 6:]] for k, s in grown.shapes().items()}}
+        for k, s in grown.shapes().items():
+            s = np.c_[s[:, :3] @ r.T + to, s[:, 3:6] @ r.T + to, s[:, 6:]]
+            strands = {**strands, k: np.concatenate([strands[k], s]) if i and k in strands else s}
         if want["solid"]:
-            tresses = [(m, v @ r.T + to, f, w @ r.T, way @ r.T, late) for m, v, f, w, way, late in grown.tresses()]
+            tresses += [(m, v @ r.T + to, f, w @ r.T, way @ r.T, late) for m, v, f, w, way, late in grown.tresses()]
         under, on = grown.bare()
         under = under @ r.T + to
-        scalp = shape.cut(corners(q, under / 100, n, np.ones_like(p), np.zeros((len(p), 4))), corners(q, on[:, None])[..., 0])[0]
+        scalps.append(shape.cut(corners(q, under / 100, n, np.ones_like(p), np.zeros((len(p), 4))), corners(q, on[:, None])[..., 0])[0])
     full = corners(q, p / 100, n, color, feel)
     wear, flesh = corners(q, wear[:, None])[..., 0], corners(q, flesh[:, None])[..., 0]
     inner = (flesh > 0.5).any(1)
@@ -208,7 +211,7 @@ def build(mesh: dict, thing: dict, where: str) -> tuple[dict, dict, dict]:
     wet = full[inner]
     wet[..., 6:] = [1, 1, 1, 0, 0, 0, 0]
     groups = {}
-    for name, c in ((thing.get("material", "skin" if look is not None else "clay"), bare), (thing.get("cloth", "shorts"), cloth), ("flesh", wet), (locks.BARE, scalp)):
+    for name, c in ((thing.get("material", "skin" if look is not None else "clay"), bare), (thing.get("cloth", "shorts"), cloth), ("flesh", wet), *((locks.BARE, c) for c in scalps)):
         if c is not None and len(c):
             groups.setdefault(name, []).append(c)
     for c, r in eyeballs:
