@@ -69,6 +69,38 @@ class Planes(unittest.TestCase):
         self.assertGreater(blue(b, 115, 115), blue(a, 115, 115) + 15)
         self.assertLess(abs(blue(b, 60, 60) - blue(a, 60, 60)), 12)
 
+    def test_tones_gather_the_light_into_steps(self):
+        style = json.loads(json.dumps(STYLE))
+        part = {"tones": [[0, [20, 10, 10]], [0.5, [120, 70, 50]], [1, [220, 160, 120]]], "steps": {"soft": 0.02, "mix": 1}, "strokes": [], "firm": 0, "depth": 0}
+        style["paint"]["planes"]["parts"]["ball"] = part
+        style["paint"]["planes"]["lights"] = {"lamp": {}}
+        v = facet.paint(ball(), style)[0]
+        inside = v[40:120, 40:120].reshape(-1, 3)
+        kinds, count = np.unique(inside, axis=0, return_counts=True)
+        self.assertGreater(np.sort(count)[-5:].sum(), 0.8 * len(inside))                         # 거의 모든 화소가 다섯 단 가운데 하나다
+        style["paint"]["planes"]["lights"]["sky"] = {"color": [0, 0, 255], "over": 1}
+        blue = facet.paint(ball(), style)[0].astype(int)
+        self.assertGreater((blue[60, 60] - v[60, 60])[2], 40)                                     # 덮는 빛은 밝기가 아니라 제 색을 얹는다
+        for bad, word in (({"tones": [[1, [0, 0, 0]], [0, [9, 9, 9]]]}, "tones"), ({"tones": part["tones"], "steps": {"cut": 1}}, "steps")):
+            style["paint"]["planes"]["parts"]["ball"] = bad
+            with self.assertRaises(LightError) as got:
+                facet.recipe(style)
+            self.assertIn(word, got.exception.where)
+
+    def test_calm_straightens_the_line_and_keeps_it_firm(self):
+        y, x = np.mgrid[0:120, 0:160].astype("f4")
+        edge = lambda wave: np.clip((x - 80 - wave * np.sin(y * 2 * np.pi / 12)) / 4 + 0.5, 0, 1)
+        on = np.ones((120, 160), bool)
+        out = facet.calm(edge(3), on, 8)
+        line = lambda v: (v < 0.5).sum(1)[20:100].astype(float)
+        self.assertGreater(line(edge(3)).std(), 1.5)
+        self.assertLess(line(out).std(), 0.6)
+        self.assertGreater(np.abs(np.diff(out, axis=1)).max(1)[20:100].mean(), 0.12)              # 흐려진 것이 아니라 펴진 것이다
+        half = on.copy()
+        half[:, 100:] = False
+        np.testing.assert_array_equal(facet.calm(edge(3), half, 8)[:, 101:], edge(3)[:, 101:])
+        self.assertIs(facet.calm(x, on, 0), x)
+
     def test_part_is_as_bright_as_the_whole(self):
         dim = ball()
         dim["lights"] = {k: v * 0.5 for k, v in dim["lights"].items()}

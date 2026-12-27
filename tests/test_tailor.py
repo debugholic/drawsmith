@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from drawsmith.cloth import tailor
+from drawsmith.cloth.collar import Skin
 from drawsmith.cloth.crease import crease
 from drawsmith.cloth.fade import fade
 from drawsmith.cloth.garment import GarmentError
@@ -273,6 +274,24 @@ class Tailor(unittest.TestCase):
         self.assertEqual(self.tailor("henley", steps(BAND))[1]["where"], "--on")
         self.assertEqual(self.tailor("henley", steps({**PLACKET, "slit": "gap"}))[1]["where"], "placket.slit")
         self.assertEqual(self.tailor("henley", steps({**BAND, "material": "silk"}), *self.on())[1]["where"], "band.material")
+
+    def test_strip_lies_on_the_cloth_and_the_next_one_on_it(self):
+        band = {"do": "strip", "along": ["front.neck", "front.open"], "wide": 0.03, "material": "band", "color": [0.4, 0.1, 0.1]}
+        strap = {"do": "strip", "path": [[0.15, -0.02, 1.02], [0.12, -0.1, 0.92], [0.07, -0.13, 0.8]], "wide": 0.04, "material": "strap", "lift": 0.002}
+        w = Worn(dict(np.load(self.dir / "open.npz")))
+        code, out, z = self.tailor("open", steps(band, strap))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(str(z["materials"]))["band"]["color"], [0.4, 0.1, 0.1])
+        cloth = Skin(w.x, w.normals, 8)
+        for name in ("band", "strap"):
+            p, n = z[f"tri:{name}"].reshape(-1, 3).astype(float), z[f"round:{name}"][:, :9].reshape(-1, 3)
+            m, far = cloth.above(p)
+            top = (m * n).sum(1) > .8                                         # 겉쪽 면은 천 위에 있고 멀리 뜨지 않는다
+            self.assertGreater(np.percentile(far[top], 5), -.001)
+            self.assertLess(np.percentile(far[top], 95), .02)
+        self.assertEqual(self.tailor("open", steps({**band, "along": ["front.none"]}))[1]["where"], "strip.along")
+        self.assertEqual(self.tailor("open", steps({**band, "path": strap["path"]}))[1]["where"], "strip")
+        self.assertEqual(self.tailor("open", steps({**band, "like": "silk"}))[1]["where"], "strip.like")
 
     def test_tucked_cloth_goes_inside_and_blouses_over(self):
         a = np.linspace(0, 2 * np.pi, 120, endpoint=False)

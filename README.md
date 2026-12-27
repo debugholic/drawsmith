@@ -63,11 +63,18 @@ python3 -m drawsmith paint scene.json --style style.json --save-cells v.npz -o p
 python3 -m drawsmith tidy line.json -o clean.json --jitter 0                 # 뽑은 선 정리: 잇고, 겹선을 빼고, 떨림을 편다 (D-43)
 python3 -m drawsmith link clean.json --with line.link.json --cells cells.npz -o one.json   # 구간을 골라 윤곽마다 한 획으로 다시 긋기 (D-44)
 python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png       # 빈 종이에 선과 번지는 물감으로 그리기 (D-43)
-python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47)
+python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47). 부분에 "tones"를 적으면 밝기를 손으로 고른 색의 단으로 옮긴다
 python3 -m drawsmith paint scene.json --style planes.json --part 0.3,0.1,0.6,0.35 --scale 4 --like v.npz --save-cells f.npz -o face.png   # 한 부분만 크게, 온 그림과 같은 밝기로
 python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"), 붓으로 놓는 큰 다발("clump"), 끝이 갈라지는 획("tuft"). 다른 얼굴에서 다듬은 손질은 "use"의 "fit"으로 기준점에 맞춰 옮기고, 반대쪽을 보는 얼굴에는 "mirror"를 함께 적는다. 견본 파일에 "of"를 적으면 눈 하나나 입만 옮긴다. 온 그림에는 "paste"로 놓는다 (D-48)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
+
+- `tones`로 칠하는 부분은 화풍에 이렇게 적습니다. `steps`는 단의 자리와 모으는 몫, `calm`은 그늘의 경계를 펴는 길이(그림 폭의 천분율)입니다. 빛의 `over`는 더하지 않고 덮는 몫입니다.
+
+  ```json
+  "lights": {"lamp": {"power": 1.35}, "back": {"color": [236, 92, 54], "over": 0.75, "power": 2.6}},
+  "parts": {"skin": {"tones": [[0, [26, 15, 12]], [0.5, [112, 73, 51]], [1, [200, 143, 104]]], "steps": {"mix": 0.6}, "calm": 4, "strokes": []}}
+  ```
 
 - `mesh.json`은 `body` 명령의 결과입니다. `cover`는 옷으로 덮을 뼈 이름이고, 살갗을 입힐 때 꼭 적습니다.
 - 살갗은 `tan`, `fair`, `dark`, `young`, `old`가 있고 `{"like": "fair", "freckle": 3}`처럼 몇 값만 바꿀 수 있습니다.
@@ -190,6 +197,7 @@ python3 -m drawsmith tailor jeans.npz --with worn.json --on body.json --over sho
 - `turn`: 단추를 푼 앞자락(`along`)의 위쪽을 `from`부터 위로 갈수록 넓게, 맨 위에서 `wide`(m)만큼 밖으로 말아 젖힙니다. `collar`보다 먼저 적습니다.
 - `collar`: 앞이 열린 목둘레(`along`)에 한 장으로 접히는 깃을 답니다. `stand`는 서는 높이, `leaf`는 접혀 내려오는 길이(m)입니다.
 - `band`: 앞이 열린 목둘레(`along`)에 얇은 골지 띠를 두릅니다. `high`는 띠의 폭(m)입니다.
+- `strip`: 앞섶의 깃이나 어깨끈처럼 두께가 있는 띠를 옷 위에 얹어 박습니다. 이어진 가장자리(`along`)나 세 자리 값의 길(`path`) 가운데 하나와 폭 `wide`(m), 새 재질의 이름 `material`을 적습니다. 나중에 적은 띠가 위에 놓입니다.
 - `placket`: 옷본의 트인 가장자리(`slit`)에 두 겹 앞트임과 단추를 답니다. `low`는 아래 끝, `buttons`는 단추의 높이(m), `open`은 위에서부터 푼 단추의 수입니다. `band`보다 먼저 적으면 띠가 앞트임 끝까지 이어집니다.
 - `tuck`: `--over`로 준 바지의 허리 끝선(`into`) 속으로 윗옷을 넣고, 그 위로 살짝 부풀립니다. 바지를 먼저 손질하고, 윗옷을 그 위에서 손질합니다.
 - `core`: 닳은 모서리와 접힌 등에 가죽 속의 색을 비춥니다. 겉은 `skin`, 속은 `core`입니다.

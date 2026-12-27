@@ -579,6 +579,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - `collar`(깃): 목둘레에 두 조각을 붙이지 않고, 섰다가 접혀 내려오는 한 장을 꿰매어 내려앉힌다. 앞 끝은 바싹 겹치고 아랫단은 몸판 속까지 이어 내린다. 끝이 벌어지거나 아랫단이 겉에서 끊기면 이어 붙인 듯 보인다. `snap`은 깃 끝 안쪽에 숨은 단추이고 겉에는 옅게 눌린 자국만 남는다(`collar.py`). 깃만 장면에서 따로 다루려면(`press`로 조끼를 깃 밑에 넣을 때) `material`에 새 이름을, `like`에 본뜰 천을 적는다.
 - `turn`(풀어 놓은 앞자락): 단추를 푼 옷은 깃과 앞단의 무게가 목둘레 밖에 걸려 위쪽이 밖으로 열린다. 앞 끝을 `from`에서 위로 갈수록 넓게, 맨 위에서 `wide`만큼 반지름 `round`로 말아 젖힌다. 접힌 금은 남기지 않는다. `collar`보다 먼저 해야 깃이 젖혀진 끝을 따라 달린다(`turn.py`).
 - `band`(목둘레 띠): 골지를 몸판에 도드라진 무늬로 새기면 두꺼운 스웨터의 목처럼 보이고 끝이 없다. 폭 `high`의 얇은 한 장을 따로 지어 앞이 열린 목둘레에 두르고, 네 끝을 접어 막고, 그 밑의 몸판에 박음 줄을 둔다. `close`는 몸판을 이어 뻗음(0)과 곧게 섬(1) 사이의 몫이고, `pull`은 뜬 자리를 조여 붙이는 거리다. 같은 옷에 `placket`을 먼저 달았으면 그 앞 끝까지 이어진다(`band.py`).
+- `strip`(얹어 박는 띠): 앞섶의 깃과 어깨끈처럼 폭 `wide`의 띠 한 장을 천 위에 눕힌다. `along`은 가장자리를 따라가고 다른 자락 밑으로 들어가면 거기서 끝난다. `path`는 적은 길을 따라가며 그때까지 얹은 띠까지 넘어간다. 천에 그대로 붙이면 잔주름까지 따라 구겨지므로 `span`보다 좁은 골은 건너간다. 몸판에 색만 달리 칠한 띠에는 두께도 그림자도 없다.
 - `placket`(앞트임): 옷본의 트인 가장자리(`slit`)를 따라 폭 `wide`의 띠 둘을 겹친다. 여민 아래에서는 한 폭으로 포개지고, 단추를 푼 위에서는 천을 따라 갈라진다. `buttons`는 단추의 높이, `open`은 위에서부터 푼 단추의 수다. 푼 단추는 밑의 띠에 남고 위의 띠에는 단춧구멍만 보인다(`band.py`).
 - `tuck`(넣어 입기): `--over`로 준 옷의 허리 끝선(`into`)에서 천을 조이고, 그 위로 `full`만큼 넘치게 부풀려 `high`에서 본래 자리로 돌려보낸다. 남는 둘레는 깊이 `fold`의 모인 주름이 된다. 속으로 들어간 자락은 잘라 낸다. 곁의 소매(`keep`)는 건드리지 않는다(`tuck.py`).
 - 손질이 끝나면 옮겨진 천과 `--over`의 옷에 맞춰 드러난 살을 다시 고른다. 몸 파일을 준 때에만 한다. 입힐 때 고른 살을 그대로 쓰면 다시 늘어뜨린 천 사이로 살이 비친다.
@@ -605,6 +606,9 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 면 사이의 차이는 `depth`가 되돌린다. 0이면 매끄럽고, 크면 조각한 듯하다. 부분마다 면의 크기, 도드라짐, 붓, 경계의 굳기를 달리할 수 있다.
 - 붓의 굵기는 그림 폭의 천분율이고, 획은 부분의 경계를 넘지 않는다. 머리카락이 누운 쪽과 사물의 결(`nap`)을 알면 그쪽으로 긋는다.
 - 얼굴처럼 세밀할 곳은 `--part`로 크게 따로 칠하고 `touch`의 `paste`로 제자리에 놓는다. 부분만 보면 밝기의 기준이 달라지므로 온 그림의 `--save-cells`를 `--like`로 준다.
+- 밑색은 두 가지로 놓는다. `color`는 한 색에 빛의 색을 더하고, `tones`는 밝기마다 정한 색([[밝기, 색], …])으로 옮긴다. 손으로 고른 그늘빛과 빛받이의 색은 한 색의 배수로 나오지 않아 그림이 3D처럼 보였다. `steps`가 밝기를 몇 단(`cuts`)으로 모으되 `mix`만큼만 모으고 사이를 `soft`로 풀어, 면은 나뉘고 등고선은 서지 않는다.
+- `calm`(폭의 천분율)은 밝기가 같은 줄을 그 줄을 따라서만 편다. 번짐으로 풀면 경계까지 흐려지고, 그대로 두면 성긴 메시와 적은 광선 때문에 그늘의 경계가 물결친다.
+- 빛에 `over`를 적으면 밝기를 더하지 않고 제 색으로 덮는다. 뒤에서 오는 붉은 빛을 더하기로 얹으면 그늘에서는 탁하고 밝은 데에서는 희어진다.
 - 큰 그림과 작은 그림의 색이 같도록 모든 길이가 폭에 견준 값이다. 남긴 값으로 다시 칠해도 같은 그림이 나온다.
 
 #### D-48 이목구비는 자리를 재어 붓으로 그린다 (2026-12-26)
@@ -664,7 +668,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | engine | `drawsmith/engine/` | 몸 셈 (편집기와 함께 씀, JavaScript) (D-25) | `run.js`, `solver.js`, `checks.js`, `skin.js`, `muscle.js`, `contact.js`, `shape.js`, `head.js`, `arms.js` |
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `paint.cpp`, `paint.py`, `facet.cpp`, `facet.py`, `brush.cpp`, `brush.py`, `features.py`, `press.py`, `weld.py`, `touch.py`, `wash.py`, `warp.py`, `shape.py`, `image.py`, `command.py` |
-| cloth | `drawsmith/cloth/` | 옷 입히기 (D-32), 손질 (D-45), 재기와 가봉 (D-46) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `fit.py`, `mark.py`, `tailor.py`, `worn.py`, `hang.cpp`, `hang.py`, `bend.cpp`, `crease.py`, `fade.py`, `turn.py`, `collar.py`, `band.py`, `tuck.py`, `leather.py`, `uneven.py`, `command.py` |
+| cloth | `drawsmith/cloth/` | 옷 입히기 (D-32), 손질 (D-45), 재기와 가봉 (D-46) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `fit.py`, `mark.py`, `tailor.py`, `worn.py`, `hang.cpp`, `hang.py`, `bend.cpp`, `crease.py`, `fade.py`, `turn.py`, `collar.py`, `band.py`, `strip.py`, `tuck.py`, `leather.py`, `uneven.py`, `command.py` |
 | pose | `drawsmith/pose/` | 자세와 둘레 검사 (D-34) | `bones.py`, `bend.py`, `figure.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
@@ -804,6 +808,7 @@ graph TD
 | reface.py | `drawsmith/figure/` | 얼굴 고치기 `drawsmith.reface/1` (D-41). 기준점과 눈꺼풀 가장자리의 새 자리, 살이 따라오기, 골 고르기 |
 | warp.py | `drawsmith/light/` | 비례 바꾸기 `drawsmith.warp/1` (D-40). 토막 놓기, 재질마다 따라갈 토막, 격자에 셈한 휨, 면의 방향과 올의 굵기 |
 | facet.py, facet.cpp | `drawsmith/light/` | 면을 나누는 채색 (D-47). 빛마다 밝기 뽑기, 면 나누기와 펴기, 빛의 색 더하기, 부분마다 붓질 |
+| strip.py | `drawsmith/cloth/` | 옷 위에 얹어 박는 띠 (D-45). 가장자리 잇기, 덮인 자리 가르기, 천 위에 눕히기 |
 | brush.py, brush.cpp | `drawsmith/light/` | 채색의 붓 (D-47). 결을 따르는 획, 붓이 갈 방향, 경계의 굳기 |
 | features.py | `drawsmith/light/` | 이목구비 (D-48). 기준점과 눈알의 자리 읽기, 눈·눈썹·코·입 |
 | press.py | `drawsmith/light/` | 천을 다른 것 뒤로 물리기 (D-49) |
@@ -961,3 +966,4 @@ graph TD
 | 2026-12-27 | 설계·개발 | D-50 장면의 `weld`, D-43 `use`에 `mirror` 추가. `cut`이 메시의 겉에서 멈추던 것을 고침 | 사용자 | 머리와 몸의 이음매를 천으로 가려야 했고, 다듬은 얼굴의 면을 한쪽을 보는 각도에만 쓸 수 있었다 |
 | 2026-12-27 | 설계·개발 | D-37에 `ridges`, D-43 `use`에 `of`와 `at`, D-45 `collar`에 `like`, 긴 수염(`beard` 1 초과), D-33 `sparse` 추가 | 사용자 | 한 각도의 견본을 펴 쓴 얼굴이 비틀려 보였고, 굵기만 맞춘 목이 원통으로 보였으며, 화면에 얹은 수염이 붙인 듯했다 |
 | 2026-12-27 | 설계·개발 | D-36에 `--beside` 추가 | 사용자 | 저마다 다르게 적은 생김새라도 견주지 않으면 한 그림 묶음에서 서로 닮은 줄 모른다 |
+| 2026-12-27 | 설계·개발 | D-47에 `tones`, `steps`, `calm`, 빛의 `over`, D-45에 `strip` 추가 | 사용자 | 빛의 색을 곱하고 더한 살은 손으로 고른 색이 나지 않고 그늘의 경계가 물결쳤으며, 깃과 어깨끈은 그림 위에 손으로 얹어야 했다 |
