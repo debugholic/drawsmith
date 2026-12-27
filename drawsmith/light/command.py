@@ -41,8 +41,10 @@ def add_parsers(sub) -> None:
     s.add_argument("--zoom", type=int, default=1, choices=(1, 2, 3), metavar="배", help="칠을 이만큼 키운 종이에 가는 붓(pen)의 획을 긋는다. 그림도 그만큼 커진다")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("touch", help="칠한 그림 위에 덧그리기 (D-35)")
-    s.add_argument("picture", metavar="그림파일")
+    s.add_argument("picture", nargs="?", metavar="그림파일", help="없으면 손질 파일의 paper 색으로 빈 종이에서 시작한다 (D-43)")
     s.add_argument("--with", dest="marks", required=True, metavar="손질파일", help="고칠 것을 차례대로 적은 drawsmith.touch/1")
+    s.add_argument("--cells", metavar="NPZ", help="paint --save-cells로 남긴 값. part와 light를 쓸 때 준다")
+    s.add_argument("--scale", type=float, default=1.0, metavar="배", help="빈 종이에서 시작할 때 크기의 배수")
     s.add_argument("-o", "--out", required=True, metavar="그림파일")
     s.add_argument("--json", action="store_true")
 
@@ -125,7 +127,7 @@ def _paint(args) -> dict:
 def _touch(args) -> dict:
     from . import touch
 
-    return touch.run(args.picture, args.marks, args.out)
+    return touch.run(args.picture, args.marks, args.out, args.cells, args.scale)
 
 
 def _skins(args) -> dict:
