@@ -42,6 +42,25 @@ class Seen:
 
         return at, much(("eye", "cornea")), much((skin, "flesh"))
 
+    def kept(self, name: str) -> np.ndarray | None:
+        """남겨 둔 값 하나. 없으면 None."""
+        z = np.load(self.path) if self.path else {}
+        return z[name] if name in z else None
+
+    def marks(self) -> np.ndarray | None:
+        """기준점의 자리(화소). 얼굴이 없는 그림이면 None."""
+        at = self.kept("marks")
+        return None if at is None else np.asarray(at, float) * self.size[::-1]
+
+    def normals(self) -> np.ndarray:
+        """겉이 보는 쪽(카메라 기준의 단위 벡터)."""
+        n = self.kept("n")
+        if n is None:
+            raise ValueError("planes로 칠하며 남긴 값(--cells)이어야 합니다")
+        h, w = self.size
+        n = resize(n.astype("f4"), w, h) if n.shape[:2] != (h, w) else n.astype("f4")
+        return n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
+
     def read(self) -> None:
         if self.parts is not None:
             return

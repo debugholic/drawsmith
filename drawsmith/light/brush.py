@@ -31,6 +31,8 @@ def library() -> C.CDLL:
         _LIB = C.CDLL(str(build(Path(__file__).with_name("brush.cpp"))))
         _LIB.swell.restype = C.c_int64
         _LIB.swell.argtypes = [C.c_int, C.c_int] + [C.c_void_p] * 7 + [C.c_int64]
+        _LIB.mingle.restype = C.c_int64
+        _LIB.mingle.argtypes = [C.c_int, C.c_int] + [C.c_void_p] * 4 + [C.c_int64]
     return _LIB
 
 
@@ -47,6 +49,17 @@ def lay(img: np.ndarray, aim: np.ndarray, way: np.ndarray, on: np.ndarray, layer
         busy = np.ascontiguousarray(blur(np.abs(aim - near).sum(-1) * on, r * 0.6), "f4")
         now = np.array([r, *(p[k] for k in ("long", "full", "ink", "pick", "near", "edge", "easy", "hair", "vary", "hue"))], "f4")
         library().swell(w, h, ptr(img), ptr(aim), ptr(near), ptr(busy), ptr(way), ptr(on), ptr(now), seed + i)
+    return img
+
+
+def blend(img: np.ndarray, way: np.ndarray, on: np.ndarray, layers: list[dict], seed: int = 1) -> np.ndarray:
+    """이미 칠한 색끼리 섞는다. 새 물감은 얹지 않는다. on = 섞을 정도(0~1). radius는 화소."""
+    h, w = on.shape
+    img, way, on = (np.ascontiguousarray(a, "f4") for a in (img, way, on))
+    img = img.copy()
+    for i, p in enumerate(layers):
+        now = np.array([max(p["radius"], 1.0), *(p[k] for k in ("long", "full", "move", "pick", "edge", "turn"))], "f4")
+        library().mingle(w, h, ptr(img), ptr(way), ptr(on), ptr(now), seed + i)
     return img
 
 
