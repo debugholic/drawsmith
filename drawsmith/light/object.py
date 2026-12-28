@@ -1,6 +1,6 @@
 """사물 파일(`drawsmith.object/1`) → 빛 엔진의 모양 (ARCHITECTURE.md D-38).
 
-사물마다 코드를 쓰지 않는다. 짓는 법은 여섯뿐이고, 무엇을 어떻게 조합해 무엇이 되는지는 파일이 정한다.
+사물마다 코드를 쓰지 않는다. 짓는 법은 몇 가지뿐이고, 무엇을 어떻게 조합해 무엇이 되는지는 파일이 정한다.
 
     {"format": "drawsmith.object/1", "unit": 0.01,                     파일에 적는 길이의 단위(m). 0.01이면 cm
      "rest": true,                                                     가장 낮은 곳이 바닥(높이 0)에 닿게 놓는다
@@ -12,6 +12,8 @@
        {"make": "box", "material": "paper", "size": [14, 20, 3], "round": 0.2, "puff": [0, 0, 0.1]},                      모서리를 굴린 상자
        {"make": "gather", "material": "cloth", "inner": [...], "outer": [...], "out": [0, -1, 0], "folds": [1.3, 0.7, 1.5], "lift": 3, "deep": 2}]}   한 자리로 모인 천
 
+loft는 곧은 축(z)을 따라 자른 자리의 꼴이 바뀌는 것이다(칼, 손잡이, 병목). {"make": "loft", "material": "steel", "rows": [[축에서의 자리, 반폭, 반높이, 옆으로 옮긴 거리, 위로 옮긴 거리], ...], "edge": [1, 1], "wrap": [0.85, 0.05]}.
+edge = 자른 자리의 꼴 [가로, 세로]: [1, 1]은 타원, 0에 가까우면 네모, 1.25와 0.85면 능선이 선 납작한 마름모. wrap = [감은 간격, 깊이]로 가는 끈을 감은 겉.
 다른 명령이 이미 지은 겉은 {"make": "net", "material": ..., "rows": [[[x, y, z], ...], ...]}로 그대로 놓는다. 손으로 적는 것이 아니다.
 gather는 쥐거나 묶은 둘레(inner)에서 바깥 둘레(outer)까지 부챗살로 퍼지는 주름이다. 두 둘레는 점의 수가 같고 같은 쪽으로 돈다. out = 주름이 솟는 쪽,
 folds = 주름의 수, 또는 주름마다의 폭(고르지 않아야 천처럼 보인다), lift = 가운데가 솟는 높이, deep = 주름의 깊이, sink = 바깥 끝이 밑의 천 속으로 들어가는 깊이.
@@ -44,10 +46,10 @@ from .shape import grid, unit
 FORMAT = "drawsmith.object/1"
 KEYS = {"format", "unit", "rest", "materials", "parts", "name", "note"}
 COMMON = {"make", "material", "at", "turn", "copies", "tint", "dent", "step", "seed", "nap", "note"}
-MAKES = {"turn": {"line", "ribs"}, "tube": {"path", "size", "ribs", "up"}, "sheet": {"path", "size", "cup", "up"}, "box": {"size", "round", "puff"}, "net": {"rows"},
+MAKES = {"turn": {"line", "ribs"}, "tube": {"path", "size", "ribs", "up"}, "sheet": {"path", "size", "cup", "up"}, "box": {"size", "round", "puff"}, "net": {"rows"}, "loft": {"rows", "edge", "wrap"},
          "gather": {"inner", "outer", "out", "folds", "lift", "deep", "sink"},
          "flow": {"rows", "folds", "deep", "curl", "bend", "fine", "gap", "hem", "tips", "around"}}
-NEED = {"turn": "line", "tube": "path", "sheet": "path", "box": "size", "net": "rows", "gather": "outer", "flow": "rows"}
+NEED = {"turn": "line", "tube": "path", "sheet": "path", "box": "size", "net": "rows", "loft": "rows", "gather": "outer", "flow": "rows"}
 MOST = 1400                                  # 한 방향의 면 수
 WAVES = 40                                   # 고르지 않은 무늬를 만드는 물결의 수
 
@@ -206,6 +208,24 @@ def net(part, step):
     if p.ndim != 3 or p.shape[2] != 3 or min(p.shape[:2]) < 2:
         raise ValueError("rows는 [x, y, z]가 가로세로로 늘어선 표입니다.")
     return [p], [(far(p[:, p.shape[1] // 2]), far(p[p.shape[0] // 2]))]
+
+
+def loft(part, step):
+    rows = np.asarray(part["rows"], float)
+    if rows.ndim != 2 or not 3 <= rows.shape[1] <= 5 or len(rows) < 2 or rows[:, 1:3].min() < 0:
+        raise ValueError("rows는 [자리, 반폭, 반높이, 옆, 위]의 목록입니다. 반폭과 반높이는 0 이상입니다.")
+    line = smooth(np.pad(rows, ((0, 0), (0, 5 - rows.shape[1]))), step)
+    half = np.maximum(line[:, 1:3], 0)
+    a = np.linspace(0, 2 * np.pi, int(np.clip(2 * np.pi * half.max() / step, 48, MOST)) + 1)
+    wide, high = part.get("edge", [1, 1])
+    x, y = (np.sign(c) * np.abs(c)**e for c, e in ((np.cos(a).round(12), wide), (np.sin(a).round(12), high)))
+    more = np.zeros((len(line), 1))
+    if "wrap" in part:                                                                      # 비스듬히 감은 끈. 끈 사이는 좁게 팬다
+        gap, deep = part["wrap"]
+        more = deep * (np.abs(np.sin(np.pi * line[:, :1] / gap + a / 2))**0.55 - 0.6)
+    p = np.stack([line[:, 3:4] + (half[:, :1] + more) * x, line[:, 4:] + (half[:, 1:] + more) * y, np.repeat(line[:, :1], len(a), 1)], -1)
+    ends = [np.repeat(p[i].mean(0)[None, None], len(a), 1) for i in (0, -1)]
+    return [np.concatenate([ends[0], p[:1], p, p[-1:], ends[1]])], [(np.r_[0, 0, far(line), 1, 1], a / (2 * np.pi))]
 
 
 def gather(part, step):
@@ -387,6 +407,30 @@ def spin(deg) -> np.ndarray:
     return np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]) @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
 
 
+def unspin(r: np.ndarray) -> list:
+    """spin의 거꾸로: 회전에서 x·y·z축으로 돌린 각."""
+    y = np.arcsin(np.clip(-r[2, 0], -1, 1))
+    if abs(r[2, 0]) > 1 - 1e-9:
+        return np.degrees([np.arctan2(-r[1, 2], r[1, 1]), y, 0]).tolist()
+    return np.degrees([np.arctan2(r[2, 1], r[2, 2]), y, np.arctan2(r[1, 0], r[0, 0])]).tolist()
+
+
+def placed(d: dict, r: np.ndarray, at: np.ndarray, unit_: float) -> list:
+    """사물 파일의 부분들을 r로 돌려 at에 놓은 부분들. 길이의 단위는 unit_인 파일에 넣을 것으로 바꾸지 않고 다르면 물린다."""
+    if d.get("unit", 0.01) != unit_:
+        raise LightError(f"unit이 {unit_:g}이어야 함께 놓을 수 있습니다.", "unit")
+    out = []
+    for part in d["parts"]:
+        if "copies" in part:                                                                # 여러 개는 저마다의 자리에서 함께 돈다
+            for c in part["copies"]:
+                s = spin(c.get("turn", [0, 0, 0]))
+                one = {**{k: v for k, v in part.items() if k != "copies"}, "turn": unspin(s @ spin(part.get("turn", [0, 0, 0]))), "at": (s @ np.array(part.get("at", [0, 0, 0]), float) + c.get("at", [0, 0, 0])).tolist()}
+                out += placed({"unit": unit_, "parts": [one]}, r, at, unit_)
+            continue
+        out.append({**part, "turn": np.round(unspin(r @ spin(part.get("turn", [0, 0, 0]))), 6).tolist(), "at": np.round(r @ np.array(part.get("at", [0, 0, 0]), float) + at, 5).tolist()})
+    return out
+
+
 def built(part: dict, unit_: float, where: str) -> np.ndarray:
     """부분 하나 → 삼각형마다 (자리 9, 방향 9, 색 9). 단위 m."""
     make = part.get("make")
@@ -400,7 +444,7 @@ def built(part: dict, unit_: float, where: str) -> np.ndarray:
     rng = np.random.default_rng(part.get("seed", 0))
     try:
         rows = np.stack([across(r, 61) for r in part["rows"]]) if make == "flow" else np.asarray(part["size"] if make == "box" else part[NEED[make]], float)
-        big = rows.max() if make == "box" else np.ptp(rows.reshape(-1, 3), axis=0).max() if make in ("net", "flow") else np.linalg.norm(np.diff(rows, axis=0), axis=1).sum()
+        big = rows.max() if make == "box" else np.ptp(rows.reshape(-1, 3), axis=0).max() if make in ("net", "flow") else np.ptp(rows[:, 0]) if make == "loft" else np.linalg.norm(np.diff(rows, axis=0), axis=1).sum()
         sides, places = globals()[make](part, part.get("step", big / 260))
         everything = np.concatenate([p.reshape(-1, 3) for p in sides])
         bounds, out = (everything.min(0), everything.max(0)), []
