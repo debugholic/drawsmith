@@ -25,7 +25,7 @@ import numpy as np
 from drawsmith.light import object as thing
 
 from .boot import boot
-from .figure import Figure
+from .figure import Figure, beside
 from .garment import GarmentError, known, need, read_json
 from .wear import open_
 
@@ -171,14 +171,16 @@ def strap(b: Band, to: Put, part: dict) -> list:
     return out
 
 
-def limb(fig: Figure, a: np.ndarray, d: np.ndarray, long: float, reach: float) -> np.ndarray:
-    """두 관절 사이의 살. 곁에 닿은 다른 살은 겉을 따라 이어지지 않으므로 빠진다."""
+def limb(fig: Figure, a: np.ndarray, d: np.ndarray, long: float, reach: float, last: np.ndarray | None = None) -> np.ndarray:
+    """두 관절 사이의 살. 곁에 닿은 다른 살은 겉을 따라 이어지지 않으므로 빠진다. last = 앞 관절. 깊이 굽혀 맞닿은 윗마디의 살을 뺀다."""
     out = []
     for v, t in fig.parts.values():
         v = v * CM
         s = (v - a) @ d
         far = np.linalg.norm(v - a - s[:, None] * d, axis=1)
         near = (far < reach) & (s > long * 0.1) & (s < long * 1.06)
+        if last is not None:
+            near &= beside(v, a, a + long * d) < beside(v, last, a)
         t = t[near[t].all(1)]
         if not len(t):
             continue
@@ -201,7 +203,8 @@ def guard(fig: Figure, part: dict) -> list:
     """팔다리를 감싼 가죽 통과 그것을 조인 띠."""
     a, e = (fig.joint(part[k]) * CM for k in ("from", "to"))
     long, d = np.linalg.norm(e - a), unit(e - a)
-    v = limb(fig, a, d, long, part.get("reach", 6.5))
+    chain = next((c for c in (fig.rig.get("tube", {}).get(k, []) for k in ("joints", "other")) if part["from"] in c[1:]), None)
+    v = limb(fig, a, d, long, part.get("reach", 6.5), fig.joint(chain[chain.index(part["from"]) - 1]) * CM if chain else None)
     x = unit(np.cross(d, [0, 1.0, 0] if abs(d[1]) < 0.9 else [1.0, 0, 0]))
     y, s = np.cross(d, x), (v - a) @ d
     low, high = part.get("between", [0.3, 0.9])

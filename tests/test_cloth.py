@@ -317,6 +317,7 @@ class Wear(unittest.TestCase):
         over = v + [0, -0.005, 0]
         self.assertLess(len(figure.bare([(over, t)])), len(t))
         self.assertEqual(len(figure.bare([(over, t[:, ::-1])])), len(t))
+        self.assertEqual(len(figure.bare([(v + [0, 0.01, 0], t)])), len(t))             # 천 위에 얹힌 살도 덮인 것이 아니다
 
     def test_scene_draws_it(self):
         s = {**SCENE, "camera": {"at": [0, -3, 1.3], "look": [0, 0, 1.2], "view": 14}, "things": [{"use": "garment", "file": "vest.npz", "body": "concrete", "skin": "tan", "between": [0.9, 1.45]}],

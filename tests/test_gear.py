@@ -4,14 +4,16 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 from drawsmith import cli
-from drawsmith.cloth import gear, stuff
+from drawsmith.cloth import gear, hang, stuff
 from drawsmith.cloth.boot import boot
 from drawsmith.cloth.garment import GarmentError
 from drawsmith.cloth.worn import Worn
+from drawsmith.light import engine
 from drawsmith.light import object as thing
 from tests.test_object import volume
 from tests.test_tailor import Sleeve
@@ -49,7 +51,7 @@ class Leg:
         v, t = skin(rows)
         low = (v[:, 2] < 0.08) & (v[:, 1] > -0.03)
         v[low, 1] += 0.025 * (1 - v[low, 2] / 0.08)
-        self.parts = {"body": (v, t)}
+        self.parts, self.rig = {"body": (v, t)}, {}
         self.joints = {"knee": [0, 0, 0.52], "ankle": [0, 0, 0.09], "heel": [0, 0.055, 0.02], "toe": [0, -0.2, 0.02], "ball": [0, -0.13, 0.02]}
 
     def joint(self, name):
@@ -131,6 +133,33 @@ class Bands(unittest.TestCase):
         far = np.linalg.norm(np.array(shell["rows"])[5:-5, :, :2] - [60, 0], axis=2)
         self.assertLess(np.abs(far - 4.4).max(), 0.08)
         self.assertGreater(np.linalg.norm(np.array(belt["rows"])[..., :2] - [60, 0], axis=2).max(), 4.55)
+
+
+    def test_guard_leaves_out_the_folded_upper_limb(self):
+        a, arm, rows = np.linspace(0, 2 * np.pi, 40, endpoint=False), Leg(), []
+        turn = np.r_[np.zeros(40), np.linspace(0, 150, 8), np.full(40, 150)]              # 윗마디에서 150도 접혀 올라온 아랫마디
+        at = np.cumsum(np.c_[np.sin(np.radians(turn)), 0 * turn, -np.cos(np.radians(turn))] * 0.65, 0) + [40, 0, 130]
+        for c, k in zip(at, np.radians(turn)):
+            rows.append(c + 4 * (np.cos(a)[:, None] * [np.cos(k), 0, np.sin(k)] + np.sin(a)[:, None] * [0, 1, 0]))
+        v, t = skin(rows)
+        web = [[i * 40 + k, (88 - i) * 40 + k, (88 - i) * 40 + k + 1] for i in range(28, 40) for k in range(39)]                  # 접힌 안쪽의 살은 서로 이어져 있다
+        arm.parts = {"body": (v, np.r_[t, web])}
+        arm.joints = {"shoulder": at[0] / 100, "elbow": at[44] / 100, "wrist": at[-1] / 100}
+        part = {"material": "belt", "from": "elbow", "to": "wrist", "between": [0.3, 0.9]}
+        ring = lambda: np.array(gear.guard(arm, part)[0]["rows"])[2]
+        most = lambda: np.linalg.norm(ring()[:, None] - ring()[None], axis=2).max()
+        loose = most()
+        arm.rig = {"tube": {"joints": ["shoulder", "elbow", "wrist"]}}
+        self.assertLess(most(), 9.6)
+        self.assertGreater(loose, 11)
+
+
+class FirstUse(unittest.TestCase):
+    def test_threads_translate_the_library_once(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict("os.environ", {"DRAW_WORK": tmp}):
+            with ThreadPoolExecutor(4) as pool:                                        # 장화 두 짝을 함께 짓는 처음 쓰는 기계
+                made = set(pool.map(engine.build, [hang.SOURCE] * 4))
+            self.assertEqual([p.name for p in made], [p.name for p in (Path(tmp) / "light").iterdir()])
 
 
 class Boots(unittest.TestCase):

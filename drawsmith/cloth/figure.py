@@ -154,7 +154,8 @@ class Figure:
                 k = k[count == 1]
                 deep = Points(x[np.unique(np.r_[k // len(x), k % len(x)])]).near(x)[0] if len(k) else np.full(len(x), np.inf)     # 천의 끝까지
                 d, i = Points(x).near(c)
-                over = (normals(x, f)[i] * n[t].mean(1)).sum(1) > 0       # 등을 돌리고 곁을 지나는 천은 살을 덮은 것이 아니다
+                m = normals(x, f)[i]
+                over = ((m * n[t].mean(1)).sum(1) > 0) & (((c - x[i]) * m).sum(1) < 0.006)      # 등을 돌리고 곁을 지나는 천이나, 옷 위에 얹은 손 밑의 천은 살을 덮은 것이 아니다
                 hide |= (d < 0.035) & (deep[i] > 0.025 + 2 * d) & over    # 살에서 뜬 앞섶은 비스듬히 보면 그만큼 더 깊이 들여다보인다
             t = t[~hide]
             out.append(np.concatenate([v[t].reshape(-1, 9), n[t].reshape(-1, 9)], 1))

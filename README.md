@@ -233,7 +233,8 @@ python3 -m drawsmith gear belt.gear.json --on body.json --over shirt.npz --over 
 ```
 
 - `make`는 `band`(띠와 버클), `put`(다른 사물 파일 놓기), `hang`(띠에 매다는 끈), `guard`(팔 보호대), `boot`(장화)입니다. 길이는 cm이고 항목의 뜻은 `drawsmith/cloth/gear.py`와 `boot.py` 머리글에 있습니다.
-- 순서는 바지와 윗옷 입히기 → `gear` → `tailor`의 `press`와 `stuff`입니다.
+- 순서는 바지와 윗옷 입히기 → `gear` → `tailor`의 `press`와 `stuff`입니다. 띠는 아직 누르지 않은 옷 위에서 재야 하고, 이미 누른 옷에서 재면 천과 겹쳐 얼룩집니다.
+- 팔을 든 자세로 옮길 때는 `wear --from --was`에 `--still`을 붙이지 않습니다. 천을 다시 늘어뜨려야 소매 둘레와 어깨가 계단지지 않습니다.
 
 ## 문서
 
