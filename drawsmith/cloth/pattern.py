@@ -67,6 +67,8 @@ def twin(ref: str, panels: dict[str, Panel]) -> str:
     """거울 짝의 가장자리 이름. front.side → front~.side, 몸 한가운데에서 펼친 조각이면 front.side~."""
     sign, ref = ("-", ref[1:]) if ref[0] == "-" else ("", ref)
     a, b = ref.split(".")
+    if panels[a].data["on"] == "coil":           # 감는 천은 하나뿐이라 짝이 없다
+        return sign + ref
     flip = lambda s: s[:-1] if s.endswith("~") else s + "~"
     return sign + (f"{a}.{flip(b)}" if panels[a].data["on"] == "trunk" and panels[a].data.get("fold") else f"{flip(a)}.{b}")
 
@@ -117,7 +119,7 @@ def sew(garment: dict, h: float) -> Sewn:
     """옷 파일 → 솔기에서 이은 삼각형."""
     panels = {}
     for name, d in garment["panels"].items():
-        for mirror in ((False,) if d.get("fold") and d["on"] == "trunk" else (False, True)):
+        for mirror in ((False,) if d["on"] == "coil" or (d.get("fold") and d["on"] == "trunk") else (False, True)):
             p = read(name, d, mirror)
             panels[p.name] = p
     joined = seams(garment, panels)

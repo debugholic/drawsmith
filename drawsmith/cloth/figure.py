@@ -158,7 +158,7 @@ class Figure:
         v = np.concatenate([p[0] for p in self.parts.values()])
         n = np.concatenate([normals(*p) for p in self.parts.values()])
         lo, hi = np.array(lo, float), np.array(hi, float)
-        m = ((v > lo - 0.03) & (v < hi + 0.03)).all(1)
+        m = ((v > lo - 0.03) & (v < hi + 0.03)).all(1) & (np.abs(n).sum(1) > 0.5)          # 면에 쓰이지 않은 점은 방향이 없어 그 앞이 모두 살갗으로 읽힌다
         v, n = v[m], n[m]
         size = np.ceil((hi - lo) / CELL).astype(int) + 1
         ax = [lo[i] + CELL * np.arange(size[i]) for i in range(3)]
@@ -302,11 +302,50 @@ def tube_place(p: Panel, fig: Figure) -> np.ndarray:
     return c + r * (np.cos(turn)[:, None] * out + np.sin(turn)[:, None] * side)
 
 
+def coil_place(p: Panel, fig: Figure) -> np.ndarray:
+    """긴 천을 기둥에 감는다. 너비는 여러 번 접어 모아 쥔 채 시작하고, 놓으면 제 무게로 내려앉아 겹친다. x가 감는 쪽, y가 너비다."""
+    r_, d, q = fig.rig["coil"], p.data["wind"], p.points
+    tip = fig.joint(r_["joint"])
+    v = np.concatenate([a[0] for a in fig.parts.values()])
+    v = v[(np.abs(v[:, 2] - tip[2]) < 0.02) & (np.hypot(*(v[:, :2] - tip[:2]).T) < r_["reach"])]
+    if len(v) < 8:
+        raise GarmentError("joint 높이에 감을 몸이 없습니다.", "rig.coil")
+    mid, half = (v[:, :2].max(0) + v[:, :2].min(0)) / 2, (v[:, :2].max(0) - v[:, :2].min(0)) / 2
+    lo, hi = q.min(0), q.max(0)
+    folds, wide = d.get("folds", 4), hi[1] - lo[1]
+    deep = np.sqrt(max((wide / 2 / folds) ** 2 - (d["gather"] / 2 / folds) ** 2, 0))          # 접은 한 겹의 깊이
+    a = np.linspace(0, 2 * np.pi * d["turns"], 721)
+    ring = lambda gap, a, out: np.stack([(half[0] + gap + d.get("step", deep) * a / 2 / np.pi + out) * np.sin(a + start), -(half[1] + gap + d.get("step", deep) * a / 2 / np.pi + out) * np.cos(a + start)], -1)
+    start, long = np.radians(d.get("from", 0)), lambda gap: np.linalg.norm(np.diff(ring(gap, a, deep / 2), axis=0), axis=1)
+    near, far = 0.002, 1.0
+    if long(near).sum() > hi[0] - lo[0]:
+        raise GarmentError(f"{d['turns']}바퀴를 감기에 천이 짧습니다. {long(near).sum() * 100:.0f} cm는 되어야 합니다.", f"panels.{p.name}")
+    for _ in range(40):
+        gap = (near + far) / 2
+        near, far = (gap, far) if long(gap).sum() < hi[0] - lo[0] else (near, gap)
+    at = np.interp(q[:, 0] - lo[0], np.r_[0, np.cumsum(long(near))], a)
+    down, turn = (hi[1] - q[:, 1]) / wide, at / 2 / np.pi
+    sway = d.get("sway", 0) * (np.sin(at + 1) + 0.6 * np.sin(2 * at + 4)) * np.sin(np.pi * down)
+    row = folds * down + d.get("lean", 0) * turn + sway
+    xy = mid + ring(near, at, deep * np.abs(2 * (row % 1) - 1))
+    z = tip[2] + d.get("rise", 0) - d["gather"] * down - d.get("drop", 0) * turn
+    b, n = (np.concatenate(k) for k in zip(*((v, normals(v, t)) for v, t in fig.parts.values())))      # 기둥 밑에서 퍼지는 몸 위로 들어 올려 둔다
+    b = b[(n[:, 2] > 0.25) & (b[:, 2] < tip[2]) & (b[:, 2] > tip[2] - 0.3) & (np.hypot(*(b[:, :2] - tip[:2]).T) < 0.4)]
+    if len(b):
+        far, i = Points(np.c_[b[:, :2], b[:, 0] * 0]).near(np.c_[xy, xy[:, 0] * 0])
+        need = np.where(far < 0.03, b[i, 2] + 0.012 - z, 0)
+        bins = np.round((at - at.min()) / 0.05).astype(int)
+        lift = np.zeros(bins.max() + 1)
+        np.maximum.at(lift, bins, need)
+        z = z + np.interp(at - at.min(), np.arange(len(lift)) * 0.05, np.convolve(np.pad(lift, 4, "edge"), np.ones(9) / 9, "valid"))
+    return np.c_[xy, z]
+
+
 def dress(s: Sewn, fig: Figure) -> np.ndarray:
     """꼭짓점마다 입히기를 시작할 자리."""
     x, count = np.zeros((s.count, 3)), np.zeros(s.count)
     for p, ids in zip(s.panels, s.ids):
-        at = {"fork": fork_place, "trunk": trunk_place, "tube": tube_place}[p.data["on"]](p, fig)
+        at = {"fork": fork_place, "trunk": trunk_place, "tube": tube_place, "coil": coil_place}[p.data["on"]](p, fig)
         if p.mirror:
             at = at * [-1, 1, 1]
         np.add.at(x, ids, at)

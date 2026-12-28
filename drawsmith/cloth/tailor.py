@@ -14,6 +14,7 @@ from .figure import Figure
 from .garment import GarmentError, known, need, read_json
 from .hang import hang
 from .leather import core
+from .strip import strip
 from .tuck import tuck
 from .turn import turn
 from .wear import open_
@@ -24,19 +25,20 @@ STEPS = {"hang": {"held", "free", "girth", "extra", "gap", "cross", "down", "ben
          "fade": {"material", "keep", "base", "areas", "seams", "folds", "grain", "seed"},
          "crease": {"material", "tubes", "stiff", "thick", "soft", "wide", "fold", "straight", "keep", "seed"},
          "turn": {"along", "wide", "from", "angle", "round"},
-         "collar": {"along", "stand", "leaf", "tip", "wide", "spread", "front", "lean", "thick", "stitch", "round", "snap", "material", "thread", "seconds", "seed"},
+         "collar": {"along", "stand", "leaf", "tip", "wide", "spread", "front", "lean", "thick", "stitch", "round", "snap", "material", "like", "thread", "seconds", "seed"},
          "band": {"along", "high", "thick", "rib", "close", "pull", "gap", "stitch", "material", "thread", "seed"},
          "placket": {"panel", "slit", "low", "wide", "thick", "lap", "buttons", "open", "size", "deep", "stitch", "box", "material", "thread", "button"},
+         "strip": {"along", "path", "wide", "out", "thick", "lift", "span", "stitch", "material", "like", "color", "thread", "seed"},
          "tuck": {"into", "full", "high", "fold", "keep", "seed"},
          "core": {"materials", "skin", "core", "worn", "bend", "scuffs", "look", "seed"}}
-NEED = {"hang": ("held", "free"), "fade": (), "crease": ("tubes",), "turn": ("along", "wide", "from"), "collar": ("along", "stand", "leaf"), "band": ("along",), "placket": ("panel", "slit", "low", "buttons"), "tuck": ("into",), "core": ("materials", "skin", "core")}
+NEED = {"hang": ("held", "free"), "fade": (), "crease": ("tubes",), "turn": ("along", "wide", "from"), "collar": ("along", "stand", "leaf"), "band": ("along",), "placket": ("panel", "slit", "low", "buttons"), "strip": ("wide", "material"), "tuck": ("into",), "core": ("materials", "skin", "core")}
 PARTS = {("fade", "seams"): ({"panel", "side", "edge", "high", "at", "wide"}, ("panel", "high")),
          ("fade", "areas"): ({"panel", "side", "high", "across", "edge", "uneven"}, ("panel", "high")),
          ("crease", "tubes"): ({"panels", "along", "side", "acts", "from", "to", "layered"}, ("panels", "along", "acts")),
          ("core", "scuffs"): ({"material", "at", "size", "amount"}, ("at", "size"))}
 ACT = {"flex", "out", "twist", "held", "pull", "bunch", "weight", "times", "vary"}
 BODY = ("hang", "crease", "collar", "band")                                                    # 몸에 부딪히는 일
-CLOTH = ("hang", "fade", "crease", "turn", "collar", "band", "placket", "tuck")                                   # 옷본의 자리를 알아야 하는 일
+CLOTH = ("hang", "fade", "crease", "turn", "collar", "band", "placket", "strip", "tuck")                                   # 옷본의 자리를 알아야 하는 일
 
 
 def check(d) -> dict:
@@ -86,7 +88,7 @@ def tailor(worn, path, body=None, over: list = ()) -> tuple[dict, dict]:
         elif s["do"] in ("crease", "collar", "band"):
             got = {"crease": crease, "collar": collar, "band": band}[s["do"]](w, s, fig)
         else:
-            got = {"fade": fade, "turn": turn, "placket": placket, "core": core}[s["do"]](w, s)
+            got = {"fade": fade, "turn": turn, "placket": placket, "strip": strip, "core": core}[s["do"]](w, s)
         report.append({"do": s["do"], **got})
     for k, v in d.get("look", {}).items():
         if k not in w.materials:

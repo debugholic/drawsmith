@@ -97,10 +97,40 @@ class Reface(unittest.TestCase):
         self.assertLess(np.abs(soft - plain)[ids[48:68]].max(), 1e-9)
         self.assertGreater(np.linalg.norm(soft - plain, axis=1).max(), 0.05)
 
+    def test_eyes_apart_and_sides(self):
+        _, thing = reface.reface(self.mesh, self.thing, {**SPEC, "eyes": {"apart": 0.1, "scale": [1.2, 1.1, 1]}})
+        for a, b in zip(self.thing["eyes"], thing["eyes"]):
+            self.assertAlmostEqual(abs(b["center"][0]) - abs(a["center"][0]), 0.66, places=3)
+            self.assertAlmostEqual(b["radius"] / a["radius"], 1.2, places=3)                       # 눈알은 옆의 배수로 큰다
+        old, new = points(self.mesh), points(reface.reface(self.mesh, self.thing, {**SPEC, "sides": [0.6, 1.0, 0.1]})[0])
+        out, mid = np.abs(old[:, 0]) > 7, (np.abs(old[:, 0]) < 1) & (old[:, 2] < 0)
+        np.testing.assert_allclose((np.abs(old) - np.abs(new))[out, 0], 0.66, atol=0.05)
+        self.assertLess(np.abs(new - old)[mid].max(), 1e-2)
+
+    def test_ridge_rises_on_both_sides_only(self):
+        d = {**SPEC, "ridges": [{"path": [[0.8, -0.6], [0.6, -1.0]], "move": [0, 0, 0.1], "wide": 0.08}]}
+        old, new = points(self.mesh), points(reface.reface(self.mesh, self.thing, d)[0])
+        up = (new - old)[:, 2]
+        for side in (1, -1):
+            here = np.argmin(np.hypot(old[:, 0] - side * 0.7 * 6.6, old[:, 1] + 0.8 * 6.6) - old[:, 2] * 0.1)
+            self.assertGreater(up[here], 0.3)
+        self.assertLess(np.abs(up[(np.abs(old[:, 0]) < 1) & (old[:, 1] < -4)]).max(), 0.05)
+
     def test_skin_and_hair_merge(self):
         _, thing = reface.reface(self.mesh, self.thing, {**SPEC, "skin": {"crease": 0.1}, "hair": {"brows": 0.5}})
         self.assertEqual((thing["skin"], thing["hair"]), ({"like": "tan", "crease": 0.1}, {"brows": 0.5}))
         self.assertEqual(self.thing["skin"], "tan")
+
+    def test_meet_closes_the_gap(self):
+        face = reface.Face(self.mesh, self.thing)
+        d = {"format": reface.FORMAT, "meet": [{"pairs": [[61, 67], [62, 66], [63, 65]], "ends": [48, 54], "drop": 0.02, "gap": 0.002}]}
+        p = np.array(reface.reface(self.mesh, self.thing, d)[0]["vertices"])
+        at = face.enter(p)[face.marks]
+        self.assertLess(np.ptp(at[[61, 62, 63], 1]), 0.02)
+        self.assertLess(np.abs(at[[61, 62, 63], 1] - at[[67, 66, 65], 1] - 0.004).max(), 0.02)
+        for bad in ({"pairs": []}, {"pairs": [[61, 90]]}, {"pairs": [[37, 41]]}):
+            with self.subTest(bad), self.assertRaises(FigureError):
+                reface.reface(self.mesh, self.thing, {**d, "meet": [bad]})
 
     def test_errors(self):
         for d in ({**SPEC, "moves": [{"marks": [30, 40], "move": [0, 0, 0]}]}, {**SPEC, "moves": [{"marks": [0, 90]}]}, {**SPEC, "moves": [{"marks": [0, 17], "each": [[0, 0, 0]]}]}):

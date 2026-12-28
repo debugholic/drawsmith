@@ -9,8 +9,8 @@ from . import shape
 from .skin import noise, ramp
 
 SIZE = 1.556                 # 아래 숫자들을 잰 눈알의 반지름. 다른 크기면 그만큼 늘이고 줄인다
-IRIS = 0.585                 # 홍채 반지름
-DOME = 0.80                  # 각막이 이루는 공의 반지름
+_IRIS = 0.585                # 홍채 반지름
+_DOME = 0.80                 # 각막이 이루는 공의 반지름
 
 
 def look(yaw: float, pitch: float) -> np.ndarray:
@@ -19,9 +19,9 @@ def look(yaw: float, pitch: float) -> np.ndarray:
     return np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]]) @ np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
 
 
-def cornea() -> tuple[np.ndarray, np.ndarray]:
-    """각막의 옆모습: 가운데에서 떨어진 거리마다 앞으로 나온 정도."""
-    r = SIZE
+def cornea(size: float = 1) -> tuple[np.ndarray, np.ndarray]:
+    """각막의 옆모습: 가운데에서 떨어진 거리마다 앞으로 나온 정도. size = 홍채의 배수."""
+    r, IRIS, DOME = SIZE, _IRIS * size, _DOME * size
     rho = np.r_[np.linspace(0, IRIS * 1.25, 90), np.linspace(IRIS * 1.27, r * .999, 50)]
     ball = np.sqrt(np.maximum(r * r - rho ** 2, 0))
     rise = math.sqrt(r * r - IRIS ** 2) - math.sqrt(DOME ** 2 - IRIS ** 2) + np.sqrt(np.maximum(DOME ** 2 - rho ** 2, 0))
@@ -38,11 +38,11 @@ def squint(p: np.ndarray, c: np.ndarray, r: float, upper: float, lower: float) -
     return c + np.stack([d[:, 0], np.cos(a) * y + np.sin(a) * z, np.cos(a) * z - np.sin(a) * y], -1)
 
 
-def fit_lids(p: np.ndarray, c: np.ndarray, r: float, gaze: np.ndarray, skip: np.ndarray) -> np.ndarray:
+def fit_lids(p: np.ndarray, c: np.ndarray, r: float, gaze: np.ndarray, skip: np.ndarray, size: float = 1) -> np.ndarray:
     """눈꺼풀이 눈알 속으로 파고들지 않게 밀어낸다. skip = 밀지 않을 꼭짓점(눈구멍 안쪽)."""
     k, d = r / SIZE, p - c
     far = np.linalg.norm(d, axis=1)
-    rho, high = cornea()
+    rho, high = cornea(size)
     want = k * (.03 + np.interp(np.arccos(np.clip(d @ gaze @ [0, -1, 0] / np.maximum(far, 1e-9), -1, 1)), np.arctan2(rho, high), np.hypot(rho, high)))
     m = (far < want * 1.12) & ~skip
     out = p.copy()
@@ -50,9 +50,14 @@ def fit_lids(p: np.ndarray, c: np.ndarray, r: float, gaze: np.ndarray, skip: np.
     return out
 
 
-def build(c: np.ndarray, r: float, gaze: np.ndarray, around: int = 360) -> list[tuple]:
-    """눈 하나. [(재질, 자리, 네모, 방향, 색, 유리의 비침)]"""
-    rho, outer = cornea()
+def build(c: np.ndarray, r: float, gaze: np.ndarray, around: int = 360, iris: dict | None = None) -> list[tuple]:
+    """눈 하나. [(재질, 자리, 네모, 방향, 색, 유리의 비침)]
+
+    iris = {"size": 홍채의 배수, "pupil": 동공의 배수, "corner": 눈꼬리를 메우는 흰자가 나온 정도(1이 본래, 0이면 없음), "color": [위쪽 색, 아래쪽 색]}. 색이 없으면 실제 갈색 눈이다."""
+    own = iris or {}
+    size = own.get("size", 1)
+    IRIS = _IRIS * size
+    rho, outer = cornea(size)
     th = np.linspace(0, 2 * np.pi, around, endpoint=False)
     ball = np.sqrt(np.maximum(SIZE ** 2 - rho ** 2, 0))
     deep = math.sqrt(SIZE ** 2 - IRIS ** 2) - .045
@@ -68,9 +73,9 @@ def build(c: np.ndarray, r: float, gaze: np.ndarray, around: int = 360) -> list[
     i = np.arange(len(rho) * around).reshape(len(rho), around)
     i = np.c_[i, i[:, :1]]
     q = np.stack([i[1:, :-1], i[1:, 1:], i[:-1, 1:], i[:-1, :-1]], -1).reshape(-1, 4)      # 바깥에서 보아 반시계
-    white, iris = spun(inner), colors(spun(inner), np.repeat(rho, around), np.tile(th, len(rho)))
+    white, iris = spun(inner), colors(spun(inner), np.repeat(rho, around) / size, np.tile(th, len(rho)), own)
     side = np.sign(c[0]) or 1.0
-    fill = white / np.linalg.norm(white, axis=1, keepdims=True) * SIZE * .985 + [side * .20, -.02, 0]      # 눈꼬리의 빈틈을 메우는 흰자
+    fill = white / np.linalg.norm(white, axis=1, keepdims=True) * SIZE * .985 + [side * .20 * own.get("corner", 1), -.02 * own.get("corner", 1), 0]      # 눈꼬리의 빈틈을 메우는 흰자
     corner = q[(fill[q, 0] * side).min(1) > .74 * SIZE]
 
     def put(v, turn=True):
@@ -83,14 +88,20 @@ def build(c: np.ndarray, r: float, gaze: np.ndarray, around: int = 360) -> list[
     return out
 
 
-def colors(p, rho, angle):
+def colors(p, rho, angle, own: dict):
+    IRIS = _IRIS
+
     def blend(w, a, b):
         return a + np.clip(w, 0, 1)[:, None] * (np.array(b) - a)
     fiber = noise(np.stack([np.cos(angle) * 9, np.sin(angle) * 9, rho * 5], -1) + 40, 4, 3)
     iris = blend(ramp(fiber, -.35, .35), np.array([[.026, .011, .005]]), [.150, .066, .026])
     iris = blend(ramp(rho, IRIS * .62, IRIS * .36) * .75, iris, [.012, .005, .003])
     iris = blend(ramp(rho, IRIS * .80, IRIS), iris, [.008, .006, .005])
-    iris = blend(ramp(rho, .215, .185), iris, [.0008] * 3)
+    if "color" in own:                                                       # 위에서 아래로 밝아지는 고른 색. 결은 옅게만 남긴다
+        top, low = np.array(own["color"], float)
+        iris = blend(ramp(np.sin(angle) * rho / IRIS, .45, -.75), top[None], low) * (1 + .12 * fiber)[:, None]
+        iris = blend(ramp(rho, IRIS * .84, IRIS * .97), iris, top * .35)
+    iris = blend(ramp(rho, .215 * own.get("pupil", 1), .185 * own.get("pupil", 1)), iris, np.array(own["color"][0]) * .12 if "color" in own else [.0008] * 3)
     white = blend(ramp(-p[:, 1], SIZE * .85, 0), np.array([[.56, .50, .43]]), [.50, .33, .26])
     veins = ramp(np.abs(noise(p * 2.6 + noise(p * 2, 2, 6)[:, None], 4, 5)), .03, 0) * (.05 + .5 * ramp(-p[:, 1], SIZE * .85, SIZE * .2))
     return blend(ramp(rho, IRIS * .94, IRIS * 1.10), iris, blend(veins, white, [.42, .09, .06]))

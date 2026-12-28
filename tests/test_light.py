@@ -10,7 +10,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import building, eyes, face, facade, finish, form, hair, image, locks, scene as S, shape, skin, stroke, town, tree
+from drawsmith.light import body, building, eyes, face, facade, finish, form, hair, image, locks, scene as S, shape, skin, stroke, town, tree
 from drawsmith.light.engine import Light as Engine, LightError, Points, gather
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
@@ -226,7 +226,7 @@ class Light(unittest.TestCase):
     def test_cover_splits_at_the_bone_line(self):
         s = S.Scene(self.scene())
         from drawsmith.light import body
-        out, _ = body.build(s.mesh("ball.json"), s.d["things"][1], "")
+        out, *_ = body.build(s.mesh("ball.json"), s.d["things"][1], "")
         self.assertEqual(set(out), {"skin", "shorts"})
         self.assertGreater(out["skin"][0][..., 2].min(), -0.06)
         self.assertLess(out["shorts"][0][..., 2].max(), 0.06)
@@ -257,6 +257,21 @@ class Light(unittest.TestCase):
         self.assertAlmostEqual(math.degrees(math.atan2(-front[0], -front[1])), 20, delta=0.5)
         out = (parts[2][3] * (clear - c)).sum(1)
         self.assertGreater(out.min(), 0)
+
+    def test_iris_size_and_color(self):
+        c, r, gaze = np.array([3.0, 0, 0]), 1.2, eyes.look(0, 0)
+        wide = lambda **iris: max(np.linalg.norm(v[(t[:, 2] > t[:, 0] * 2)][:, [0, 2]] - [3, 0], axis=1).max(initial=0) for _, v, _, _, t, _ in eyes.build(c, r, gaze, iris={"color": [[0.02, 0.05, 0.4], [0.05, 0.1, 0.8]], **iris}))
+        self.assertGreater(wide(size=1.3), wide() * 1.2)
+
+    def test_posed_turns_faces_and_strands(self):
+        tri = np.random.default_rng(1).random((4, 3, 3)).astype("f4")
+        r, by = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1.0]]), np.array([1, 2, 3.0])
+        faces, strands, _ = body.posed({"a": (tri, 0, np.ones((4, 18), "f4"))}, {"h": np.ones((2, 8), "f4")}, {}, {"turn": r.tolist(), "move": by.tolist()}, "t")
+        np.testing.assert_allclose(faces["a"][0], tri @ r.T + by, atol=1e-6)
+        np.testing.assert_allclose(faces["a"][2][0, :3], r @ np.ones(3), atol=1e-6)
+        np.testing.assert_allclose(strands["h"][0, :3], r @ np.ones(3) + by, atol=1e-6)
+        with self.assertRaises(LightError):
+            body.posed({}, {}, {}, {"turn": [[1, 1, 0], [0, 1, 0], [0, 0, 1]], "move": [0, 0, 0]}, "t")
 
     def test_lids_stay_outside_the_eye(self):
         r, d = np.random.default_rng(5), np.random.default_rng(6).normal(size=(500, 3))
@@ -399,6 +414,96 @@ class Light(unittest.TestCase):
         root, _, path, _, long, how = grown.strokes()
         self.assertEqual(len(root), 4)
         np.testing.assert_allclose(np.linalg.norm(np.diff(path, axis=1), axis=2).sum(1), long, rtol=.02)
+
+    def test_solid_tresses(self):
+        p = np.concatenate([t[1] for t in self.grow(solid=1.5, broad=.4)[1].tresses()]).reshape(-1, locks.TRESS[0], sum(locks.TRESS[1:]), 3)
+        wide = np.linalg.norm(p[:, :, 0] - p[:, :, locks.TRESS[1]], axis=2)        # 가닥마다 마디의 폭
+        self.assertGreater(len(wide), 100)
+        self.assertLess(wide[:, -1].max(), .05)                                    # 끝은 뾰족하다
+        self.assertTrue((wide[:, 0] < wide.max(1)).all())                          # 뿌리는 좁다
+        self.assertAlmostEqual(np.median(wide.max(1)), .8, delta=.2)         # broad는 반폭이다
+        self.assertGreater(np.percentile(wide.max(1), 95), 2.2 * np.percentile(wide.max(1), 5))
+        names = {t[0] for t in self.grow(solid=1.5)[1].tresses()}
+        self.assertEqual(names, {f"tress{k}" for k in range(4)})
+
+    def test_a_lone_stroke_keeps_its_way(self):
+        """둘레와 맞서는 획은 alone이면 제 길로 간다."""
+        up = [{"path": [[a, 40, 0], [a, 55, 2], [a, 75, 3]]} for a in (-20, 20)]
+        down = {"path": [[0, 40, 0], [0, 38, 1.5], [0, 10, 1]]}
+
+        def off(**more):
+            """끝이 획의 끝에서 벗어난 거리."""
+            grown = self.grow(strokes=[*up, {**down, **more}], bundles=[[5, 1, 0], [2, 1, 0]], thin=0)[1]
+            p = grown.lines(1500)[0][grown.of == 2]
+            root, _, path, *_ = grown.strokes()
+            return np.linalg.norm(p[:, -1] - p[:, 0] - path[2, -1], axis=1).mean()
+        self.assertLess(off(alone=1), off() - .1)
+
+    FLOW = {"from": [180, 60], "size": [[0, 30, 4, 1], [180, 30, 8, 1]]}
+
+    def test_flow_becomes_strokes(self):
+        d = {k: v for k, v in self.LOCKS.items() if k != "strokes"}
+        way = lambda s, k: locks.toward(*np.array(s["path"])[k, :2])
+        a = locks.check({**d, "flow": self.FLOW}, "locks")["strokes"]
+        self.assertEqual(a, locks.check({**d, "flow": self.FLOW}, "locks")["strokes"])
+        crown = locks.toward(180., 60.)
+        self.assertGreater(np.mean([way(s, 0) @ crown > way(s, -1) @ crown for s in a]), .97)          # 가마에서 멀어진다
+        long = lambda pick: np.mean([np.arccos(np.clip(way(s, 0) @ way(s, -1), -1, 1)) for s in a if pick(way(s, 0))])
+        self.assertGreater(long(lambda w: w[1] > .5), 1.4 * long(lambda w: w[1] < -.5))                 # 길이는 size를 따라 이어진다
+        swept = locks.check({**d, "flow": {**self.FLOW, "ways": [{"at": [0, 30], "to": [-1, 0, 0], "pull": 4}]}}, "locks")["strokes"]
+        self.assertLess(np.mean([(way(s, -1) - way(s, 0))[0] for s in swept if way(s, 0)[1] < -.6]), -.15)
+        self.assertEqual(len(locks.check({**self.LOCKS, "flow": self.FLOW}, "locks")["strokes"]), len(a) + 3)
+        self.grow(flow=self.FLOW, strokes=[])[1].tresses()
+        for bad in ({"from": [180, 60]}, {**self.FLOW, "size": [[0, 30, 4]]}, {**self.FLOW, "ways": [{"at": [0, 0]}]}, {**self.FLOW, "gap": 0}, {**self.FLOW, "more": 1}):
+            with self.assertRaises(LightError):
+                locks.check({**d, "flow": bad}, "locks")
+
+    BEARD = {"line": [[0, -60], [90, -60], [180, -60]], "under": [[0, 0], [80, 10], [95, -80], [180, -80]], "holes": [[0, -20, 15, 5]], "strokes": [],
+             "flow": {"from": [0, 85], "size": [[0, -20, 1, .3, 1], [0, -50, .5, .3, 5]]}}
+
+    def test_a_beard_grows_between_two_lines(self):
+        """under 위와 holes 안에는 나지 않고, 안쪽에 겉이 하나 더 있어도 바깥 살에만 난다."""
+        out, inner = ball(48, 80, 10.0), ball(48, 80, 7.0)
+        p = np.array(out["vertices"] + inner["vertices"])[:, [0, 2, 1]] * [1, -1, 1]
+        q = np.array([[k + n for k in (f if len(f) == 4 else [*f, f[-1]])] for n, m in ((0, out), (len(out["vertices"]), inner)) for f in m["faces"]])
+        g = locks.Locks(p, shape.unit(p), q, [0, 0, 0], locks.check({**self.LOCKS, **self.BEARD}, "locks"))
+        x = g.lines(3000)[0]
+        root = x[:, 0]
+        self.assertGreater(np.linalg.norm(root, axis=1).min(), 9.5)
+        around, up = np.degrees(np.arctan2(root[:, 0], -root[:, 1])), np.degrees(np.arcsin(root[:, 2] / np.linalg.norm(root, axis=1)))
+        self.assertLess(np.percentile(up, 99), 14)
+        self.assertLess(np.abs(around).max(), 105)
+        self.assertLess(((around / 15) ** 2 + ((up + 20) / 5) ** 2 < .4).mean(), .002)                  # 입술 자리는 빈다
+        long = np.linalg.norm(np.diff(x, axis=1), axis=2).sum(1)
+        self.assertGreater(long[(up < -45) & (np.abs(around) < 30)].mean(), 1.5 * long[(up > -15) & (np.abs(around) < 30)].mean())    # 늘어지는 길이도 자리마다 다르다
+        for bad in ({"under": [[0, 0]]}, {"under": [[-180, 0], [180, 0]]}, {"holes": [[0, 0, 5]]}, {"holes": 3}):
+            with self.assertRaises(LightError):
+                locks.check({**self.LOCKS, **self.BEARD, **bad}, "locks")
+
+    def test_tresses_stay_narrow(self):
+        t = self.grow(solid=6, broad=.2)[1].tresses()
+        v = np.concatenate([x[1] for x in t]).reshape(-1, locks.TRESS[0], sum(locks.TRESS[1:]), 3)
+        self.assertLess(np.linalg.norm(v[:, :, 0] - v[:, :, locks.TRESS[1]], axis=-1).max(), .2 * 2 * 2.1)
+
+    def test_tresses_lead_the_brush(self):
+        """빚은 다발은 올처럼 결이 가는 쪽을 남긴다. 돌려 세워도 따라 돈다."""
+        from drawsmith.light import body
+        thing = {"unit": .1, "locks": {**self.LOCKS, "solid": 1, "density": 1}}
+        faces, _, lies = body.build(ball(24, 32), thing, "")
+        for k, v in lies.items():
+            self.assertEqual(len(v), len(faces[k][0]))
+            np.testing.assert_allclose(v[:, :3], faces[k][0].mean(1), atol=1e-6)
+        r = np.array([[0., -1, 0], [1, 0, 0], [0, 0, 1]])
+        turned = body.posed(faces, {}, lies, {"turn": r.tolist(), "move": [0, 0, 1]}, "")[2]
+        np.testing.assert_allclose(turned["tress0"][:, 3:6], lies["tress0"][:, 3:6] @ r.T, atol=1e-5)
+        self.assertEqual(body.build(ball(24, 32), {**thing, "locks": self.LOCKS}, "")[2], {})
+
+    def test_the_hairline_thins_out(self):
+        up = lambda g: np.degrees(np.arcsin(g.root[:, 2] / np.linalg.norm(g.root, axis=1)))
+        near = lambda g: ((up(g) > 20) & (up(g) < 27)).mean()                      # 선에서 1.2cm 안쪽
+        hard, soft = (self.grow(ragged=0, sparse=k, density=30)[1] for k in (.3, 3))
+        self.assertLess(near(soft), .75 * near(hard))
+        self.assertLess(abs((up(soft) > 50).mean() / (up(hard) > 50).mean() - 1), .25)     # 안쪽은 그대로다
 
     def test_wind_water_curl_and_fill(self):
         still, dry = self.grow()

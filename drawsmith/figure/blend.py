@@ -17,6 +17,10 @@
      "join": {"to": "body.npz", "unit": 1, "within": [138, 161], "band": [152, 159], "lean": 0.4, "center": [0, 0], "size": 1, "cut": 150},
      "thing": {"skin": "tan"}}
 
+여러 사람이 함께 딛는 기본은 따로 적어 두고 "on"으로 가리킨다. 기본의 want에 이 사람의 want를 더하고, 나머지 항목은 이 사람의 것이 앞선다:
+    {"format": "drawsmith.blend/1", "on": "basic.json", "want": {"폭": 0.6}, "seed": 11}
+"rulers"는 바탕 파일에 더할 자({"rulers": {...}}), "reface"는 다 푼 모양을 끝으로 다듬을 얼굴 고침 파일(drawsmith.reface/1)이다.
+
 want의 수는 표준편차다. 0은 보통, 1은 여섯 가운데 하나쯤, 2는 드문 생김새다. 적지 않은 자는 seed의 개성을 따른다.
 """
 from __future__ import annotations
@@ -30,7 +34,9 @@ MOULD, FORMAT = "drawsmith.mould/1", "drawsmith.blend/1"
 HOLD = 0.0525                 # 바람을 곧이곧대로 맞추지 않고 이만큼 늦춘다. 서로 어긋나는 바람에서 결이 튀지 않는다
 LIMIT = 2.4                   # 결 하나가 갈 수 있는 끝(표준편차)
 FAR = 0.5                     # 바란 값에서 이만큼 넘게 벗어나면 알린다(표준편차)
-KEYS = {"format", "mould", "want", "seed", "own", "nudge", "join", "thing", "name", "note"}
+ALIKE = 0.4                   # 두 생김새의 자가 이보다 가까우면 거의 같다고 본다(표준편차)
+WIDEST = 2.2                  # 기본과 사람의 바람을 더한 값의 끝(표준편차). 기본에 없는 자는 적은 그대로 둔다
+KEYS = {"format", "on", "rulers", "reface", "mould", "want", "seed", "own", "nudge", "join", "thing", "name", "note"}
 
 
 class BlendError(Exception):
@@ -51,6 +57,26 @@ def read(path, form: str) -> dict:
     return d
 
 
+def person(path) -> dict:
+    """생김새 파일. on이 있으면 기본 위에 얹어 하나로 만들고, 그 안의 파일 이름은 적힌 폴더에서 찾은 자리로 바꾼다."""
+    path = Path(path)
+    d = read(path, FORMAT)
+    if lost := sorted(set(d) - KEYS):
+        raise BlendError(f"모르는 항목: {', '.join(lost)}", str(path))
+    d = {k: str((path.parent / Path(v).expanduser()).resolve()) if k in ("on", "rulers", "reface", "mould") else v for k, v in d.items()}
+    if "join" in d:
+        d["join"] = {**d["join"], **({"to": str((path.parent / Path(d["join"]["to"]).expanduser()).resolve())} if "to" in d["join"] else {})}
+    if "on" not in d:
+        return d
+    base = read(d["on"], FORMAT)
+    if "on" in base:
+        raise BlendError("기본이 또 다른 기본을 딛을 수 없습니다.", d["on"])
+    base, mine = person(d.pop("on")), d.get("want", {})
+    ours = base.get("want", {})
+    want = {**mine, **{k: float(np.clip(v + mine.get(k, 0), -WIDEST, WIDEST)) for k, v in ours.items()}}
+    return {**base, **d, "want": want, "thing": {**base.get("thing", {}), **d.get("thing", {})}}
+
+
 def spans(rows) -> np.ndarray:
     return np.concatenate([np.arange(a, b) for a, b in rows])
 
@@ -61,9 +87,14 @@ def ease(x, a, b):
 
 
 class Mould:
-    def __init__(self, path):
+    def __init__(self, path, more=None):
         path = Path(path)
         self.d = d = read(path, MOULD)
+        if more:
+            try:
+                d["rulers"] = {**d["rulers"], **json.loads(Path(more).read_text(encoding="utf-8"))["rulers"]}
+            except (OSError, KeyError, ValueError) as exc:
+                raise BlendError(f"더할 자를 읽을 수 없습니다: {exc}", str(more)) from None
         try:
             z = np.load(path.parent / d["shapes"])
             self.rest, self.quads, self.ways = z["V"].astype(float), z["Q"].astype(int), z["ID"]
@@ -163,12 +194,10 @@ def join(v: np.ndarray, d: dict, folder: Path) -> np.ndarray:
 def blend(path) -> tuple[dict, dict, dict]:
     """(메시, 장면에 놓을 항목, 잰 값)."""
     path = Path(path)
-    d = read(path, FORMAT)
-    if lost := sorted(set(d) - KEYS):
-        raise BlendError(f"모르는 항목: {', '.join(lost)}", str(path))
+    d = person(path)
     if "mould" not in d:
         raise BlendError("바탕 파일이 있어야 합니다.", "mould")
-    m = Mould(path.parent / d["mould"])
+    m = Mould(d["mould"], d.get("rulers"))
     want = d.get("want", {})
     v = m.shape(m.solve(want, d.get("seed", 0), d.get("own", 0.45)))
     got = m.measure(v)
@@ -197,12 +226,37 @@ def blend(path) -> tuple[dict, dict, dict]:
     thing = {"use": "mesh", "marks": [at[int(x)] for x in m.marks],
              **({"eyes": [{"center": (c * scale + move).round(4).tolist(), "radius": round(r * scale, 4)} for c, r in eyes]} if eyes else {}),
              **({"flesh": names[1:]} if inner else {}), **m.d.get("thing", {}), **d.get("thing", {})}
+    if "reface" in d:
+        from . import reface
+        from .figure import FigureError
+        try:
+            mesh, thing = reface.reface(mesh, thing, reface.check(reface.read(d["reface"]), d["reface"]))
+        except FigureError as exc:
+            raise BlendError(str(exc), "reface") from None
     return mesh, thing, {"got": got, "missed": {k: [want[k], got[k]] for k in want if abs(want[k] - got[k]) > FAR}}
 
 
-def run(path, out) -> dict:
+def beside(path, others) -> dict:
+    """같은 자로 잰 다른 생김새와 얼마나 떨어져 있는가. apart = 자마다의 차이(표준편차)의 제곱평균, alike = 거의 같은 자."""
+    path = Path(path)
+    d = person(path)
+    m = Mould(d["mould"], d.get("rulers"))
+
+    def told(f):
+        q = person(f)
+        return m.measure(m.shape(m.solve(q.get("want", {}), q.get("seed", 0), q.get("own", 0.45))))
+    mine, out = told(path), {}
+    for f in map(Path, others):
+        gap = {k: abs(v - mine[k]) for k, v in told(f).items()}
+        out[str(f)] = {"apart": round(float(np.sqrt(np.mean([g * g for g in gap.values()]))), 2), "alike": [k for k, g in sorted(gap.items(), key=lambda r: r[1]) if g < ALIKE]}
+    return out
+
+
+def run(path, out, others=()) -> dict:
     """메시는 out에, 장면 파일의 things에 그대로 넣을 항목은 곁의 .thing.json에 남긴다."""
     mesh, thing, info = blend(path)
+    if others:
+        info["beside"] = beside(path, others)
     out = Path(out)
     out.write_text(json.dumps(mesh), encoding="utf-8")
     side = out.with_suffix(".thing.json")

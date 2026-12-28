@@ -1,4 +1,4 @@
-"""네 가지 짓는 법으로 만든 사물 (ARCHITECTURE.md D-38)."""
+"""여섯 가지 짓는 법으로 만든 사물 (ARCHITECTURE.md D-38)."""
 from __future__ import annotations
 
 import json
@@ -96,6 +96,78 @@ class Colors(unittest.TestCase):
         self.assertLessEqual(v.max(), 1 + 1e-12)
 
 
+class Nap(unittest.TestCase):
+    def test_nap_lies_along_the_length(self):
+        part = {"make": "tube", "material": "fur", "path": [[0, 0, 0], [0, 0, 10]], "size": [[0, 2, 2], [1, 2, 2]], "nap": "length"}
+        lies: dict = {}
+        with_nap = thing.shapes({"parts": [part]}, "t", lies)
+        go = lies["fur"][:, 3:6]
+        side = np.abs(with_nap["fur"][0][:, :, :2]).max((1, 2)) > 0.005
+        self.assertGreater(np.median(np.abs(go[side, 2]) / np.linalg.norm(go[side], axis=1)), 0.95)
+        bare = thing.shapes({"parts": [{k: v for k, v in part.items() if k != "nap"}]}, "t")
+        np.testing.assert_array_equal(with_nap["fur"][0], bare["fur"][0])                          # 모양은 그대로다
+
+
+class Gather(unittest.TestCase):
+    def setUp(self):
+        a = np.linspace(-1.2, 1.2, 13)
+        self.part = {"make": "gather", "inner": np.stack([np.sin(a), 0 * a, np.cos(a)], 1).tolist(), "outer": np.stack([10 * np.sin(a), 0 * a, 10 * np.cos(a)], 1).tolist(),
+                     "out": [0, -1, 0], "folds": 6, "lift": 1, "deep": 1, "sink": 2}
+
+    def test_folds_rise_and_end_inside(self):
+        v = made(self.part)[0].reshape(-1, 3)
+        far = np.hypot(v[:, 0], v[:, 2])
+        self.assertLess(v[(far > 4) & (far < 6), 1].max(), 0)                                      # 가운데는 모두 솟고
+        self.assertGreater(v[far > 9.5, 1].min(), 0)                                               # 바깥 끝은 밑으로 들어간다
+
+    def test_as_many_ridges_as_written(self):
+        for folds, want in ((6, 6), ([1.4, 0.6, 1.2, 0.8], 4)):
+            rows = thing.gather({**self.part, "folds": folds, "sink": 0}, 0.03)[0][0]
+            y = -rows[len(rows) // 4, 8:-8, 1]
+            y = np.convolve(y, np.ones(15) / 15, "valid")
+            low = (y[1:-1] < y[:-2]) & (y[1:-1] <= y[2:])
+            deep = [i for i in np.flatnonzero(low) if y[max(i - 40, 0):i + 40].max() - y[i + 1] > 0.15]
+            self.assertEqual(len(deep), want - 1, folds)
+
+    def test_loops_must_match(self):
+        with self.assertRaises(LightError):
+            made({**self.part, "inner": self.part["inner"][:-1]})
+
+
+class Flow(unittest.TestCase):
+    ROWS = [{"at": [0, 0, 10], "size": [4, 4]}, {"at": [0, 0, 5], "size": [5, 5]}, {"at": [0, 6, 0], "size": [6, 6]}]
+
+    def rows(self, **more) -> np.ndarray:
+        return thing.flow({"make": "flow", "rows": self.ROWS, "folds": 6, "deep": [[0, 0], [1, 0]], **more}, 0.1)[0][0]
+
+    def test_passes_the_written_rows(self):
+        p = self.rows()
+        np.testing.assert_allclose(np.hypot(p[0, :, 0], p[0, :, 1]), 4, atol=0.01)
+        np.testing.assert_allclose(np.hypot(p[-1, :, 0], p[-1, :, 1] - 6), 6, atol=0.01)
+        np.testing.assert_allclose(p[:, 0], p[:, -1])                                              # 한 바퀴 돌면 이어진다
+        far = np.hypot(*self.rows(deep=[[0, 1], [1, 1]])[0, :, :2].T)
+        self.assertLess(far.min(), 3.5)                                                            # 골은 안으로 패고
+        self.assertLess(far.max(), 4.05)                                                           # 등은 적은 줄을 넘지 않는다
+
+    def test_hem_and_tips(self):
+        high = self.rows(hem=[[0, 0.5], [0.5, 1], [1, 0.5]])[-1, :, 2]
+        self.assertGreater(high[0], high[len(high) // 2] + 3)
+        end = self.rows(tips=[0.5, 0.2])[-1, :, 2]
+        low = (end[1:-1] < end[:-2]) & (end[1:-1] <= end[2:])
+        self.assertEqual(int(low.sum()), 6)                                                        # 주름마다 뾰족한 끝 하나
+
+    def test_around_folds_run_sideways(self):
+        p = self.rows(deep=[[0, 1], [1, 1]], around=True, folds=3)
+        far = np.hypot(p[0, :, 0], p[0, :, 1])                                                     # 첫 줄은 위에서 아래로 간다
+        self.assertGreater(np.abs(np.diff(p[0, :, 2])).sum(), 8)
+        self.assertGreater(np.ptp(far - np.linspace(far[0], far[-1], len(far))), 0.3)
+
+    def test_errors(self):
+        for more in ({"rows": self.ROWS[:1]}, {"rows": [{"at": [0, 0, 1], "size": [1, 1], "wide": 2}, self.ROWS[1]]}):
+            with self.assertRaises(LightError):
+                made({"make": "flow", "rows": self.ROWS, **more})
+
+
 class Files(unittest.TestCase):
     def test_errors_name_the_place(self):
         for part, where in (({"make": "blob"}, "parts[0]"), ({"make": "turn"}, "parts[0].line"), ({"make": "box", "size": [1, 2]}, "parts[0]"),
@@ -119,6 +191,28 @@ class Files(unittest.TestCase):
             shares, names = s.shares(w, h, camera, 4)
             self.assertEqual(names, ["glaze"])
             self.assertGreater(shares[20, 20, 0], 0.99)
+
+    def test_cut(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "a.json").write_text(json.dumps({"format": thing.FORMAT, "unit": 1, "materials": {"glaze": {}, "rim": {}},
+                                                 "parts": [{"material": "glaze", **CLOSED["tube"]}, {"material": "rim", **CLOSED["tube"], "at": [9, 0, 0]}]}))
+
+            def left(*cut):
+                scene = {"format": "drawsmith.scene/1", "size": [40, 40], "camera": {"at": [0, -9, 1], "look": [0, 0, 1], "view": 20}, "sky": {"even": 1},
+                         "things": [{"use": "object", "file": "a.json"}], "cut": list(cut)}
+                (d / "s.json").write_text(json.dumps(scene))
+                s = Scene(d / "s.json")
+                s.load()
+                return {m: v[0] for i in s.made for part in s.made[i][0] for m, v in part.items() if not isinstance(v, np.ndarray)}
+
+            half = left({"part": "gl*", "at": [0, 0, 1], "off": [0, 0, -1]})
+            self.assertGreater(half["glaze"].mean(1)[:, 2].min(), 0.99)
+            self.assertLess(half["rim"].mean(1)[:, 2].min(), 0.2)
+            self.assertNotIn("rim", left({"part": "rim"}))
+            for bad in ({"part": "cup"}, {"part": "rim", "at": [0, 0, 0]}, {"part": "rim", "much": 1}):
+                with self.assertRaises(LightError):
+                    left(bad)
 
 
 if __name__ == "__main__":

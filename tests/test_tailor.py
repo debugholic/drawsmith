@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from drawsmith.cloth import tailor
+from drawsmith.cloth.collar import Skin
 from drawsmith.cloth.crease import crease
 from drawsmith.cloth.fade import fade
 from drawsmith.cloth.garment import GarmentError
@@ -242,6 +243,13 @@ class Tailor(unittest.TestCase):
         self.assertLess(out["steps"][0]["high"], 45)                         # 접혀 내려온다. 접히지 않으면 60을 넘는다
         self.assertTrue(len(z["ends:thread-gold"]))
 
+    def test_collar_can_carry_its_own_name(self):
+        code, out, z = self.tailor("open", steps(COLLAR | {"material": "leaf", "like": "fabric"}), *self.on())
+        self.assertEqual(code, 0, out)
+        self.assertGreater(len(z["tri:leaf"]), 1000)
+        self.assertEqual(len(z["tri:fabric"]), len(np.load(self.dir / "open.npz")["tri:fabric"]))
+        self.assertEqual(self.tailor("open", steps(COLLAR | {"material": "leaf"}), *self.on())[0], 1)
+
     def test_collar_needs_an_open_front(self):
         code, out, _ = self.tailor("knit", steps(COLLAR), *self.on())
         self.assertEqual((code, out["where"]), (1, "along"))
@@ -266,6 +274,30 @@ class Tailor(unittest.TestCase):
         self.assertEqual(self.tailor("henley", steps(BAND))[1]["where"], "--on")
         self.assertEqual(self.tailor("henley", steps({**PLACKET, "slit": "gap"}))[1]["where"], "placket.slit")
         self.assertEqual(self.tailor("henley", steps({**BAND, "material": "silk"}), *self.on())[1]["where"], "band.material")
+
+    def test_strip_lies_on_the_cloth_and_the_next_one_on_it(self):
+        band = {"do": "strip", "along": ["front.neck", "front.open"], "wide": 0.03, "material": "band", "color": [0.4, 0.1, 0.1]}
+        strap = {"do": "strip", "path": [[0.125, -0.05, 1.4], [0.09, -0.1, 1.25], [0.04, -0.13, 1.1]], "wide": 0.04, "material": "strap", "lift": 0.002}
+        w = Worn(dict(np.load(self.dir / "open.npz")))
+        around = 0.42 / np.pi                                                 # 떨어진 모양은 컴퓨터마다 조금 달라, 옷본을 둥근 통에 그대로 두른다
+        u, high = w.sheet[..., 0].ravel(), w.sheet[..., 1].ravel()
+        part = np.repeat(w.part, 3)
+        u, front = np.where(part == w.panels.index("front~"), -u, u), np.where(part == w.panels.index("back"), 1, -1)
+        w.x[w.t.ravel()] = np.stack([around * np.sin(u / around), front * around * np.cos(u / around), high], 1)
+        np.savez(self.dir / "round.npz", **{**w.arrays, "drape_x": np.float32(w.x)})
+        code, out, z = self.tailor("round", steps(band, strap))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(str(z["materials"]))["band"]["color"], [0.4, 0.1, 0.1])
+        cloth = Skin(w.x, w.normals, 8)
+        for name in ("band", "strap"):
+            p, n = z[f"tri:{name}"].reshape(-1, 3).astype(float), z[f"round:{name}"][:, :9].reshape(-1, 3)
+            m, far = cloth.above(p)
+            top = (m * n).sum(1) > .8                                         # 겉쪽 면은 천 위에 있고 멀리 뜨지 않는다
+            self.assertGreater(np.percentile(far[top], 1), .001)
+            self.assertLess(np.percentile(far[top], 95), .015)
+        self.assertEqual(self.tailor("round", steps({**band, "along": ["front.none"]}))[1]["where"], "strip.along")
+        self.assertEqual(self.tailor("round", steps({**band, "path": strap["path"]}))[1]["where"], "strip")
+        self.assertEqual(self.tailor("round", steps({**band, "like": "silk"}))[1]["where"], "strip.like")
 
     def test_tucked_cloth_goes_inside_and_blouses_over(self):
         a = np.linspace(0, 2 * np.pi, 120, endpoint=False)

@@ -26,6 +26,7 @@ class Worn:
         self.arrays = {k: z[k] for k in (z.files if hasattr(z, "files") else z)}
         self.materials = json.loads(str(self.arrays["materials"]))
         self.tops = []                                                       # 앞트임 띠의 위 끝. 목둘레 띠가 그 앞 끝까지 이어진다
+        self.laid = []                                                       # 얹은 띠의 (겉면의 점, 방향). 다음 띠는 그 위에 얹힌다
         if "sewn" not in self.arrays:                                        # 옷본 없이 지은 신발이나 벨트. 색만 고칠 수 있다
             self.panels, self.edges = [], {}
             return
