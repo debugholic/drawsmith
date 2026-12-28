@@ -174,6 +174,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--points", metavar="이음점파일", help="손가락마다 끝과 뿌리의 자리를 남긴다. 비례 파일의 joints에 적는다 (D-40)")
     s.add_argument("-o", "--out", required=True, metavar="사물파일", help="장면에 object로 놓는다")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("hold", help="손이 자루를 감아쥐도록 손가락과 팔의 자세를 푼다 (D-55)")
+    s.add_argument("pack", metavar="꾸러미폴더")
+    s.add_argument("pose", metavar="자세파일")
+    s.add_argument("--with", dest="spec", required=True, metavar="쥐기파일", help="drawsmith.hold/1")
+    s.add_argument("--muscle", type=float, metavar="값")
+    s.add_argument("--fat", type=float, metavar="값")
+    s.add_argument("-o", "--out", required=True, metavar="새자세파일", help="figure에 넘긴다")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("reface", help="장면에 있는 얼굴의 기준점을 옮겨 새 얼굴로 고친다 (D-41)")
     s.add_argument("scene", metavar="장면파일")
     s.add_argument("--with", dest="spec", required=True, metavar="고침파일", help="drawsmith.reface/1")
@@ -517,6 +525,23 @@ def _run_nails(args) -> int:
         for h in info["hands"]:
             print("손끝마디의 너비: " + ", ".join(f"{w:g}" for w in h["widths"]))
         print(f"nails: {info['count']}개 → {info['out']}")
+    return 0
+
+
+def _run_hold(args) -> int:
+    """자루를 쥔 자세 (D-55). 풀었으면 0, 파일이나 값이 잘못이면 1."""
+    from drawsmith.figure import hold
+    from drawsmith.figure.figure import FigureError
+    from drawsmith.skeleton.schema import SkeletonError
+
+    try:
+        info = hold.run(args.pack, args.pose, args.spec, args.out, args.muscle, args.fat)
+    except (FigureError, SkeletonError) as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "hold", **info}, ensure_ascii=False))
+    else:
+        print(f"hold: 살에 눌린 깊이 {info['deep']:g}cm, 놓일 자리와 {info['off']:g}cm·{info['angle']:g}° 차이, 손목 {info['wrist']} → {info['out']}")
     return 0
 
 
@@ -1416,6 +1441,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_blend(args)
     if args.command == "nails":
         return _run_nails(args)
+    if args.command == "hold":
+        return _run_hold(args)
     if args.command == "reface":
         return _run_reface(args)
     if args.command in ("resize", "gauge"):
