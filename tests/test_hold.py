@@ -18,7 +18,7 @@ SPEC = {
     "fingers": [{"bones": [f"f{k}{j}" for j in range(3)], "values": [f"v{k}{j}" for j in range(3)], "spread": f"s{k}", "thick": THICK} for k in range(4)],
     "thumb": {"bones": ["t0", "t1", "t2"], "values": ["u0", "u1", "u2"], "natural": [20, 20, 20], "limits": [[-20, 60], [0, 70], [0, 70]], "starts": [[0, 20, 20], [30, 20, 20]], "thick": 0.8},
     "palm": ["root"], "natural": [48, 60, 40], "limits": [[0, 95], [10, 110], [0, 85]],
-    "arm": {"chain": "arm", "elbow": "elbow", "wrist": "wrist"}}
+    "reach": {"chain": "arm", "bend": "elbow", "end": "wrist"}}
 
 
 def tube(a, b, r, n=10, m=6):

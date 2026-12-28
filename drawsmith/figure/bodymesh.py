@@ -167,6 +167,11 @@ def _about(R, p) -> np.ndarray:
     return T
 
 
+def ends(bone: dict) -> tuple:
+    """뼈의 시작과 끝."""
+    return np.array(bone["head"], float), np.array(bone["tail"], float)
+
+
 def bend_angle(a, angles: dict, w: str, values: dict | None = None) -> float:
     """bend 각도: 숫자, {"pose": [관절, 축], "default": 각도} = 자세 rotations 값 (없으면 default, 그것도 없으면 0),
     {"value": 이름, "default": 각도} = 자세 values 값 (없으면 default, 그것도 없으면 0),

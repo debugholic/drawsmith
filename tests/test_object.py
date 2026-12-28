@@ -1,4 +1,4 @@
-"""여섯 가지 짓는 법으로 만든 사물 (ARCHITECTURE.md D-38)."""
+"""몇 가지 짓는 법으로 만든 사물 (ARCHITECTURE.md D-38)."""
 from __future__ import annotations
 
 import json

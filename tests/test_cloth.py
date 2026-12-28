@@ -118,6 +118,31 @@ class Stance(unittest.TestCase):
         self.assertGreater(x[limb, 2].min(), 1.0)
         self.assertEqual((~limb).sum(), 41 * 16)
 
+    def test_lifting_a_bent_limb_leaves_what_the_hand_rests_on(self):
+        a, side, v, t = np.linspace(0, 2 * np.pi, 16, endpoint=False), np.array([0, 1, 0]), [], []
+        joints = {"a": [.2, 0, 1.5], "b": [.4, 0, 1.3], "c": [.195, 0, 1.32]}
+        path = {"trunk": [[0, 0, .6], [0, 0, 1.6]], "left": [joints["a"], joints["b"], joints["c"], [.19, 0, 1.32]]}
+        for name, p in path.items():
+            p, r = np.array(p, float), .15 if name == "trunk" else .04
+            far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+            line_ = np.stack([np.interp(np.linspace(0, far[-1], 81), far, p[:, k]) for k in range(3)], 1)
+            way = np.gradient(line_, axis=0)
+            out = np.cross(side, way / np.linalg.norm(way, axis=1)[:, None])
+            i = np.arange(81 * 16).reshape(81, 16)
+            q = np.stack([i[:-1], np.roll(i, -1, 1)[:-1], np.roll(i, -1, 1)[1:], i[1:]], -1).reshape(-1, 4)
+            t.append(np.r_[q[:, :3], q[:, [0, 2, 3]]] + sum(map(len, v)))
+            v.append((line_[:, None] + r * (np.cos(a)[None, :, None] * out[:, None] + np.sin(a)[None, :, None] * side)).reshape(-1, 3))
+        t = np.concatenate(t)
+        f = Figure.__new__(Figure)
+        f.rig, f.parts = {"tube": {"joints": ["a.left", "b.left", "c.left"], "other": ["a.left", "b.left", "c.left"]}}, {"body": (np.concatenate(v), t)}
+        f.joints = {f"{k}.left": np.array(x) for k, x in joints.items()}
+        x = f.lifted()["body"][0]
+        kept = {tuple(p) for p in np.round(x, 6)}
+        self.assertTrue(all(tuple(p) in kept for p in np.round(v[0], 6)))        # 손을 얹은 몸은 그대로다
+        rings = [sum(tuple(p) in kept for p in ring) for ring in np.round(v[1], 6).reshape(81, 16, 3)]
+        self.assertEqual(rings[:35], [16] * 35)                                   # 윗마디는 남고
+        self.assertEqual(rings[65:], [0] * 16)                                    # 손은 걷힌다
+
     def test_leaning_pair_is_put_back_without_changing_its_width(self):
         a = np.linspace(0, 2 * np.pi, 40, endpoint=False)
         zs = np.linspace(0, 1, 101)

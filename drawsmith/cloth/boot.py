@@ -1,6 +1,6 @@
 """발에서 장화를 짓고, 목의 가죽을 남는 길이만큼 제 무게로 발목에 주저앉힌다 (ARCHITECTURE.md D-56). gear.py의 make "boot".
 
-    {"make": "boot", "material": "boot", "joints": {"knee": "knee.left", "ankle": "ankle.left", "heel": "heel.left", "toe": "toe.left", "ball": ["ball_big.left", "ball_small.left"]},
+    {"make": "boot", "material": "boot", "joints": {"above": "knee.left", "hinge": "ankle.left", "heel": "heel.left", "toe": "toe.left", "ball": ["ball_big.left", "ball_small.left"]},
      "high": 46,            목의 높이
      "room": 0.75,          목이 다리에서 뜬 틈
      "slump": 0.062,        목의 가죽에 남기는 길이의 몫. 클수록 발목에 깊게 주저앉는다
@@ -74,13 +74,13 @@ class Foot:
     """한쪽 다리의 살과 관절, 발이 향한 쪽. 길이는 발의 길이를 FOOT으로 맞춘 cm."""
 
     def __init__(self, fig, joints: dict):
-        need = ("knee", "ankle", "heel", "toe", "ball")
+        need = ("above", "hinge", "heel", "toe", "ball")
         if lost := [k for k in need if k not in joints]:
             raise GarmentError(f"필요한 항목이 없습니다: {', '.join(lost)}", "boot.joints")
         j = {k: fig.joint(joints[k]) * 100 for k in need[:4]}
         ball = np.mean([fig.joint(k) * 100 for k in joints["ball"]], 0)
         self.scale = np.linalg.norm(j["toe"] - j["heel"]) / FOOT
-        self.knee, self.ankle, self.heel = (j[k] / self.scale for k in ("knee", "ankle", "heel"))
+        self.knee, self.ankle, self.heel = (j[k] / self.scale for k in ("above", "hinge", "heel"))
         self.front = unit((ball / self.scale - self.heel) * [1, 1, 0])
         self.side = np.array([self.front[1], -self.front[0], 0])
         out = []
@@ -100,7 +100,7 @@ class Foot:
                 on = more
             out.append(v[on])
         if not out or len(np.concatenate(out)) < 500:
-            raise GarmentError("발과 다리의 살을 찾지 못했습니다. 관절의 이름을 확인하십시오.", "boot.joints")
+            raise GarmentError("신을 발의 살을 찾지 못했습니다. 관절의 이름을 확인하십시오.", "boot.joints")
         self.skin = np.concatenate(out)
 
     def out(self, p):
@@ -276,7 +276,7 @@ def boot(fig, part: dict) -> list:
     f, parts = Foot(fig, part["joints"]), []
     high = part.get("high", 46)
     if not BASE + 18 <= high / f.scale <= f.knee[2]:
-        raise GarmentError(f"high는 {(BASE + 18) * f.scale:.0f}과 무릎의 높이 {f.knee[2] * f.scale:.0f} 사이여야 합니다.", "boot.high")
+        raise GarmentError(f"high는 {(BASE + 18) * f.scale:.0f}과 위 관절(above)의 높이 {f.knee[2] * f.scale:.0f} 사이여야 합니다.", "boot.high")
     add = lambda material, rows: parts.append((material, np.asarray(rows, float)))
     fine, c, r, hs, tip, x = shape(f, high / f.scale, part.get("room", 0.75))
     fine = slump(f, fine, c, r, hs, part.get("slump", 0.062), part.get("bend", 0.75), part.get("seed", 1))

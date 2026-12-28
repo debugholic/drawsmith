@@ -12,7 +12,7 @@
      "palm": ["wrist.L", "metacarpal1.L", ...],                             손바닥을 이루는 뼈
      "natural": [48, 78, 45], "limits": [[15, 92], [30, 110], [8, 80]],     손가락 마디의 편한 굽힘과 한도(도)
      "zero": ["hand.left.index", ...],                                      마디를 따로 적으므로 0으로 둘 값
-     "arm": {"chain": "arm.left", "elbow": "elbow.left", "wrist": "wrist.left"}}
+     "reach": {"chain": "arm.left", "bend": "elbow.left", "end": "wrist.left"}}   뻗는 갈래와 그 굽는 마디, 끝 마디
 
 자세 파일(`drawsmith.pose/1`)을 읽어 같은 형식으로 내놓는다. 나머지 관절은 그대로 둔다. `figure`가 그 자세로 몸을 짓는다.
 """
@@ -27,13 +27,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .bodymesh import _about, _axis_angle, bend_angle
+from .bodymesh import _about, _axis_angle, bend_angle, ends
 from .figure import FigureError
 
 FORMAT = "drawsmith.hold/1"
 CLEAR = 0.10                                  # 살이 자루에 눌리는 깊이로 봐주는 cm
 DEEP = 10                                     # 마디마다 가장 깊이 파고든 점을 이만큼 본다
-NEEDS = {"handle": ("at", "along", "radius"), "thumb": ("bones", "values", "natural", "limits", "starts"), "arm": ("chain", "elbow", "wrist")}
+NEEDS = {"handle": ("at", "along", "radius"), "thumb": ("bones", "values", "natural", "limits", "starts"), "reach": ("chain", "bend", "end")}
 
 
 def unit(v):
@@ -49,7 +49,7 @@ def read(path) -> dict:
         raise FigureError(f"JSON이 아닙니다: {exc}", str(path)) from None
     if not isinstance(d, dict) or d.get("format") != FORMAT:
         raise FigureError(f"format은 {FORMAT!r}이어야 합니다.", str(path))
-    for k in ("handle", "fingers", "thumb", "palm", "natural", "limits", "arm"):
+    for k in ("handle", "fingers", "thumb", "palm", "natural", "limits", "reach"):
         if k not in d:
             raise FigureError("필요한 항목이 없습니다.", k)
     for k, keys in NEEDS.items():
@@ -137,7 +137,7 @@ class Hand:
             b, r = self.bones[i], np.eye(3)
             for x in b["bend"]:
                 r = r @ _axis_angle(unit(np.array(x["axis"], float)), np.radians(bend_angle(x["angle"], {}, b["name"], values) * x.get("factor", 1)))
-            out[i + 1] = out[b["parent"]] @ _about(r, np.array(b["head"], float))
+            out[i + 1] = out[b["parent"]] @ _about(r, ends(b)[0])
         return out
 
     def skin(self, turns: np.ndarray) -> np.ndarray:
@@ -150,7 +150,7 @@ class Hand:
 
     def joints(self, turns: np.ndarray, names: list) -> np.ndarray:
         """마디 셋의 첫 관절부터 손끝까지 네 점."""
-        p = [(turns[self.at[n] + 1] @ np.r_[self.bones[self.at[n]][e], 1])[:3] for n, e in [*((n, "head") for n in names), (names[-1], "tail")]]
+        p = [(turns[self.at[n] + 1] @ np.r_[ends(self.bones[self.at[n]])[e], 1])[:3] for n, e in [*((n, 0) for n in names), (names[-1], 1)]]
         return np.array(p) * self.cm
 
 
@@ -247,9 +247,9 @@ def rigid(a: np.ndarray, b: np.ndarray) -> tuple:
 def arm(put, pose: dict, names: dict, at, along, to, way) -> dict:
     """손목 관절의 좌표로 at에 있고 along으로 가는 자루가 to에서 way로 놓이도록 팔을 푼다. put(자세) → 관절 이름마다의 (자리, 회전)."""
     pose = copy.deepcopy(pose)
-    chain, wrist, elbow = names["chain"], names["wrist"], names["elbow"]
+    chain, wrist, elbow = names["chain"], names["end"], names["bend"]
     if chain not in pose.get("ik", {}):
-        raise FigureError(f"자세의 ik에 {chain}이 없습니다.", "arm.chain")
+        raise FigureError(f"자세의 ik에 {chain}이 없습니다.", "reach.chain")
     turned = pose.setdefault("rotations", {})
 
     def set_(x):
@@ -266,7 +266,7 @@ def arm(put, pose: dict, names: dict, at, along, to, way) -> dict:
     wide = np.r_[np.full(3, 9.0), np.full(4, 90.0)]
     _, x = solve(f, x, x - wide, x + wide, np.r_[0.1, 0.1, 0.1, 10, 10, 10, 10], 80)
     p, r = set_(x)
-    return pose, {"off": float(np.linalg.norm(p + r @ at - to)), "angle": float(np.degrees(np.arccos(np.clip(r @ along @ way, -1, 1)))), "wrist": [round(float(v)) for v in x[3:6]]}
+    return pose, {"off": float(np.linalg.norm(p + r @ at - to)), "angle": float(np.degrees(np.arccos(np.clip(r @ along @ way, -1, 1)))), "turn": [round(float(v)) for v in x[3:6]]}
 
 
 def lift(v) -> np.ndarray:
@@ -279,7 +279,7 @@ def hold(mesh: dict, pose: dict, spec: dict, put, body) -> tuple:
     hand, cm = Hand(mesh, spec), spec.get("unit", 25.7)
     skin = lambda p: body(p)[hand.on].astype(float) * cm
     r, t = rigid(hand.skin(hand.turns(pose.get("values", {}))), skin(pose))
-    at, turn = put(pose)[spec["arm"]["wrist"]]
+    at, turn = put(pose)[spec["reach"]["end"]]
     local = lambda v: turn.T @ v                                                             # 손이 놓인 틀 → 손목 관절의 틀
     way, to = unit(lift(spec["handle"]["along"])), lift(spec["handle"]["at"]) / cm
     line = [hand.joints(hand.turns({}), f)[0] for f in (hand.fingers[0], hand.fingers[-1])]
@@ -289,11 +289,11 @@ def hold(mesh: dict, pose: dict, spec: dict, put, body) -> tuple:
     q, s = wrap.gap(x)
     mid = c + d * float(np.median(s[(hand.tag[:, 0] > 1) & (hand.tag[:, 1] == 2)]))            # 네 손가락의 한가운데
     pose = {**pose, "values": {k: round(v, 2) for k, v in wrap.values(x).items()}}
-    pose, got = arm(put, pose, spec["arm"], local(r @ mid + t) / cm - turn.T @ at, local(r @ d), to, way)
+    pose, got = arm(put, pose, spec["reach"], local(r @ mid + t) / cm - turn.T @ at, local(r @ d), to, way)
     far = skin(pose) - lift(spec["handle"]["at"])                                           # 지은 몸에서 다시 잰다
     far = np.linalg.norm(far - np.outer(far @ way, way), axis=1) - spec["handle"]["radius"]
     touch = {n: round(float(q[hand.tag[:, 0] == k].min()), 2) for k, n in enumerate(["palm", "thumb", *(f["bones"][0] for f in spec["fingers"])])}
-    return pose, {"deep": round(float(-min(far.min(), 0)), 2), "off": round(got["off"] * cm, 2), "angle": round(got["angle"], 1), "wrist": got["wrist"], "touch": touch}
+    return pose, {"deep": round(float(-min(far.min(), 0)), 2), "off": round(got["off"] * cm, 2), "angle": round(got["angle"], 1), "turn": got["turn"], "touch": touch}
 
 
 def run(folder, pose, spec, out, muscle=None, fat=None) -> dict:

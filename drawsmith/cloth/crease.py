@@ -363,6 +363,7 @@ def crease(w: Worn, step: dict, body) -> dict:
         ids, first = np.unique(w.t[on], return_index=True)
         s, p = w.sheet[on].reshape(-1, 2)[first], np.repeat(w.part[on], 3)[first]
         drape[ids] = tube.at(tube.high, s[:, 1], tube.place(p, s[:, 0], s[:, 1])) * keep(s[:, 1])
+    high, lean, crest, drape = (v * step.get("share", 1) for v in (high, lean, crest, drape))      # 접힘의 자리는 두고 깊이만 던다
     raise_(w, name, high, lean, q)
     w.arrays["press:" + name] = np.concatenate([crest, high], 1).astype("f4")
     w.x = w.x + w.normals * drape[:, None]

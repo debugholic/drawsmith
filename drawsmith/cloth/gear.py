@@ -17,6 +17,7 @@ hang의 at은 매달 사물의 좌표이고, x는 띠에 가까운 쪽으로 뒤
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -258,6 +259,8 @@ def gear(path, body, over: list = ()) -> tuple[dict, dict]:
     cloth = np.concatenate(skins).astype(float) * CM if skins else np.zeros((0, 3))
     bands, puts, parts, materials, made = {}, {}, [], dict(d["materials"]), []
     find = lambda kind, name, where: kind[name] if name in kind else (_ for _ in ()).throw(GarmentError(f"앞에 지은 것 가운데 {name!r}이 없습니다.", where))
+    with ThreadPoolExecutor() as pool:                                                      # 장화는 천 셈이 길어 두 짝을 함께 짓는다
+        boots = dict(zip(ids := [i for i, p in enumerate(d["parts"]) if p["make"] == "boot"], pool.map(lambda i: boot(fig, d["parts"][i]), ids)))
     for i, p in enumerate(d["parts"]):
         where, n = f"parts[{i}]", len(parts)
         if p["make"] == "band":
@@ -271,7 +274,7 @@ def gear(path, body, over: list = ()) -> tuple[dict, dict]:
         elif p["make"] == "hang":
             parts += strap(find(bands, p["from"], where), find(puts, p["to"], where), p)
         else:
-            parts += {"guard": guard, "boot": boot}[p["make"]](fig, p)
+            parts += boots[i] if i in boots else guard(fig, p)
         made.append({"make": p["make"], "name": p.get("name", str(i)), "parts": len(parts) - n})
     if lost := sorted({p["material"] for p in parts} - set(materials)):
         raise GarmentError(f"materials에 없는 재질: {', '.join(lost)}", "materials")

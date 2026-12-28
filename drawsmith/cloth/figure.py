@@ -24,6 +24,12 @@ def normals(v: np.ndarray, t: np.ndarray) -> np.ndarray:
     return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
 
 
+def beside(v: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """점마다 선분 ab까지의 거리."""
+    t = np.clip((v - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+    return np.linalg.norm(v - a - t[:, None] * (b - a), axis=1)
+
+
 class Figure:
     def __init__(self, path, rig: dict):
         """몸 파일: 정점과 면을 담은 JSON(`drawsmith.mesh/1`)이거나, 같은 이름의 npz를 가리키는 JSON. rig = 두르기 파일(garment.py)."""
@@ -57,12 +63,14 @@ class Figure:
         limbs = [[self.joint(k) for k in names] for names in (r["joints"], r.get("other", [k.replace("left", "right") for k in r["joints"]]))]
         out = {}
         for k, (v, t) in self.parts.items():
-            gone = np.zeros(len(v), bool)
+            gone, n = np.zeros(len(v), bool), normals(v, t)
             for q in limbs:
                 way = (q[-1] - q[-2]) / np.linalg.norm(q[-1] - q[-2])
-                past = (v - q[-2]) @ way > 0.03
+                past = ((v - q[-2]) @ way > 0.03) & (beside(v, q[-2], q[-1]) < beside(v, q[-3], q[-2]))     # 깊이 굽힌 팔에서는 오금의 살을 타고 윗마디로 번진다
                 far = np.linalg.norm(v - q[-1], axis=1)
-                on = past & (far < max(0.03, far.min() * 1.2)) & (far.min() < 0.08)          # 끝 관절의 살에서 이어진 데까지 번져 간다
+                on = past & (((v - q[-1]) * n).sum(1) > 0)                                    # 관절은 제 살의 안에 있다. 손이 닿은 허리의 살은 관절 쪽을 본다
+                on &= far < max(0.03, far[on].min(initial=1) * 1.2)
+                on &= far < 0.1                                                              # 끝 관절의 살에서 이어진 데까지 번져 간다
                 while True:
                     more = on.copy()
                     more[t[on[t].any(1)]] = True

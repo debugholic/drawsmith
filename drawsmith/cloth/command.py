@@ -33,7 +33,7 @@ def add_parsers(sub) -> None:
     s.add_argument("--over", action="append", default=[], metavar="NPZ", help="바짓단이 얹히는 신발처럼 옷이 닿는 다른 것")
     s.add_argument("-o", "--out", required=True, metavar="NPZ")
     s.add_argument("--json", action="store_true")
-    s = sub.add_parser("gear", help="허리띠, 매단 칼, 보호대, 장화를 몸과 옷에 맞추어 짓는다 (D-56)")
+    s = sub.add_parser("gear", help="띠, 매단 칼, 보호대, 장화를 몸과 옷에 맞추어 짓는다 (D-56)")
     s.add_argument("gear", metavar="띠파일", help="drawsmith.gear/1")
     s.add_argument("--on", required=True, metavar="몸파일")
     s.add_argument("--over", action="append", default=[], metavar="NPZ", help="띠가 두를 옷. 여러 번 쓸 수 있다")
