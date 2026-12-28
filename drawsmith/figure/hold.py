@@ -32,6 +32,7 @@ from .figure import FigureError
 
 FORMAT = "drawsmith.hold/1"
 CLEAR = 0.10                                  # 살이 자루에 눌리는 깊이로 봐주는 cm
+STUCK = 0.6                                   # 이보다 깊으면 눌린 살이 아니라 자루 속에 갇힌 손가락이다(cm)
 DEEP = 10                                     # 마디마다 가장 깊이 파고든 점을 이만큼 본다
 NEEDS = {"handle": ("at", "along", "radius"), "thumb": ("bones", "values", "natural", "limits", "starts"), "reach": ("chain", "bend", "end")}
 
@@ -218,6 +219,27 @@ def one(job) -> tuple:
     return cost, x
 
 
+def free(wrap: Wrap, cost: float, x: np.ndarray) -> tuple:
+    """자루 속에 갇힌 손가락을 꺼낸다. 심지가 살 한가운데를 지나면 어느 쪽으로 밀어도 같아 빠져나오지 못하므로, 잘 감은 손가락들의 굽힘을 빌려 다시 푼다. 안 되면 더 펴서 푼다."""
+    thumb, starts = wrap.spec["thumb"], wrap.spec["thumb"]["starts"]
+    for k, open_ in enumerate((1, 0.8, 0.6, 0.4)):
+        q = wrap.gap(x)[0]
+        stuck = np.array([-q[wrap.hand.tag[:, 0] == i].min() > STUCK for i in range(1, len(wrap.spec["fingers"]) + 2)])
+        if not stuck.any():
+            break
+        y, lost = x.copy(), stuck[1:]
+        bends, sides = y[wrap.bends].reshape(-1, 3), y[wrap.thumbs.stop:]
+        if lost.any():
+            bends[lost] = (np.asarray(wrap.spec["natural"]) if lost.all() else bends[~lost].mean(0)) * open_
+            sides[lost] = 0
+        if stuck[0]:
+            y[wrap.thumbs] = (thumb["natural"], *starts)[k % (len(starts) + 1)]
+        new, y = solve(wrap, y, wrap.low, wrap.high, wrap.scale)
+        if new < cost:
+            cost, x = new, y
+    return cost, x
+
+
 def fold(wrap: Wrap) -> np.ndarray:
     """여러 첫 자리에서 풀어 가장 나은 것. 첫 자리 = 반쯤 감은 손가락이 두른 한가운데에서 손바닥 쪽으로 조금씩 다르게 떨어진 곳."""
     hand, spec = wrap.hand, wrap.spec
@@ -234,7 +256,7 @@ def fold(wrap: Wrap) -> np.ndarray:
         x[:2], x[wrap.thumbs] = (away @ wrap.u * near, away @ wrap.v * near), thumb
         jobs.append((wrap, x))
     with ProcessPoolExecutor() as pool:
-        return min(pool.map(one, jobs), key=lambda r: r[0])[1]
+        return free(wrap, *min(pool.map(one, jobs), key=lambda r: r[0]))[1]
 
 
 def rigid(a: np.ndarray, b: np.ndarray) -> tuple:

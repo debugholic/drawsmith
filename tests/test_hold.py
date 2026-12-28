@@ -92,6 +92,20 @@ class Holding(unittest.TestCase):
                 self.assertTrue(low - 0.01 <= self.new["values"][name] <= high + 0.01)
         self.assertEqual(self.pose["values"], {})
 
+    def test_finger_trapped_inside_the_rod_comes_out(self):
+        hand = hold.Hand(self.mesh, SPEC)
+        line = [hand.joints(hand.turns({}), f)[0] for f in (hand.fingers[0], hand.fingers[-1])]
+        wrap = hold.Wrap(hand, SPEC, {}, line[1] - line[0])
+        x = hold.fold(wrap)
+        deep = lambda x: float(-wrap.gap(x)[0].min())
+        tries = [np.r_[x[:7], a, x[8:]] for a in np.linspace(0, 95, 20)]                     # 가운뎃손가락을 자루 속으로 굽힌다
+        stuck = max(tries, key=deep)
+        self.assertGreater(deep(stuck), hold.STUCK)
+        r = wrap(stuck)
+        cost, out = hold.free(wrap, float(r @ r) / 2, stuck)
+        self.assertLess(deep(out), 0.3)
+        self.assertLess(cost, float(r @ r) / 2)
+
     def test_solver_stops_at_the_limits(self):
         cost, x = hold.solve(lambda x: np.array([x[0] - 5, x[1] + x[0] - 1, (x[1] - 3) * 0.1]), np.zeros(2), np.array([-1.0, -2]), np.array([2.0, 9]), np.ones(2))
         self.assertAlmostEqual(x[0], 2, 4)
