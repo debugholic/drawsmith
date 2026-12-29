@@ -9,7 +9,9 @@ import numpy as np
 
 from drawsmith.light.engine import cache
 
+from . import limit
 from .bones import PoseError
+from .limit import around, between, unit
 
 SPREAD, HOLD = 260, 0.4      # 뻗은 것의 몫을 메시 위에서 번지게 하는 횟수와 제 몫을 지키는 정도
 
@@ -17,25 +19,6 @@ SPREAD, HOLD = 260, 0.4      # 뻗은 것의 몫을 메시 위에서 번지게 �
 def ease(x, a: float, b: float) -> np.ndarray:
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
-
-
-def unit(v: np.ndarray) -> np.ndarray:
-    return v / max(np.linalg.norm(v), 1e-12)
-
-
-def around(axis, deg: float) -> np.ndarray:
-    a, t = unit(np.array(axis, float)), np.radians(deg)
-    k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
-    return np.eye(3) + np.sin(t) * k + (1 - np.cos(t)) * k @ k
-
-
-def between(a, b) -> np.ndarray:
-    """a 방향을 b 방향으로 옮기는 가장 짧은 돌림."""
-    a, b = unit(a), unit(b)
-    c = np.cross(a, b)
-    if np.linalg.norm(c) < 1e-6:
-        c = np.cross(a, np.eye(3)[np.argmin(np.abs(a))])
-    return around(c, np.degrees(np.arccos(np.clip(a @ b, -1, 1))))
 
 
 def turned(d: dict) -> np.ndarray:
@@ -53,7 +36,23 @@ def reach(root, mid, end, target, pole) -> tuple[np.ndarray, np.ndarray]:
     return m, root + d * far
 
 
-def frames(b: dict, t: dict, joints: dict) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+def limb(x: dict, want: dict, base: np.ndarray, move: np.ndarray, at: list) -> tuple:
+    """뻗은 것 하나. (뿌리, 가운데, 끝, 맨 끝, 받침과 마디 셋의 회전, 이음매마다 잰 각)."""
+    s, m, e, tip = at
+    root, pole = base @ s + move, np.array(want["pole"], float)
+    mid, end = reach(root, root + (m - s), root + (e - s), np.array(want["at"], float), pole)
+    first = between(base @ (m - s), mid - root) @ base @ around(m - s, want.get("twist", 0))
+    if "fold" in x:                              # 가운데 이음매는 정한 쪽으로만 접힌다. 첫 마디를 제 축으로 돌려 그쪽을 맞춘다
+        bent = np.linalg.norm(np.cross(unit(mid - root), unit(end - mid)))
+        first = around(mid - root, limit.swing(mid - root, first @ np.array(x["fold"], float), end - mid) * ease(bent, 0, .35)) @ first
+    second = between(first @ (e - m), end - mid) @ first @ around(e - m, want.get("turn", 0))
+    last = want.get("end", {})
+    third = second @ (limit.bowed(tip - e, x["face"], last.get("bow", 0), last.get("side", 0)) if {"bow", "side"} & set(last) else around(tip - e, want.get("spin", 0)) @ turned(last))
+    turns = base, first, second, third
+    return root, mid, end, end + third @ (tip - e), turns, limit.angles(x, (m - s, e - m, tip - e), turns)
+
+
+def frames(b: dict, t: dict, joints: dict, angles: dict | None = None) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """뼈 이름 → (회전, 옮김). 살의 자리 p는 회전 @ p + 옮김으로 간다."""
     def joint(name) -> np.ndarray:
         if not isinstance(name, str):            # 관절 이름 대신 적은 자리
@@ -71,18 +70,25 @@ def frames(b: dict, t: dict, joints: dict) -> dict[str, tuple[np.ndarray, np.nda
             q, at = turned(t["turns"][x["name"]]), joint(x["joint"])
             r, move = r @ q, r @ (at - q @ at) + move
         out[x["name"]] = r, move
+    under = {x["name"]: x.get("parent") for x in b["bones"]}
+    for x in b.get("spans", []):
+        seen = limit.bent(out.get(under[x["bones"][0]], (np.eye(3), 0))[0], out[x["bones"][-1]][0])
+        limit.check(f"spans.{x['name']}", x.get("limits", {}), seen, f"turns의 {', '.join(x['bones'])}을(를) 줄이십시오.")
+        if angles is not None:
+            angles[x["name"]] = seen
     for x in b["limbs"]:
         base, move = out[x["on"]]
         if x["name"] not in t["limbs"]:
             out |= {n: (base, move) for n in x["bones"]}
             continue
-        want, (s, m, e, tip) = t["limbs"][x["name"]], (joint(n) for n in x["joints"])
-        root = base @ s + move
-        mid, end = reach(root, root + (m - s), root + (e - s), np.array(want["at"], float), np.array(want["pole"], float))
-        first = between(base @ (m - s), mid - root) @ base @ around(m - s, want.get("twist", 0))
-        second = between(first @ (e - m), end - mid) @ first @ around(e - m, want.get("turn", 0))
-        third = second @ around(tip - e, want.get("spin", 0)) @ turned(want.get("end", {}))
-        out |= {n: (r, to - r @ at) for n, r, to, at in zip(x["bones"], (first, second, third), (root, mid, end), (s, m, e))}
+        want, at = t["limbs"][x["name"]], [joint(n) for n in x["joints"]]
+        if "touch" in want:
+            want = t["limbs"][x["name"]] = limit.solve(x, want, lambda w: limb(x, w, base, move, at))
+        *spots, _, (_, *turns), seen = limb(x, want, base, move, at)
+        limit.check(f"limbs.{x['name']}", x.get("limits", {}), seen, "at이나 pole, turn, end를 고치거나 touch로 풀게 하십시오.")
+        out |= {n: (r, to - r @ p) for n, r, to, p in zip(x["bones"], turns, spots, at)}
+        if angles is not None:
+            angles[x["name"]] = seen
     return out
 
 

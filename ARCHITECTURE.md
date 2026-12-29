@@ -701,6 +701,17 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 - 보호대는 앞 관절 쪽에 더 가까운 살을 재지 않는다. 깊이 굽힌 팔에서 맞닿은 윗마디까지 감싸 부풀지 않는다.
 - 띠는 누르기 전의 옷에서 재고, 그 띠로 옷을 누른다. 차례를 바꾸면 띠와 천이 같은 자리에 놓여 얼룩진다.
 
+#### D-57 이음매의 한도와 닿을 자리, 갈라진 가지 굽히기 (2026-12-29)
+`pose`는 끝이 닿을 자리(`at`)만 맞으면 이음매가 어떻게 꺾이든 그대로 냈다. 사람이 할 수 없는 자세가 옷과 머리까지 올린 뒤에야 눈에 띄었다. 이제 이음매마다 각을 재어, 뼈 파일이 적은 한도를 넘으면 멈추고 어느 이음매가 몇 도 넘었는지 알린다.
+
+- 재는 각은 다섯이다(`pose/limit.py`). `roll`(첫 마디가 제 축으로 돈 각), `fold`(가운데가 굽은 각), `turn`(둘째 마디가 제 축으로 돈 각), `bow`와 `side`(끝이 숙이고 기운 각). 한도의 값은 뼈 파일의 `limits`에만 있고, 적지 않으면 재기만 한다.
+- 끝 마디가 제 축으로 돈 몫은 둘째 마디의 `turn`에 더한다. 끝의 이음매에는 그런 돌림이 없으므로, `end`로 돌려 한도를 피할 수 없다.
+- 가운데가 접히는 쪽(`fold`)을 적으면 첫 마디가 제 축으로 돌아 그쪽을 맞춘다. 적지 않으면 전과 같이 가장 짧은 길로 돈다. 거의 편 채로는 접히는 쪽이 정해지지 않으므로 굽은 만큼만 맞춘다.
+- 쌓인 뼈(몸통, 고개)는 `spans`로 묶어, 묶음 바로 아래의 뼈에서 본 마지막 뼈의 회전을 `yaw`, `pitch`, `roll`로 풀어 잰다. 뼈마다 따로 재면 조금씩 나누어 적은 돌림이 합쳐 한도를 넘어도 걸리지 않는다. 푸는 차례는 돌림 파일과 같아, 한 뼈만 돌렸으면 적은 각이 그대로 나온다. 직각을 넘어 숙인 것은 뒤로 돈 것으로 읽지 않는다.
+- `touch`는 끝이 닿을 자리, 끝이 볼 쪽, 피할 공만 적으면 한도 안에서 자세를 찾는다. 표본을 뽑아 좋은 것 쪽으로 좁혀 가며, 씨앗이 정해져 있어 같은 파일은 같은 자세를 낸다. 푼 값은 보고의 `solved`에 있어 돌림 파일에 옮겨 적고 손볼 수 있다.
+- 갈라진 가지(`digits`)는 선 자세의 살을 마디마다 먼저 굽힌 뒤 뼈가 옮긴다(`pose/digits.py`). 살의 몫은 가장 가까운 가지가 갖고 이웃한 점끼리 조금씩 나눈다.
+- `fold`, `face`, `limits`, `digits`, `spans`가 없는 뼈 파일은 전과 같은 결과를 낸다.
+
 ## Layer Structure
 | 층 | 책임 | 의존 가능 |
 |---|---|---|
@@ -714,7 +725,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | io | 파일 읽기·검증, BVH 가져오기, 명령 묶음 | core, skeleton, drawing, figure |
 | light | 장면 파일, 하늘·빛 계산, 살갗·눈·털, 건물·나무·동네, 머리카락, 사물, 사진·그림·명암 마무리, 채색과 덧그리기, 비례 바꾸기, 면을 나누는 채색, 이목구비, 천 물리기, 겉 잇기 (D-27, D-28, D-29, D-30, D-31, D-33, D-35, D-38, D-40, D-47, D-48, D-49, D-50, D-51, D-52, D-53, D-54) | geometry |
 | cloth | 옷 파일, 옷본, 입히기, 바느질, 자동 검사 (D-32), 입힌 옷의 손질 (D-45), 재기와 가봉 (D-46), 몸에 맞춘 소품 (D-56) | light |
-| pose | 뼈 파일, 몸과 얼굴을 함께 돌리기, 둘레 검사 (D-34) | light |
+| pose | 뼈 파일, 몸과 얼굴을 함께 돌리기, 둘레 검사 (D-34), 이음매의 한도와 가지 굽히기 (D-57) | light |
 | regress | 이미지 회귀 | core, drawing, render |
 | cli | 명령 진입점 | 모든 층 |
 
@@ -736,7 +747,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | io | `drawsmith/io/` | 파일 읽기·검증, BVH, 명령 묶음, 화풍 체형 변형 | `files.py`, `bvh.py`, `batch.py`, `style.py` |
 | light | `drawsmith/light/` | 빛 엔진과 살갗 (D-27) | `engine.cpp`, `engine.py`, `scene.py`, `body.py`, `skin.py`, `face.py`, `eyes.py`, `hair.py`, `locks.py`, `building.py`, `facade.py`, `tree.py`, `town.py`, `surface.py`, `sky.py`, `finish.py`, `form.py`, `stroke.py`, `paint.cpp`, `paint.py`, `facet.cpp`, `facet.py`, `brush.cpp`, `brush.py`, `features.py`, `relief.py`, `press.py`, `weld.py`, `touch.py`, `wash.py`, `warp.py`, `shape.py`, `image.py`, `command.py` |
 | cloth | `drawsmith/cloth/` | 옷 입히기 (D-32), 손질 (D-45), 재기와 가봉 (D-46), 소품 (D-56) | `drape.cpp`, `drape.py`, `garment.py`, `pattern.py`, `figure.py`, `mesh.py`, `sew.py`, `line.py`, `fabric.py`, `review.py`, `wear.py`, `fit.py`, `mark.py`, `tailor.py`, `worn.py`, `hang.cpp`, `hang.py`, `bend.cpp`, `crease.py`, `fade.py`, `turn.py`, `collar.py`, `band.py`, `strip.py`, `tuck.py`, `leather.py`, `uneven.py`, `gear.py`, `boot.py`, `stuff.py`, `command.py` |
-| pose | `drawsmith/pose/` | 자세와 둘레 검사 (D-34) | `bones.py`, `bend.py`, `figure.py`, `command.py` |
+| pose | `drawsmith/pose/` | 자세와 둘레 검사 (D-34), 이음매의 한도와 가지 굽히기 (D-57) | `bones.py`, `bend.py`, `limit.py`, `digits.py`, `figure.py`, `command.py` |
 | regress | `drawsmith/regress.py` | 이미지 회귀 | — |
 | cli | `drawsmith/cli.py` | 명령 | — |
 | data | `data/` | 번들 폰트 | `fonts/` |
@@ -769,7 +780,7 @@ D-30의 마무리로 벗은 몸을 그리면 근육이 사라진다. 까닭은 �
 | `drawsmith project <점 파일> --view <시점> --json` | 임의 3D 점 투영 |
 | `drawsmith light <장면 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--as photo\|drawing\|tone\|shape] [--save-cells NPZ \| --cells NPZ] --json` | 빛을 계산한 그림 (D-27) |
 | `drawsmith skins <장면 파일> -o <그림> [--try 이름,…] [light와 같은 옵션] --json` | 살갗만 바꾼 그림을 한 줄로 (D-27) |
-| `drawsmith pose <뼈 파일> <돌림 파일> --body <몸 파일> [--face <얼굴 파일>] -o <이름> --json` | 몸과 얼굴을 함께 돌리고 얼굴 둘레를 잰다 (D-34) |
+| `drawsmith pose <뼈 파일> <돌림 파일> --body <몸 파일> [--face <얼굴 파일>] -o <이름> --json` | 몸과 얼굴을 함께 돌리고 얼굴 둘레를 잰다 (D-34). 이음매가 한도를 넘으면 멈춘다 (D-57) |
 | `drawsmith paint <장면 파일 \| NPZ> --style <화풍 파일> -o <그림> [--when 때] [--rays N] [--scale 배] [--part x0,y0,x1,y1] [--save-cells NPZ] [--zoom 1\|2\|3] [--like NPZ] --json` | 화풍 파일대로 칠한 그림 (D-35). `planes` 화풍은 면을 나누어 칠한다 (D-47) |
 | `drawsmith touch [<그림>] --with <손질 파일> -o <그림> [--cells NPZ] [--scale 배] --json` | 그림 위에 덧그리기 (D-35). 그림을 안 주면 빈 종이에서 시작 (D-43) |
 | `drawsmith wear <옷 파일> --on <몸 파일> -o <NPZ> [--over NPZ]... [--size m] --json` | 옷 입히기와 자동 검사 (D-32) |
@@ -1051,3 +1062,4 @@ graph TD
 | 2026-12-28 | 설계·개발 | D-54 손질 `relief`, 섞는 붓, 덮는 빛의 `tones` 추가 | 사용자 | 한 얼굴에서 다듬은 붓질을 다른 사람에게 그대로 쓸 수 없었다 |
 | 2026-12-29 | 설계·개발 | D-55 자루를 감아쥐는 자세를 푸는 명령 `hold` 추가 | 사용자 | 손가락의 각도를 손으로 적은 손은 칼이 끼어 보이거나 자루가 살을 뚫었다 |
 | 2026-12-29 | 설계·개발 | D-56 명령 `gear`, 사물의 `loft`, D-45 손질 `press`, `stuff`, `crease`의 `share` 추가. 굽힌 팔에서 몸까지 걷히던 것을 고침 | 사용자 | 허리띠, 칼, 장화를 사람마다 눈대중으로 놓아야 했고, 바지가 장화에 파묻히거나 뜯겨 보였다 |
+| 2026-12-29 | 설계·개발 | D-57 이음매의 한도, 닿을 자리로 자세 풀기, 갈라진 가지 굽히기. 뼈 파일에 `fold`, `face`, `limits`, `digits`, `spans`, 돌림 파일에 `touch`, `digits`, `end`의 `bow`·`side` 추가 | 사용자 | 손을 자리에 대는 데만 맞춘 팔이 사람이 할 수 없는 각으로 꺾였는데 명령이 막지 않았다 |
