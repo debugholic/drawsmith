@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import bend, bones
+from . import bend, bones, digits
 from .bones import PoseError
 
 
@@ -64,7 +64,9 @@ def pose(bones_path, turns_path, body_path, face_path, out: Path) -> dict:
     b = bones.bones(bones_path)
     t = bones.turns(turns_path, b)
     d, arrays = body_of(Path(body_path))
-    f = bend.frames(b, t, d["joints"])
+    reached = [k for k, v in t["limbs"].items() if "touch" in v]
+    angles = {}
+    f = bend.frames(b, t, d["joints"], angles)
     checks, warnings = [], []
     if face_path:
         thing, mesh, checks = posed_face(b, f, *face_of(Path(face_path)))
@@ -74,6 +76,8 @@ def pose(bones_path, turns_path, body_path, face_path, out: Path) -> dict:
     for name in [k[:-2] for k in arrays if k.endswith("_V")]:
         v, faces = arrays[name + "_V"].astype(float), arrays[name + "_T"].astype(int)
         w = bend.shares(b, v, faces, arrays[name + "_J"].astype(int)) if name + "_J" in arrays else bend.stacked(b, v)
+        if t["digits"] and name + "_J" in arrays:
+            v = digits.bent(b, t["digits"], d["joints"], v, faces, arrays[name + "_J"].astype(int))
         new[name + "_V"], count = bend.move(b, f, v, w).astype("f4"), count + len(v)
     places = {k: np.array(p, float) for k, p in d["joints"].items()}
     w = dict(zip(places, bend.stacked(b, np.array(list(places.values())))))
@@ -91,5 +95,5 @@ def pose(bones_path, turns_path, body_path, face_path, out: Path) -> dict:
     if face_path:
         write(".mesh.json", mesh)
         write(".face.json", {**thing, "file": out.name + ".mesh.json"})
-    return {"points": count, "checks": checks, "warnings": warnings,
+    return {"points": count, "checks": checks, "warnings": warnings, "angles": angles, "solved": {k: t["limbs"][k] for k in reached},
             "frames": {k: [r.round(6).tolist(), to.round(6).tolist()] for k, (r, to) in f.items()}}
