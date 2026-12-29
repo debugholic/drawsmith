@@ -10,7 +10,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from drawsmith.light import body, building, eyes, face, facade, finish, form, hair, image, locks, scene as S, shape, skin, stroke, town, tree
+from drawsmith.light import body, building, eyes, face, facade, finish, form, hair, image, locks, scene as S, shape, skin, sky, stroke, town, tree
 from drawsmith.light.engine import Light as Engine, LightError, Points, gather
 from drawsmith.light.surface import SKINS
 from tests.test_figure import run
@@ -649,12 +649,96 @@ class Light(unittest.TestCase):
         self.assertGreater(full.mean(), .2)
         self.assertAlmostEqual(float(cells[full][:, :3].mean()), 1, delta=.03)
 
+    def globe(self, material: dict, sky, rays=32, under=None) -> np.ndarray:
+        """둥근 공 하나(반지름 0.24m)를 앞에서 본 화소들. under = 그 안에 든 조금 작은 공의 재질."""
+        scene = S.Scene(self.scene(materials={"clay": material, "white": under or {}}))
+        light = Engine()
+        light.materials(scene.table(["clay", "white"], []))
+        d = ball(24, 48)
+        p, q = body.turned(np.array(d["vertices"])), np.array([[*f, f[-1]][:4] for f in d["faces"]])
+        n = shape.unit(p)
+        for k, r in ((0, .24), (1, .235))[:2 if under else 1]:
+            f = body.solid(body.corners(q, p * r, n, np.ones_like(p)))
+            light.mesh(f[..., :3].reshape(-1, 9), np.full(len(f), k), np.zeros((len(f), 4)), np.c_[f[..., 3:6].reshape(-1, 9), f[..., 6:].reshape(-1, 9)])
+        light.copies([0, 1][:2 if under else 1], [[0, 0, .24, 0, 1, 0]] * (2 if under else 1))
+        light.sky(np.float32(sky))
+        w, h, cam = scene.view(2, (0, 0, 1, 1))
+        return light.render(cam, w, h, rays, 12)
+
+    def test_coat_gives_back_no_more_than_it_gets(self):
+        """빛을 먹지 않는 바탕에 광택 막을 얹어도 사방이 고르게 밝은 곳에서 받은 것보다 밝아지지 않는다."""
+        for coat in (0, 1):
+            cells = self.globe({"color": [1, 1, 1], "coat": coat, "coat_rough": 0.2, "rough": 0.5}, np.ones((8, 16, 3)), 64)
+            got = float(cells[cells[..., 3] > .99][:, :3].mean())
+            self.assertLess(got, 1.02)
+            self.assertGreater(got, .88)
+
+    def test_coat_is_the_same_on_skin(self):
+        """살갗은 겉과 속을 갈라 셈하지만, 그 위의 막은 한 번만 더한다."""
+        black = {"color": [0, 0, 0], "shine": 0, "rough": 0.9, "coat": 1, "coat_rough": 0.3}
+        plain, skin = (self.globe({**black, "kind": k}, np.ones((8, 16, 3)), 64) for k in ("plain", "skin"))
+        on = plain[..., 3] > .99
+        self.assertAlmostEqual(float(skin[on][:, 0].mean() / plain[on][:, 0].mean()), 1, delta=.05)
+
+    def test_coat_shine_follows_the_lamp(self):
+        """광택은 조명판이 있는 쪽에 맺히고, 막이 없으면 그만큼 밝지 않다."""
+        black = {"color": [0.01, 0.01, 0.01], "rough": 0.8, "coat_rough": 0.15}
+        spot = {}
+        for name, toward, coat in (("left", 240, 1), ("right", 120, 1), ("bare", 240, 0)):
+            c = self.globe({**black, "coat": coat}, sky.studio([{"from": [20, toward], "wide": [25, 25], "power": 20}], [0, 0, 0], 128))[..., 1]
+            spot[name] = np.argmax(c.max(0)), c.max()
+        self.assertLess(spot["left"][0] + 8, spot["right"][0])
+        self.assertGreater(spot["left"][1], 3 * spot["bare"][1])
+
+    def test_leather_grain_breaks_the_shine(self):
+        look = {"color": [0.01, 0.01, 0.01], "coat": 1, "coat_rough": 0.15, "coat_even": 0}
+        lamp = sky.studio([{"from": [20, 200], "wide": [30, 30], "power": 20}], [0, 0, 0], 128)
+        plain, rough = (self.globe({**look, "grain": g}, lamp)[..., 1].max() for g in ([0, 0], [0.004, 0.0006]))
+        self.assertLess(rough, .8 * plain)
+
+    def test_sheer_is_darker_at_the_edge(self):
+        """비치는 천은 가운데서 속이 비치고, 비스듬히 보는 가장자리로 갈수록 짙다. 가리는 몫이 0이면 없는 것과 같다."""
+        even, skin = np.ones((8, 16, 3)), {"color": [0.6, 0.6, 0.6]}
+        def bands(cover):
+            c = self.globe({"kind": "sheer", "color": [0.01, 0.01, 0.01], "shine": 0, "cover": cover}, even, 64, skin)
+            row = c[c.shape[0] // 2]
+            x = np.flatnonzero(row[:, 3] > .99)
+            mid = len(x) // 2
+            return row[x[mid - 3:mid + 3], :3].mean(), row[np.r_[x[2:5], x[-5:-2]], :3].mean()
+        (clear, clear_edge), (mid, edge), (dark, _) = bands(0), bands(.5), bands(.9)
+        self.assertGreater(clear, .5)
+        self.assertGreater(clear, 1.5 * mid)
+        self.assertGreater(mid, 2 * dark)
+        self.assertLess(edge / clear_edge, .85 * mid / clear)
+
+    def test_studio_lamps_hang_where_written(self):
+        scene = S.Scene(self.studio())
+        at = lambda e, z: scene.sky_at(np.array([[[math.sin(math.radians(z)) * math.cos(math.radians(e)), math.cos(math.radians(z)) * math.cos(math.radians(e)), math.sin(math.radians(e))]]]))[0, 0]
+        np.testing.assert_allclose(at(30, 90), [2.1, 1.1, 0.1], atol=.05)
+        np.testing.assert_allclose(at(30, 270), [0.1, 0.1, 0.1], atol=.01)
+        self.assertGreater(at(45, 90)[0], 1)                                        # 세로로 긴 판
+        np.testing.assert_allclose(at(30, 108), [0.1, 0.1, 0.1], atol=.01)
+        for lamp, where in (({"wide": [20]}, "sky.studio[0].wide"), ({"wide": [20, 200]}, "sky.studio[0].wide"), ({"tall": 1}, "sky.studio[0]")):
+            code, text = run("light", self.studio(**lamp), "-o", self.out(), "--json")[:2]
+            self.assertEqual((code, json.loads(text)["where"]), (1, where))
+
+    def studio(self, **lamp) -> str:
+        d = {**SCENE, "sky": {"back": [0.1, 0.1, 0.1], "studio": [{"from": [30, 90], "wide": [20, 40], "color": [1, 0.5, 0], "power": 2, **lamp}]}}
+        p = self.dir / "studio.json"
+        p.write_text(json.dumps(d), encoding="utf-8")
+        return str(p)
+
+    def test_surface_sheet(self):
+        """재질을 견주는 시험 장면(tests/fixtures/surface)이 그려진다."""
+        code, text = run("light", str(Path(__file__).parent / "fixtures/surface/scene.json"), "-o", self.out(), "--rays", "2", "--scale", "0.12")[:2]
+        self.assertEqual(code, 0, text)
+
     def test_errors_say_where(self):
         thing = SCENE["things"][1]
         for more, where in (({"moon": 1}, "장면"), ({"format": "x"}, "format"), ({"sky": {"sum": 1}}, "sky"), ({"drawing": {"inkk": 1}}, "drawing"), ({"camera": {"mesh": "ball.json"}}, "camera"),
                             ({"things": [{"use": "moon"}]}, "things[0]"), ({"things": [{"use": "building"}]}, "things[0].kind"), ({"things": [{"use": "building", "kind": "x"}]}, "building"), ({"things": [{**thing, "cover": ["c"]}]}, "things[0].cover"),
                             ({"things": [{**thing, "marks": [1, 2]}]}, "things[0].marks"), ({"things": [{**thing, "skin": "green"}]}, "skin"),
-                            ({"things": [{**thing, "file": "none.json"}]}, str(self.dir / "none.json")), ({"materials": {"skin": {"wax": 1}}}, "materials.skin")):
+                            ({"things": [{**thing, "file": "none.json"}]}, str(self.dir / "none.json")), ({"materials": {"skin": {"wax": 1}}}, "materials.skin"), ({"materials": {"skin": {"coat": 2}}}, "materials.skin.coat"), ({"materials": {"skin": {"grain": 1}}}, "materials.skin.grain")):
             code, text = run("light", self.scene(**more), "-o", self.out(), "--json")[:2]
             self.assertEqual((code, json.loads(text)["where"]), (1, where), more)
 

@@ -19,9 +19,10 @@ SOURCE = Path(__file__).with_name("engine.cpp")
 MAT = np.dtype([
     ("color", "f4", 3), ("dark", "f4", 3), ("rough", "f4"), ("metal", "f4"), ("stain", "f4"), ("stain_scale", "f4"),
     ("kind", "i4"), ("paint", "i4"), ("bump", "f4"), ("shadow", "f4"), ("from", "f4"), ("to", "f4"), ("squash", "f4"),
-    ("lit", "f4"), ("vary", "f4"), ("gloss", "f4"), ("glow", "f4", 3), ("octaves", "i4"), ("under", "f4", 3), ("shine", "f4")])
+    ("lit", "f4"), ("vary", "f4"), ("gloss", "f4"), ("glow", "f4", 3), ("octaves", "i4"), ("under", "f4", 3), ("shine", "f4"),
+    ("coat", "f4"), ("coat_rough", "f4"), ("coat_even", "f4"), ("cover", "f4"), ("grain", "f4"), ("grain_deep", "f4")])
 """재질표 한 줄. engine.cpp의 Mat과 차례와 크기가 같아야 한다."""
-KINDS = ["plain", "glass", "cloth", "lace", "foil", "skin", "woven", "hair"]
+KINDS = ["plain", "glass", "cloth", "lace", "foil", "skin", "woven", "hair", "sheer"]
 CELLS = 13
 """화소마다 색 3, 덮임 1, 바탕색 3, 면의 방향 3, 흔들림 1, 거리 1, 공기에 가려진 몫 1."""
 

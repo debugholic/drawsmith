@@ -16,6 +16,10 @@ MATERIALS = {
        for name, rough, shades in (("lock", 0.17, (0.5, 0.9, 1.5, 2.4)), ("wet", 0.12, (0.4, 0.6, 0.9, 1.3))) for i, k in enumerate(shades)},
     **{f"tress{i}": {"color": [round(c * k, 5) for c in (0.02, 0.0105, 0.0068)], "rough": 0.42} for i, k in enumerate((0.8, 1.0, 1.25, 1.5))},      # 부피로 빚은 다발
     "scalp": {"color": [0.02, 0.0105, 0.0068], "rough": 0.5},
+    # 옷감. nappa = 얇고 부드러운 가죽에 광택 막을 입힌 것, patent = 거울처럼 번들거리는 가죽, stocking = 살이 비치는 스타킹(cover를 올리면 짙어진다)
+    "nappa": {"color": [0.013, 0.009, 0.017], "rough": 0.42, "shine": 0.05, "coat": 1, "coat_rough": 0.2, "coat_even": 0.5, "grain": [0.0012, 0.00004]},
+    "patent": {"color": [0.01, 0.01, 0.011], "rough": 0.4, "coat": 1, "coat_rough": 0.05, "coat_even": 0.9},
+    "stocking": {"kind": "sheer", "color": [0.024, 0.014, 0.021], "rough": 0.5, "shine": 0.045, "cover": 0.68},
     "band": {"color": [0.016, 0.016, 0.018], "rough": 0.75},
     "down": {"color": [0.45, 0.33, 0.22], "rough": 0.4},
     "shorts": {"color": [0.03, 0.034, 0.045], "rough": 0.8},

@@ -148,7 +148,9 @@ struct Mat {
     int oct;
     float under[3];
     float shine;
-}; // kind 0 보통 1 유리 2 천 3 레이스 4 은박 5 살갗 6 짠 천 7 머리카락
+    float coat, coat_rough, coat_even, cover;
+    float grain, grain_deep;
+}; // kind 0 보통 1 유리 2 천 3 레이스 4 은박 5 살갗 6 짠 천 7 머리카락 8 비치는 천
 struct Round {
     V n[3], c[3];
 }; // 꼭짓점마다의 방향과 색(사람 몸처럼 둥글고 색이 번지는 것에만 붙는다)
@@ -463,6 +465,8 @@ static Hit nearest(const Ray &r) {
     return h;
 }
 static float lace(V p) { return .75f - .5f * min(max((cells(p * 22.f) - .25f) / .25f, 0.f), 1.f); } // 실이 있는 비율
+/** 비치는 천(kind 8)에서 실이 가리는 몫. cover = 똑바로 볼 때. 비스듬히 볼수록 실이 겹쳐 짙어진다. c = 겉의 방향과 시선이 이루는 각의 cos */
+static inline float veil(float cover, float c) { return 1 - std::pow(1 - cover, 1 / max(std::fabs(c), .04f)); }
 static const V TINT{.83f, .87f, .86f}, SHEEN{.92f, .96f, 1.f};
 /** 빛까지 가는 길에 남는 빛(유리와 레이스는 일부를 통과시킨다) */
 static V clear(const Ray &r, float far_ = 1e30f) {
@@ -478,6 +482,10 @@ static V clear(const Ray &r, float far_ = 1e30f) {
         if (m.kind == 3) {
             w = w * (1 - lace(r.o + r.d * d));
             return false;
+        }
+        if (m.kind == 8 && t.round != -2) {
+            w = w * (1 - veil(m.cover, dot(unit(cross(t.e1, t.e2)), unit(q.d))));
+            return big(w) < 1e-4f;
         }
         w = {0, 0, 0};
         return true;
@@ -614,6 +622,12 @@ static V relief(const Tri &t, const Copy &cp, V p, V n, float k, float *dent = n
     const float e = 6e-5f;
     float h = skin(q, t.lamp, t.warm, dent), a = skin(q + x * e, t.lamp, t.warm) - h, b = skin(q + y * e, t.lamp, t.warm) - h;
     return unit(n - spin(cp, x * a + y * b) * (k / e));
+}
+/** 가죽 겉의 높낮이(1 = 결의 깊이). q = 결 하나의 크기로 나눈 자리. 엇갈린 잔금이 고르지 않은 알갱이를 나누고, 그 밑에 알갱이 여럿 크기의 완만한 굴곡이 있다 */
+static float hide(V q) {
+    V w = q + V{perlin(q * .7f), perlin(q * .7f + V{9, 2, 5}), perlin(q * .7f + V{4, 8, 1})} * .6f;
+    float a = seams(w), b = seams(w * 2.1f + V{3, 1, 7});
+    return -.7f * std::exp(-a * a * 30) - .3f * std::exp(-b * b * 22) + 1.6f * perlin(q * .23f) + .8f * perlin(q * .5f + V{7, 7, 2});
 }
 static V around_strand(const Tri &t, const Copy &cp, V p) {
     V q = back(cp, p - cp.at) * (1 / cp.k) - t.a;
@@ -860,6 +874,14 @@ static Out trace(V o, V d, Rnd &R, int depth) {
                 continue;
             }
         }
+        if (m.kind == 8 && t.round != -2) {
+            V k = p, tone, g = t.round >= 0 ? bend(t, cp, k, tone) : ng;
+            if (R.one() >= veil(m.cover, dot(g, v))) {
+                o = p - ng * gap;
+                if (++pass > 12) return out;
+                continue;
+            }
+        }
         V col{m.col[0], m.col[1], m.col[2]};
         if (t.round >= 0) {
             V tone;
@@ -896,6 +918,7 @@ static Out trace(V o, V d, Rnd &R, int depth) {
             if (dot(n, ng) < 0) n = n * -1.f;
             if (dot(n, v) < .02f) n = unit(n + v * (.02f - dot(n, v)));
         }
+        const V even = n; // 잔 요철을 넣기 전의 방향
         // 둥근 몸의 잔 요철. 몸에 붙은 자리(m)로 셈해 움직여도 미끄러지지 않는다
         if (m.kind == 5 && m.bump > 0 && t.round >= 0 && !soft) {
             float dent;
@@ -910,6 +933,15 @@ static Out trace(V o, V d, Rnd &R, int depth) {
             g = spin(cp, g * (m.bump / e));
             g = g - n * dot(g, n);
             n = unit(n - g);
+            if (dot(n, v) < .02f) n = unit(n + v * (.02f - dot(n, v)));
+        }
+        if (m.grain > 0 && t.round >= 0 && !soft) {
+            const float e = .06f;
+            V q = back(cp, p - cp.at) * (1 / m.grain), x, y, N = back(cp, n);
+            axes(N, x, y);
+            float h = hide(q), k = m.grain_deep / (m.grain * e);
+            n = unit(n - spin(cp, x * (hide(q + x * e) - h) + y * (hide(q + y * e) - h)) * k);
+            if (dot(n, ng) < .02f) n = unit(n + ng * (.02f - dot(n, ng)));
             if (dot(n, v) < .02f) n = unit(n + v * (.02f - dot(n, v)));
         }
         if (m.tex >= 0) {
@@ -980,7 +1012,21 @@ static Out trace(V o, V d, Rnd &R, int depth) {
         V F0 = mix({shine, shine, shine}, col, m.metal), Fv = F0 + (V{1, 1, 1} - F0) * std::pow(1 - nv, 5.f);
         V kd = cl ? col * .65f : col * (1 - m.metal) * (1 - Fv.y * (1 - m.metal));
         if (m.kind == 6) kd = kd * (1 + m.hi * std::pow(1 - nv, 3.f)), kd = {min(kd.x, .95f), min(kd.y, .95f), min(kd.z, .95f)};
-        if (soft && !cl) kd = kd + F0;
+        // 광택 막: 바탕 위에 얹힌 투명한 층. 겉에서 먼저 튀고, 남은 빛만 바탕에 닿는다. 막은 바탕의 잔 요철을 얼마쯤(coat_even) 메운다
+        const bool coat = m.coat > 0 && !soft && !cl && m.kind != 7 && t.round != -2;
+        V cn = n;
+        float ca = 0, cv = 0, pc = 0, under = 1;
+        bool film_on = coat;
+        auto film = [&](float c) { return m.coat * (.04f + .96f * std::pow(1 - min(max(c, 0.f), 1.f), 5.f)); };
+        if (coat) {
+            cn = unit(mix(n, even, m.coat_even));
+            if (dot(cn, v) < .02f) cn = unit(cn + v * (.02f - dot(cn, v)));
+            ca = max(m.coat_rough * m.coat_rough, .002f);
+            cv = max(dot(cn, v), 1e-3f);
+            under = 1 - film(cv);
+            pc = min(max(film(cv) / (film(cv) + under * (lum(Fv) + lum(kd))), .15f), .85f);
+        }
+        if (soft && !cl) kd = kd + F0 + V{.04f, .04f, .04f} * m.coat;
         float ps = (cl || soft) ? 0 : min(max(lum(Fv) / (lum(Fv) + lum(kd)), .12f), .95f);
         // 살갗: 겉에서 튀는 빛과, 살 안으로 스며들어 조금 옆에서 나오는 빛을 갈라 셈한다. 붉은빛이 가장 멀리 번진다
         if (m.kind == 5 && !soft) {
@@ -992,6 +1038,7 @@ static Out trace(V o, V d, Rnd &R, int depth) {
             } else {
                 w = w * (1 / (1 - go));
                 ps = 0;
+                film_on = false, pc = 0; // 막의 빛은 겉을 셈하는 쪽에서 한 번만 더한다
                 R.two(r1, r2);
                 int c = min(2, (int)(R.one() * 3));
                 float z = max(1e-5f, 1 - r1), u = R.one(), len = (u < .25f ? 1 : 3) * -std::log(z) * m.under[c];
@@ -1001,7 +1048,14 @@ static Out trace(V o, V d, Rnd &R, int depth) {
                 V x, y;
                 axes(ng, x, y);
                 V at = p + x * (len * std::cos(2 * PI * r2)) + y * (len * std::sin(2 * PI * r2));
-                Hit k = nearest(Ray(at + ng * top, ng * -1.f));
+                V from = at + ng * top;
+                Hit k = nearest(Ray(from, ng * -1.f));
+                float gone = 0; // 살 위에 덮인 비치는 천은 지나친다
+                for (int i = 0; i < 4 && k.tri && S.M[k.tri->m].kind == 8; i++) {
+                    gone += k.t + 1e-5f;
+                    k = nearest(Ray(from - ng * gone, ng * -1.f));
+                }
+                k.t += gone;
                 if (k.tri && k.t < 2 * top && k.copy == h.copy && S.M[k.tri->m].kind == 5) {
                     const Tri &e = *k.tri;
                     p = at + ng * (top - k.t);
@@ -1031,16 +1085,28 @@ static Out trace(V o, V d, Rnd &R, int depth) {
                 pdf = std::fabs(nl) / PI * (nl > 0 ? .65f : .35f);
                 return col * ((nl > 0 ? .65f : .35f) * std::fabs(nl) / PI);
             }
-            if (nl <= 0 || gl <= 0) return V{0, 0, 0};
-            pdf = (1 - ps) * nl / PI;
+            V top{0, 0, 0};
+            if (film_on && gl > 0) {
+                float cl_ = dot(cn, l);
+                if (cl_ > 0) {
+                    V hh = unit(l + v);
+                    float d_ = D(max(dot(cn, hh), 0.f), ca) * G1(cv, ca) / (4 * cv), f = film(dot(v, hh)) * d_ * G1(cl_, ca);
+                    top = {f, f, f};
+                    pdf = pc * d_;
+                }
+            }
+            if (nl <= 0 || gl <= 0) return top;
+            const float rest = coat ? 1 - pc : 1;
+            pdf += rest * (1 - ps) * nl / PI;
             V f = kd * (nl / PI);
             if (ps > 0) {
                 V hh = unit(l + v);
                 float nh = dot(n, hh), d_ = D(nh, a), g1 = G1(nv, a);
                 V F = F0 + (V{1, 1, 1} - F0) * std::pow(1 - max(dot(v, hh), 0.f), 5.f);
                 f = f + F * (d_ * g1 * G1(nl, a) / (4 * nv));
-                pdf += ps * d_ * g1 / (4 * nv);
+                pdf += rest * ps * d_ * g1 / (4 * nv);
             }
+            if (coat) f = f * (under * (1 - film(dot(cn, l)))) + top;
             return f;
         };
         // 하늘에서 한 방향을 골라 바로 받는 빛
@@ -1107,7 +1173,12 @@ static Out trace(V o, V d, Rnd &R, int depth) {
         // 다음으로 튈 방향
         float pick = R.one();
         R.two(r1, r2);
-        if (fur)
+        const bool over = coat && pick < pc;
+        if (coat && !over) pick = (pick - pc) / (1 - pc);
+        if (over) {
+            V hh = half(v, cn, ca, r1, r2);
+            d = hh * (2 * dot(v, hh)) - v;
+        } else if (fur)
             d = fib.pick(pick, r1, r2, R.one());
         else if (cl)
             d = around(pick < .65f ? n : n * -1.f, r1, r2);
