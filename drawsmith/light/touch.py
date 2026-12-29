@@ -48,6 +48,7 @@ DOES = {"push": {"from": None, "to": None, "reach": 22}, "heal": {"path": None, 
         "fur": {"path": None, "width": None, "color": None, "long": 0.8, "lean": [0, 1], "spread": 0.9, "clump": 0.5, "sun": [-0.6, -0.8], "full": 1, "strength": 1, "seed": 1},
         "paste": {"file": None, "box": None, "soft": 8, "strength": 1},
         "features": {"look": {}, "seed": 1},
+        "relief": {"part": None, "specks": [], "look": {}, "strength": 1, "seed": 1},
         "keep": {},
         "clump": {"path": None, "width": None, "color": None, "root": 0.4, "side": 0.45, "lit": 0.5, "count": 9, "strength": 1, "seed": 1},
         "tuft": {"path": None, "width": None, "color": None, "count": 8, "spread": 18, "short": 0.5, "strength": 1, "seed": 1},
@@ -60,6 +61,7 @@ pen: root = 가장 굵은 자리. edge: inward = 둘레에서 안으로, beside 
 lock = 올이 모인 다발 하나: width = 가장 넓은 자리, color = [짙은 색, 바탕, 밝은 색], strands = 올의 수, root = 가장 넓은 자리(0~1), shade = 밑에 깔리는 그늘, loose = 빠져나온 올의 몫.
 fur = 띠를 따라 난 짧은 털(깃, 소매 끝의 털): width = 띠의 폭, color = lock과 같다, long = 털의 길이(폭의 배수), lean = 털이 눕는 쪽 [오른쪽, 아래], spread = 띠의 둘레에서 바깥으로 벌어지는 정도, clump = 이웃한 털이 뭉쳐 함께 휘는 정도, sun = 빛이 오는 쪽, full = 촘촘함.
 brush = 붓을 한 번 더 지나가게 한다(part나 shape가 없으면 온 그림). paste = 따로 크게 칠한 부분의 그림을 box [왼쪽, 위, 오른쪽, 아래]에 놓는다. features = 얼굴의 이목구비를 그린다(look은 features.py의 LOOK).
+relief = 칠한 색 위에서 면을 가르고, 섞고, 형태를 감싸는 붓질을 한 차례 한다(look은 relief.py의 LOOK. 이목구비보다 먼저 적는다). specks = 그 부분에 점처럼 비어져 나왔으면 덮을 다른 부분들 (D-54).
 keep = 여기까지를 밑그림으로 삼는다(trim이 걷은 자리에 이것이 드러난다). 적지 않으면 처음 그림이다.
 clump = 붓으로 크게 놓는 다발 하나(lock은 올을 하나씩 긋는다): 뿌리는 바늘처럼 가늘게 나와 root에서 가장 넓고(width), 오목하게 줄다가 끝이 갈라진다. color = lock과 같다, side = 빛을 받는 쪽(양수면 길을 따라가는 눈의 왼쪽, 음수면 오른쪽), lit = 밝은 면의 세기, count = 갈라지는 획의 수.
 tuft = 한 뿌리에서 나와 끝에서 갈라지는 획 여럿: width = 가운데 획의 굵기, count = 획의 수, spread = 끝에서 벌어지는 폭, short = 가장 짧은 획의 길이(0~1).
@@ -398,6 +400,20 @@ def again(img: np.ndarray, m: dict, at: dict, k: float, seen: Seen) -> np.ndarra
     return np.concatenate([a + (done - a) * (on * m["strength"])[..., None], img[..., 3:]], -1)
 
 
+def modelled(img: np.ndarray, m: dict, k: float, seen: Seen) -> np.ndarray:
+    """칠한 색 위에서 면을 쌓는 붓질 한 차례. 길이의 단위는 기준점에서 재고, 기준점이 없는 그림에는 look의 unit(적힌 크기의 화소)을 적는다."""
+    from . import relief
+    if lost := sorted(set(m["look"]) - set(relief.LOOK)):
+        raise ValueError(f"모르는 look: {', '.join(lost)}")
+    part, n, marks = seen.part(m["part"]), seen.normals(), seen.marks()
+    u = m["look"].get("unit")
+    if not u and (marks is None or len(marks) != 68):
+        raise ValueError("기준점이 없는 그림에는 look에 unit을 적습니다")
+    u = round(u * k if u else float(np.linalg.norm(marks[36:48].mean(0) - marks[8])) / 152, 3)       # 끝자리의 어긋남에 획의 수가 달라지지 않게 한다
+    done = relief.draw(img[..., :3], part, n, m["look"], u, m["seed"], marks, seen.part(m["specks"]) if m["specks"] else None)
+    return np.concatenate([img[..., :3] + (done - img[..., :3]) * m["strength"], img[..., 3:]], -1)
+
+
 def lock(img: np.ndarray, path: np.ndarray, m: dict, k: float) -> np.ndarray:
     """올이 모인 다발 하나. 밑에 그늘을 깔고, 덩어리를 놓고, 짙은 올에서 밝은 올로 겹친다. 끝에서는 모이고 몇 올은 빠져나온다."""
     rng, size, wide_ = np.random.default_rng(m["seed"]), img.shape[:2], m["width"] * k
@@ -554,6 +570,9 @@ def touch(img: np.ndarray, d: dict, cells: str | None = None, base: Path = Path(
                 from . import features
                 at_, on, skin = seen.spots()
                 img = features.draw(img, at_, on, m["look"], m["seed"], skin)
+                continue
+            if m["do"] == "relief":
+                img = modelled(img, m, k, seen)
                 continue
             if m["do"] in BROAD:
                 broad(img, first, m, at, k, seen, base)

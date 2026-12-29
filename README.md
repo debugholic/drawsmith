@@ -29,6 +29,7 @@ python3 -m drawsmith blend person.json -o head.json          # 생김새를 적�
 python3 -m drawsmith blend person.json -o head.json --beside other.json   # 함께 나올 다른 생김새와 얼마나 다른지도 견줌
 python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤. "ridges"는 길을 따라 힘줄과 뼈의 등을 세움 (D-37)
 python3 -m drawsmith gauge new.json --with gauge.json --sheet look.png   # 기준에 견주어 재고 앞·옆·뒤 회색 그림 (D-37)
+python3 -m drawsmith hold pack/ pose.json --with grip.json -o held.json   # 손이 자루를 감아쥐는 자세를 풂 (D-55)
 python3 -m drawsmith nails new.json --with nails.json -o plates.json   # 손끝을 찾아 손톱을 얹음. 장면에 object로 놓는다 (D-39)
 python3 -m drawsmith reface scene.json --with face.json -o child.json   # 장면에 있는 얼굴의 기준점을 옮김. 비례는 장면의 "warp"에 파일을 건다 (D-40, D-41)
 python3 -m drawsmith sketch body.json line.json --add drawing.json --paper   # 입체 몸 → 그림 선
@@ -67,6 +68,7 @@ python3 -m drawsmith touch --with wash.json --cells v.npz --scale 2 -o ink.png  
 python3 -m drawsmith paint scene.json --style planes.json --save-cells v.npz -o painted.png   # 화풍에 "planes"가 있으면 면을 나누고 붓을 겹친다. 빛은 장면의 "lights" (D-47). 부분에 "tones"를 적으면 밝기를 손으로 고른 색의 단으로 옮긴다
 python3 -m drawsmith paint scene.json --style planes.json --part 0.3,0.1,0.6,0.35 --scale 4 --like v.npz --save-cells f.npz -o face.png   # 한 부분만 크게, 온 그림과 같은 밝기로
 python3 -m drawsmith touch face.png --with features.json --cells f.npz -o face-2.png   # 이목구비("features")와 머리카락 다발("lock"), 띠를 따라 난 짧은 털("fur"), 붓으로 놓는 큰 다발("clump"), 끝이 갈라지는 획("tuft"). 다른 얼굴에서 다듬은 손질은 "use"의 "fit"으로 기준점에 맞춰 옮기고, 반대쪽을 보는 얼굴에는 "mirror"를 함께 적는다. 견본 파일에 "of"를 적으면 눈 하나나 입만 옮긴다. 온 그림에는 "paste"로 놓는다 (D-48)
+python3 -m drawsmith touch face.png --with relief.json --cells f.npz -o face-3.png     # 칠한 색 위에서 면을 가르고, 섞고, 형태를 감싸는 붓질 한 차례("relief"). {"do": "relief", "part": ["skin"], "look": {"even": 0.6, "splits": 5}}. "features"보다 먼저 적는다. 얼룩이 보이면 "even"을 올리고, 매끈하면 내린다 (D-54)
 python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # 살갗 견주기
 ```
 
@@ -96,7 +98,7 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 ```
 
 - 장면의 `things`에 `{"use": "object", "file": "cup.json", "at": [0, 0, 0], "turn": 30}`으로 놓습니다(D-38).
-- 짓는 법은 여섯입니다: `turn`(옆모습 선을 돌림), `tube`(굵기가 변하는 관), `sheet`(얇은 판), `box`(모서리를 굴린 상자), `gather`(쥐거나 묶은 자리로 모인 천의 주름), `flow`(바람과 무게에 흐르는 천과 다발). 부분마다 하나씩 골라 조합합니다.
+- 짓는 법은 일곱입니다: `turn`(옆모습 선을 돌림), `tube`(굵기가 변하는 관), `sheet`(얇은 판), `box`(모서리를 굴린 상자), `gather`(쥐거나 묶은 자리로 모인 천의 주름), `flow`(바람과 무게에 흐르는 천과 다발), `loft`(칼날과 자루처럼 단면이 변하는 덩어리). 부분마다 하나씩 골라 조합합니다.
 - 색의 바뀜은 `tint`, 봉우리는 `ribs`, 고르지 않은 겉은 `dent`로 더합니다. 항목의 뜻은 `drawsmith/light/object.py` 머리글에 있습니다.
 - `line`과 `path`에 같은 점을 두 번 적으면 거기서 꺾입니다.
 - `flow`는 천이 지나는 가로줄(`rows`)을 위에서 아래로 셋 안팎 적으면 그 사이를 이어 흐르게 하고, 그 위에 주름을 얹습니다. 자락의 길이는 `hem`, 갈라진 끝은 `tips`, 가로로 감는 천은 `around`입니다.
@@ -213,6 +215,26 @@ python3 -m drawsmith tailor jeans.npz --with worn.json --on body.json --over sho
 - `placket`: 옷본의 트인 가장자리(`slit`)에 두 겹 앞트임과 단추를 답니다. `low`는 아래 끝, `buttons`는 단추의 높이(m), `open`은 위에서부터 푼 단추의 수입니다. `band`보다 먼저 적으면 띠가 앞트임 끝까지 이어집니다.
 - `tuck`: `--over`로 준 바지의 허리 끝선(`into`) 속으로 윗옷을 넣고, 그 위로 살짝 부풀립니다. 바지를 먼저 손질하고, 윗옷을 그 위에서 손질합니다.
 - `core`: 닳은 모서리와 접힌 등에 가죽 속의 색을 비춥니다. 겉은 `skin`, 속은 `core`입니다.
+- `press`: `gear`로 지은 띠(`gear`에 그 파일)가 지나는 자리를 `deep`(m)만큼 조이고 곁을 `puff`만큼 부풀립니다. 띠마다 다르게 하려면 `bands`에 적습니다.
+- `stuff`: 바짓단을 장화(`into`)의 목 안에 넣습니다. `top`보다 낮은 천만 움직이고, `extra`(m)만큼 남겨 목 위에 걸칩니다.
+- 접힘이 지나치면 `crease`에 `share`를 0~1로 적습니다. 자리는 그대로 두고 깊이만 덥니다.
+
+몸에 차고 신는 것은 `gear`가 몸과 옷의 굵기를 재어 짓습니다. 나온 사물 파일은 장면에 `object`로 놓습니다.
+
+```
+python3 -m drawsmith gear belt.gear.json --on body.json --over shirt.npz --over jeans.npz -o belt.json
+```
+
+```json
+{"format": "drawsmith.gear/1", "rig": "rig.json", "materials": {"belt": {"color": [0.05, 0.03, 0.02]}, "brass": {"color": [0.5, 0.36, 0.15]}}, "parts": [
+  {"make": "band", "name": "belt", "material": "belt", "at": [0, 0, 107], "wide": 4, "thick": 0.36, "sink": 0.3, "buckle": {"angle": 3, "material": "brass", "hole": "belt", "tail": 15.5, "holes": [3.65, 8.65], "keeper": 6.1}},
+  {"make": "boot", "material": "belt", "joints": {"above": "knee.left", "hinge": "ankle.left", "heel": "heel.left", "toe": "toe.left", "ball": ["ball_big.left", "ball_small.left"]}, "high": 46}
+]}
+```
+
+- `make`는 `band`(띠와 버클), `put`(다른 사물 파일 놓기), `hang`(띠에 매다는 끈), `guard`(팔 보호대), `boot`(장화)입니다. 길이는 cm이고 항목의 뜻은 `drawsmith/cloth/gear.py`와 `boot.py` 머리글에 있습니다.
+- 순서는 바지와 윗옷 입히기 → `gear` → `tailor`의 `press`와 `stuff`입니다. 띠는 아직 누르지 않은 옷 위에서 재야 하고, 이미 누른 옷에서 재면 천과 겹쳐 얼룩집니다.
+- 팔을 든 자세로 옮길 때는 `wear --from --was`에 `--still`을 붙이지 않습니다. 천을 다시 늘어뜨려야 소매 둘레와 어깨가 계단지지 않습니다.
 
 ## 문서
 

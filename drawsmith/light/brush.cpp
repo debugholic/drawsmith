@@ -89,3 +89,49 @@ extern "C" int64_t swell(int W, int H, float *img, const float *aim, const float
     }
     return count;
 }
+
+// 주변색을 섞는 붓. 제 물감은 없고, 지나는 자리의 색을 끝에 머금어 옆으로 끌고 간다.
+// set = 반지름, 길이(반지름의 배수), 촘촘함, 옮기는 정도, 머금는 빠르기, 넘지 않을 색 차이, 결에서 틀어지는 각(라디안)
+extern "C" int64_t mingle(int W, int H, float *img, const float *way, const float *on, const float *set, int64_t seed) {
+    const float R = set[0], LONG = set[1], FULL = set[2], MOVE = set[3], PICK = set[4], EDGE = set[5], TURN = set[6];
+    const float step = std::max(R * 1.4f / std::sqrt(FULL), 1.f), pace = std::max(.7f, R * .22f);
+    const int nx = int(W / step) + 1, ny = int(H / step) + 1, half = int(std::ceil(R)), side = 2 * half + 1;
+    std::vector<int64_t> order(int64_t(nx) * ny);
+    for (int64_t i = 0; i < int64_t(order.size()); i++) order[i] = i;
+    Dice mix(seed + 29);
+    for (int64_t i = int64_t(order.size()) - 1; i > 0; i--) std::swap(order[i], order[int64_t(mix() * (i + 1)) % (i + 1)]);
+    std::vector<float> tip(size_t(side) * side), load(size_t(side) * side * 3);
+    for (int v = 0; v < side; v++) for (int u = 0; u < side; u++) {   // 가장자리가 풀리는 둥근 끝
+        const float d = std::hypot(float(u - half), float(v - half)) / (R + .5f), t = std::max(0.f, 1 - d * d);
+        tip[size_t(v) * side + u] = t * t;
+    }
+    int64_t count = 0;
+    for (int64_t id : order) {
+        Dice r(uint64_t(id) * 37 + seed);
+        float cx = (id % nx + r()) * step, cy = (id / nx + r()) * step;
+        const int x = int(cx), y = int(cy);
+        if (x < 0 || y < 0 || x >= W || y >= H || on[int64_t(y) * W + x] < .05f) continue;
+        const float turn = TURN * (.6f + .6f * r()) * (r() < .5f ? -1 : 1), c0 = std::cos(turn), s0 = std::sin(turn), flip = r() < .5f ? -1 : 1, reach = R * LONG * (.6f + .8f * r());
+        const float *g = way + (int64_t(y) * W + x) * 2;
+        float gx = (g[0] * c0 - g[1] * s0) * flip, gy = (g[0] * s0 + g[1] * c0) * flip;
+        cx -= gx * reach / 2; cy -= gy * reach / 2;
+        bool first = true;
+        for (float d = 0; d < reach; d += pace, cx += gx * pace, cy += gy * pace) {
+            const int px = int(cx), py = int(cy);
+            if (px < half || py < half || px >= W - half || py >= H - half) { if (first) continue; break; }
+            const float press = std::min(1.f, std::min(d, reach - d) / (reach * .25f) + .15f);
+            for (int v = 0; v < side; v++) for (int u = 0; u < side; u++) {
+                const float w = tip[size_t(v) * side + u];
+                if (w <= 0) continue;
+                const int64_t k = int64_t(py + v - half) * W + px + u - half;
+                float *c = img + k * 3, *l = &load[(size_t(v) * side + u) * 3];
+                if (first) { l[0] = c[0]; l[1] = c[1]; l[2] = c[2]; continue; }
+                const float off = gap(c, l) / EDGE, a = MOVE * w * press * on[k] * std::exp(-off * off);
+                for (int q = 0; q < 3; q++) { const float old = c[q]; c[q] += (l[q] - old) * a; l[q] += (old - l[q]) * PICK; }
+            }
+            first = false;
+        }
+        count++;
+    }
+    return count;
+}

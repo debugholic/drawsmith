@@ -1,4 +1,4 @@
-"""`wear`, `fit`, `tailor` 명령 (ARCHITECTURE.md D-32, D-45, D-46). cli.py는 여기로 넘기기만 한다."""
+"""`wear`, `fit`, `tailor`, `gear` 명령 (ARCHITECTURE.md D-32, D-45, D-46, D-56). cli.py는 여기로 넘기기만 한다."""
 from __future__ import annotations
 
 import json
@@ -33,10 +33,16 @@ def add_parsers(sub) -> None:
     s.add_argument("--over", action="append", default=[], metavar="NPZ", help="바짓단이 얹히는 신발처럼 옷이 닿는 다른 것")
     s.add_argument("-o", "--out", required=True, metavar="NPZ")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("gear", help="띠, 매단 칼, 보호대, 장화를 몸과 옷에 맞추어 짓는다 (D-56)")
+    s.add_argument("gear", metavar="띠파일", help="drawsmith.gear/1")
+    s.add_argument("--on", required=True, metavar="몸파일")
+    s.add_argument("--over", action="append", default=[], metavar="NPZ", help="띠가 두를 옷. 여러 번 쓸 수 있다")
+    s.add_argument("-o", "--out", required=True, metavar="사물파일", help="장면에 object로 놓는다")
+    s.add_argument("--json", action="store_true")
 
 
 def run(args) -> int:
-    return {"wear": wear_, "fit": fit_, "tailor": tailor_}[args.command](args)
+    return {"wear": wear_, "fit": fit_, "tailor": tailor_, "gear": gear_}[args.command](args)
 
 
 def fail(args, exc) -> int:
@@ -69,6 +75,27 @@ def tailor_(args) -> int:
         for s in info["steps"]:
             print(f"{s['do']}: " + ", ".join(f"{k} {v}" for k, v in s.items() if k != "do"))
         print(f"tailor: → {args.out} ({dt}초)")
+    return 0
+
+
+def gear_(args) -> int:
+    """지었으면 0, 띠 파일이나 몸이나 옷의 잘못이면 1."""
+    from drawsmith.light.engine import LightError
+
+    from .gear import gear
+
+    t0 = time.perf_counter()
+    try:
+        d, info = gear(args.gear, args.on, args.over)
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+    except (LightError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        return fail(args, exc)
+    dt = round(time.perf_counter() - t0, 2)
+    if args.json:
+        print(json.dumps({"ok": True, "command": "gear", "out": args.out, **info, "seconds": dt}, ensure_ascii=False))
+    else:
+        print(f"gear: {', '.join(m['name'] for m in info['made'])} → {args.out} ({dt}초)")
     return 0
 
 

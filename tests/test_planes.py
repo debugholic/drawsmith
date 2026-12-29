@@ -81,6 +81,14 @@ class Planes(unittest.TestCase):
         style["paint"]["planes"]["lights"]["sky"] = {"color": [0, 0, 255], "over": 1}
         blue = facet.paint(ball(), style)[0].astype(int)
         self.assertGreater((blue[60, 60] - v[60, 60])[2], 40)                                     # 덮는 빛은 밝기가 아니라 제 색을 얹는다
+        style["paint"]["planes"]["lights"]["sky"] = {"over": 1, "tones": [[0, [0, 0, 0]], [1, [0, 200, 0]]]}
+        green = facet.paint(ball(), style)[0].astype(int)
+        self.assertGreater((green[60, 60] - v[60, 60])[1], 40)                                    # 덮는 빛도 밝기마다 제 색을 낸다
+        style["paint"]["planes"]["lights"]["sky"]["tones"].reverse()
+        with self.assertRaises(LightError) as got:
+            facet.recipe(style)
+        self.assertIn("lights.sky.tones", got.exception.where)
+        del style["paint"]["planes"]["lights"]["sky"]
         for bad, word in (({"tones": [[1, [0, 0, 0]], [0, [9, 9, 9]]]}, "tones"), ({"tones": part["tones"], "steps": {"cut": 1}}, "steps")):
             style["paint"]["planes"]["parts"]["ball"] = bad
             with self.assertRaises(LightError) as got:
@@ -167,6 +175,15 @@ class Planes(unittest.TestCase):
         steep = np.abs(np.diff(out[..., 0], axis=1)).max(1)
         self.assertGreater(steep[8], steep[32] * 1.5)
         self.assertLessEqual(out.max(), 1.0001)
+
+    def test_steps_fade_where_light_turns_slowly(self):
+        """넓은 면의 느린 밝기에는 단이 서지 않고, 형태가 꺾이는 자리에만 선다."""
+        p = {"cuts": [0.5], "soft": 0.02, "mix": 1.0, "turn": [0.003, 0.01]}
+        slow = np.tile(np.linspace(0.45, 0.55, 200, dtype="f4"), (40, 1))
+        fast = np.tile(np.clip((np.arange(200, dtype="f4") - 95) / 10, 0, 1), (40, 1))
+        self.assertLess(np.abs(facet.stepped(slow, p, 1.0) - slow).max(), 0.01)
+        self.assertGreater(np.abs(facet.stepped(slow, p) - slow).max(), 0.15)             # 빛깔의 폭을 모르면 예전처럼 어디서나 선다
+        self.assertGreater(np.abs(facet.stepped(fast, p, 1.0) - fast)[10:-10, 90:110].max(), 0.1)
 
     def test_bad_styles(self):
         for change, word in (({"lights": {}}, "lights"), ({"parts": {"ball": {"tone": 1}}}, "tone"), ({"parts": {"ball": {"light": {"moon": 1}}}}, "moon"), ({"shape": 1}, "shape")):

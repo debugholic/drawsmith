@@ -212,6 +212,15 @@ class Tailor(unittest.TestCase):
             self.assertLess(np.abs(press[:, 3:]).max(), .0145 * .31)         # 겹쳐도 접힘 하나보다 높지 않다
         self.assertGreater(lit[4], 1.5 * lit[1])
 
+    def test_share_makes_the_same_folds_shallower(self):
+        arm, lit = Sleeve(), {}
+        for share in (1, .4):
+            w = Worn(dict(arm.arrays))
+            crease(w, {"tubes": [{"panels": ["sleeve"], "along": ["shoulder", "elbow", "wrist"], "side": "left", "acts": [{"flex": [95]}]}], "share": share}, arm)
+            lit[share] = np.abs(w.arrays["press:fabric"][:, 3:]).ravel()
+        self.assertAlmostEqual(lit[.4].max() / lit[1].max(), .4, delta=.05)
+        self.assertGreater(np.corrcoef(lit[.4], lit[1])[0, 1], .95)
+
     def test_acts_are_known(self):
         code, out, _ = self.tailor("knit", steps({"do": "crease", "tubes": [{"panels": ["front"], "along": ["shoulder"], "acts": [{"flex": [9], "time": 3}]}]}), *self.on())
         self.assertEqual((code, out["where"]), (1, "steps[0].tubes.acts"))

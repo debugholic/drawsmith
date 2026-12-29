@@ -10,6 +10,7 @@ import os
 import platform
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -46,8 +47,16 @@ def flags() -> list[str]:
     return ["-O3", *tuned, "-ffast-math", "-shared", "-fPIC", "-std=c++17", "-pthread"]
 
 
+_BUILDING = threading.Lock()
+
+
 def build(source: Path = SOURCE) -> Path:
-    """번역한 라이브러리의 자리. 없으면 번역한다."""
+    """번역한 라이브러리의 자리. 없으면 번역한다. 한 프로그램의 여러 갈래가 함께 불러도 한 번만 번역한다."""
+    with _BUILDING:
+        return _build(source)
+
+
+def _build(source: Path) -> Path:
     mark = hashlib.sha1(source.read_bytes() + " ".join(flags()).encode()).hexdigest()[:10]
     lib = cache() / f"{source.stem}-{mark}-{platform.system()}-{platform.machine()}.so"
     if lib.exists():
