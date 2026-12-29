@@ -32,7 +32,8 @@ THINGS = {"boxes": {"material", "items"}, "ground": {"material", "area"},
           "town": {"seed"}, "garment": {"file", "body", "skin", "between", "seed", "at", "turn"}, "object": {"file", "at", "turn"}}
 WARPED = {"mesh", "garment", "object"}         # 장면의 warp를 따라 휘는 것. 항목에 "warp": false를 적으면 그대로 둔다
 CAMERA = {"at", "look", "view", "roll", "lens", "focus", "mesh"}
-SKY = {"sun", "haze", "gain", "even"}
+SKY = {"sun", "haze", "gain", "even", "studio", "back"}
+PANEL = {"from", "wide", "color", "power", "soft", "note"}
 PHOTO = {"curve": [[0.3945, -0.942], [0.4685, -0.942], [0.5489, -0.942]], "balance": [0, 0, 0], "grade": 1.28, "soft": 0.45, "grain": 2.0,
          "far": 9000, "key": 0.5, "gain": None, "clouds": 0, "cloud_sun": [2.5, 2.42, 2.3], "cloud_shade": [0.7, 0.76, 0.88],
          "comb": 0, "strand": 0.25, "deep": 1.3}
@@ -46,7 +47,10 @@ PLAIN = {"kind": "plain", "color": [0, 0, 0], "dark": [0.1, 0.085, 0.065], "roug
          "from": 0.48, "to": 0.75, "squash": 0.35, "octaves": 8,      # 얼룩: 번지기 시작하는 값과 다 덮는 값, 세로로 늘어진 정도, 잔 정도
          "lit": 0, "vary": 0,                                          # 방에 불이 켜지면 받는 빛, 채마다 색이 다른 정도(짠 천에서는 실이 고르지 않은 정도)
          "gloss": 0.075, "glow": [0, 0, 0],                            # 유리의 흐림, 스스로 내는 빛
-         "under": [0.0008, 0.00038, 0.00022], "shine": 0.04}           # 살 안으로 번지는 거리(m), 똑바로 볼 때 겉에서 튀는 몫
+         "under": [0.0008, 0.00038, 0.00022], "shine": 0.04,           # 살 안으로 번지는 거리(m), 똑바로 볼 때 겉에서 튀는 몫
+         "coat": 0, "coat_rough": 0.12, "coat_even": 0.5,             # 바탕 위의 투명한 광택 막: 덮은 몫(0~1), 거칠기, 바탕의 잔 요철을 메우는 몫(0~1)
+         "grain": [0, 0],                                             # 가죽의 결: 알갱이 하나의 크기(m)와 깊이(m). 둥근 겉에만 선다
+         "cover": 0.5}                                                # 비치는 천(sheer)을 똑바로 볼 때 실이 가리는 몫(0~1). 비스듬히 볼수록 짙어진다
 LAMP = np.array([1, 0.62, 0.28]) * 420
 """가로등 하나의 빛."""
 SUN_SIZE = math.radians(0.266)
@@ -108,6 +112,11 @@ class Scene:
             known(m, set(PLAIN), f"materials.{name}")
             if m.get("kind", "plain") not in KINDS:
                 raise LightError(f"kind는 {', '.join(KINDS)} 가운데 하나여야 합니다.", f"materials.{name}")
+            for k in ("coat", "coat_even", "cover"):
+                if k in m and not 0 <= m[k] <= 1:
+                    raise LightError(f"{k}는 0에서 1 사이여야 합니다.", f"materials.{name}.{k}")
+            if "grain" in m and not (isinstance(m["grain"], list) and len(m["grain"]) == 2 and min(m["grain"]) >= 0):
+                raise LightError("grain은 [알갱이의 크기, 깊이]입니다(m).", f"materials.{name}.grain")
         self.sun, self.heat, self._sky = None, None, None
         self.at, self.corner, self.across, self.down, self.size = self._camera()
 
@@ -249,9 +258,24 @@ class Scene:
                 self._sky = np.full((64, 128, 3), k["even"], "f4")
             elif "sun" in k:
                 self._sky, self.sun, self.heat = sky.sky(*k["sun"], k.get("haze", 1.5), k.get("gain", 17))
+            elif "studio" in k:
+                self._sky = sky.studio(self._panels(k["studio"]), k.get("back", [0.01, 0.01, 0.012]))
             else:
-                raise LightError("sun(해의 높이, 방위) 또는 even(고른 빛의 세기)이 있어야 합니다.", "sky")
+                raise LightError("sun(해의 높이, 방위), even(고른 빛의 세기), studio(조명판들) 가운데 하나가 있어야 합니다.", "sky")
         return self._sky
+
+    @staticmethod
+    def _panels(panels) -> list:
+        if not isinstance(panels, list) or not panels:
+            raise LightError("조명판의 목록이어야 합니다.", "sky.studio")
+        for i, v in enumerate(panels):
+            known(v, PANEL, f"sky.studio[{i}]")
+            for k in ("from", "wide"):
+                if not isinstance(v.get(k), list) or len(v[k]) != 2:
+                    raise LightError(f"{k}은 수 둘의 목록입니다(도).", f"sky.studio[{i}].{k}")
+            if not all(0 < w < 170 for w in v["wide"]):
+                raise LightError("wide는 0보다 크고 170보다 작아야 합니다.", f"sky.studio[{i}].wide")
+        return panels
 
     def sky_at(self, d: np.ndarray) -> np.ndarray:
         """방향마다 하늘의 밝기."""
@@ -315,7 +339,7 @@ class Scene:
             m = {**PLAIN, **self.mats[n]}
             bump = m["bump"] if m["bump"] is not None else 0.002 if m["kind"] == "glass" else 0
             out[i] = (m["color"], m["dark"], m["rough"], m["metal"], m["stain"], m["stain_scale"], KINDS.index(m["kind"]), paints.index(n) if n in paints else -1, bump, m["shadow"], m["from"], m["to"],
-                      m["squash"], m["lit"], m["vary"], m["gloss"], m["glow"], m["octaves"], m["under"], m["shine"])
+                      m["squash"], m["lit"], m["vary"], m["gloss"], m["glow"], m["octaves"], m["under"], m["shine"], m["coat"], m["coat_rough"], m["coat_even"], m["cover"], *m["grain"])
         return out
 
     def warnings(self) -> list[str]:

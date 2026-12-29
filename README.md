@@ -86,6 +86,8 @@ python3 -m drawsmith skins scene.json -o skins.png --try tan,fair,dark       # �
 - 카메라를 `{"mesh": "mesh.json"}`으로 적으면 `outline`이 낸 선과 같은 자리에 놓입니다.
 - 배경은 `{"use": "building", "kind": "brick"}`(종류: `pink`, `brick`, `tower`, `ochre`), `{"use": "tree", "seed": 3, "at": [4, 6, 0]}`, `{"use": "car", "color": 2}`, `{"use": "lamps", "items": [[0, 5]]}`로 하나씩 놓거나, `{"use": "town"}`으로 동네 전체를 짓습니다. 동네는 카메라를 `[0, 0, 36]` 언저리에 두고 북쪽(+y)을 봅니다.
 - `"night": 0.85`를 적으면 창과 가로등에 불이 켜집니다. 해는 `"sun": [-4, 276]`처럼 지평선 아래에 둡니다.
+- 어두운 촬영장에서 찍은 것처럼 비추려면 해 대신 조명판을 겁니다(D-58): `"sky": {"back": [0.012, 0.012, 0.015], "studio": [{"from": [38, 222], "wide": [46, 60], "power": 13, "soft": 0.5}]}`. `from`은 해와 같은 [높이, 방위], `wide`는 판의 [가로, 세로](도)입니다. 밝기는 `"photo": {"gain": 0.6}`으로 고정합니다.
+- 옷감 재질로 `nappa`(광택 있는 옷 가죽), `patent`(번들거리는 가죽), `stocking`(살이 비치는 스타킹)이 있습니다. 어느 재질에나 `"coat": 1, "coat_rough": 0.2`로 광택 막을 얹고, `"grain": [0.0012, 0.00004]`(m)로 가죽의 결을 세웁니다. 비치는 천은 `"kind": "sheer", "cover": 0.68`이고, `cover`가 클수록 짙습니다. 재질을 고치면 `tests/fixtures/surface/scene.json`을 뽑아 견줍니다.
 - 빛 그림은 같은 기계에서 같은 장면이면 픽셀이 같고, 칩이 다르면 조금 다를 수 있습니다.
 
 ### 사물

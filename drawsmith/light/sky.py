@@ -140,3 +140,27 @@ def sky(height, toward, haze=1.5, gain=1.0, rows=512):
     bounce = (top * (np.cos(th) * np.sin(th))[:, None, None]).sum((0, 1)) * (np.pi / rows) ** 2 + heat * max(sun[2], 0)
     low = np.broadcast_to(bounce * FLOOR / np.pi, top.shape)
     return np.concatenate([top, low]).astype("f4") * gain, sun, heat * gain
+
+
+def studio(lamps: list, back, rows: int = 512) -> np.ndarray:
+    """촬영장의 빛 한 장: 고른 배경(back)에 네모난 조명판을 건다. 아주 먼 곳에 둔 판이라 어디서나 같은 쪽에서 비춘다.
+
+    조명판 하나 = {"from": [높이, 방위](도. 해와 같다), "wide": [가로, 세로](도), "color": [빨강, 초록, 파랑], "power": 세기, "soft": 가장자리가 흐려지는 몫 0~1}.
+    세기는 판의 밝기다. 판을 넓히면 받는 빛도 그만큼 늘어난다."""
+    th, a = np.meshgrid((np.arange(rows) + 0.5) / rows * np.pi, (0.5 - (np.arange(rows * 2) + 0.5) / (rows * 2)) * 2 * np.pi, indexing="ij")
+    d = np.stack([np.sin(th) * np.cos(a), np.sin(th) * np.sin(a), np.cos(th)], -1)
+    out = np.empty(d.shape, "f4")
+    out[:] = back
+    for v in lamps:
+        e, z = np.radians(v["from"])
+        toward = np.array([math.sin(z) * math.cos(e), math.cos(z) * math.cos(e), math.sin(e)])
+        side = np.array([math.cos(z), -math.sin(z), 0])
+        x, y, far = d @ side, d @ np.cross(toward, side), d @ toward
+        soft = max(v.get("soft", 0.15), 0.01)
+        on = np.where(far > 1e-6, 1.0, 0.0)
+        for k, w in ((x, v["wide"][0]), (y, v["wide"][1])):
+            u = np.abs(k) / np.maximum(far, 1e-6) / math.tan(math.radians(w / 2))                  # 판의 가운데 0, 가장자리 1
+            t = np.clip((1 - u) / soft, 0, 1)
+            on = on * t * t * (3 - 2 * t)
+        out += np.float32(on[..., None] * np.array(v.get("color", [1, 1, 1]), float) * v.get("power", 1))
+    return out
