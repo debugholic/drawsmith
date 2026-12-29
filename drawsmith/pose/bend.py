@@ -70,6 +70,12 @@ def frames(b: dict, t: dict, joints: dict, angles: dict | None = None) -> dict[s
             q, at = turned(t["turns"][x["name"]]), joint(x["joint"])
             r, move = r @ q, r @ (at - q @ at) + move
         out[x["name"]] = r, move
+    under = {x["name"]: x.get("parent") for x in b["bones"]}
+    for x in b.get("spans", []):
+        seen = limit.bent(out.get(under[x["bones"][0]], (np.eye(3), 0))[0], out[x["bones"][-1]][0])
+        limit.check(f"spans.{x['name']}", x.get("limits", {}), seen, f"turns의 {', '.join(x['bones'])}을(를) 줄이십시오.")
+        if angles is not None:
+            angles[x["name"]] = seen
     for x in b["limbs"]:
         base, move = out[x["on"]]
         if x["name"] not in t["limbs"]:
@@ -79,7 +85,7 @@ def frames(b: dict, t: dict, joints: dict, angles: dict | None = None) -> dict[s
         if "touch" in want:
             want = t["limbs"][x["name"]] = limit.solve(x, want, lambda w: limb(x, w, base, move, at))
         *spots, _, (_, *turns), seen = limb(x, want, base, move, at)
-        limit.check(x["name"], x, seen)
+        limit.check(f"limbs.{x['name']}", x.get("limits", {}), seen, "at이나 pole, turn, end를 고치거나 touch로 풀게 하십시오.")
         out |= {n: (r, to - r @ p) for n, r, to, p in zip(x["bones"], turns, spots, at)}
         if angles is not None:
             angles[x["name"]] = seen

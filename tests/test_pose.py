@@ -147,6 +147,30 @@ class Posing(unittest.TestCase):
         self.assertNotIn("fold", info["error"].split("넘어 꺾였습니다:")[1])
         self.assertEqual(list(self.dir.glob("posed*")), [])
 
+    def leaned(self, turns: dict, **limits) -> tuple[int, dict]:
+        d = {**copy.deepcopy(BONES), "spans": [{"name": "stem", "bones": ["mid", "top"], "limits": limits}]}
+        d["bones"][0]["joint"] = [0, 0, 0]
+        self.write("bones.json", d)
+        self.write("turns.json", {"format": "drawsmith.turns/1", "turns": turns})
+        return self.pose(face=False)
+
+    def test_stacked_bones_are_measured_together(self):
+        """한 뼈만 돌리면 적은 각이 그대로, 둘로 나누면 합친 각이 나온다. 아래의 뼈가 돈 몫은 세지 않는다."""
+        for turns, want in (({"mid": {"yaw": 20, "pitch": 35, "roll": -9}}, (20, 35, -9)), ({"mid": {"yaw": 12}, "top": {"yaw": 13}}, (25, 0, 0)),
+                            ({"base": {"yaw": 70, "roll": 5}, "top": {"pitch": -14}}, (0, -14, 0)), ({"mid": {"pitch": 60}, "top": {"pitch": 45}}, (0, 105, 0)),
+                            ({"mid": {"pitch": 90}}, (0, 90, 0))):
+            code, info = self.leaned(turns)
+            self.assertEqual(code, 0, info)
+            for k, v in zip(("yaw", "pitch", "roll"), want):
+                self.assertAlmostEqual(info["angles"]["stem"][k], v, delta=0.2, msg=(turns, k))
+
+    def test_turn_split_over_stacked_bones_is_still_refused(self):
+        """뼈마다는 작아도 합쳐 한도를 넘으면 멈춘다."""
+        code, info = self.leaned({"mid": {"yaw": 25}, "top": {"yaw": 20}}, yaw=[-30, 30], pitch=[-30, 90])
+        self.assertEqual((code, info["where"]), (1, "spans.stem"))
+        self.assertIn("yaw 45도(한도 -30~30도, 15도 넘음)", info["error"])
+        self.assertEqual(self.leaned({"mid": {"yaw": 15}, "top": {"yaw": 15}}, yaw=[-30, 30], pitch=[-30, 90])[0], 0)
+
     def test_turning_the_end_about_itself_counts_as_the_middle_part(self):
         """끝 마디의 이음매는 제 축으로 돌지 않는다. end로 돌려도 둘째 마디가 돈 것으로 세어 한도에 걸린다."""
         code, info = self.bent_rod(at=[1.0, 1.5, 0.9], pole=[0.5, 0, -1], end={"pitch": 120})
@@ -203,6 +227,9 @@ class Posing(unittest.TestCase):
             self.assertEqual((code, info["where"]), (1, where))
         self.assertEqual(bad(lambda d: d["limbs"][0].update(limits={"tilt": [0, 1]})), "limbs[0].limits")
         self.assertEqual(bad(lambda d: d["limbs"][0].update(fold=[1, 0])), "limbs[0]")
+        for span, where in (({"name": "x", "bones": ["base", "top"]}, "spans[0]"), ({"name": "x", "bones": ["none"]}, "spans[0]"), ({"name": "rod", "bones": ["mid"]}, "spans[0]"),
+                            ({"name": "x", "bones": ["mid"], "limits": {"bow": [0, 1]}}, "spans[0].limits")):
+            self.assertEqual(bad(lambda d: d.update(spans=[span])), where)
         self.assertEqual(bad(lambda d: d.update(digits=[{"name": "x", "limb": "none", "joints": [[0, 0, 0]] * 4, "face": [1, 0, 0]}])), "digits[0]")
         for turn, where in (({"limbs": {"rod": {"at": [0, 0, 0], "pole": [0, 0, 1], "end": {"bow": 5}}}}, "limbs.rod.end"), ({"digits": {"none": {}}}, "digits.none"),
                             ({"limbs": {"rod": {"touch": {"at": [1, 1, 1]}, "pole": [0, 0, 1]}}}, "limbs")):

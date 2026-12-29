@@ -1,6 +1,6 @@
 """뻗은 것의 이음매가 도는 각을 재고, 뼈 파일이 적은 한도를 넘으면 멈춘다. 끝을 어디에 댈지만 적으면 한도 안에서 푼다 (ARCHITECTURE.md D-57).
 
-한도의 값은 뼈 파일(`limbs`의 `limits`)이 갖는다. 도구는 재는 법만 안다."""
+한도의 값은 뼈 파일(`limbs`와 `spans`의 `limits`)이 갖는다. 도구는 재는 법만 안다."""
 from __future__ import annotations
 
 import numpy as np
@@ -69,14 +69,24 @@ def angles(limb: dict, parts: tuple, turns: tuple) -> dict:
     return {k: round((v + 180) % 360 - 180, 1) for k, v in seen.items()}
 
 
-def check(name: str, limb: dict, seen: dict) -> None:
-    """한도를 넘은 이음매가 있으면 모두 적어 멈춘다."""
+def bent(base: np.ndarray, last: np.ndarray) -> dict:
+    """이어진 뼈 여럿이 함께 돈 각. base = 첫 뼈 바로 아래의 회전, last = 마지막 뼈의 회전. 돌림 파일의 yaw, pitch, roll과 같은 차례로 푼다."""
+    q = base.T @ last
+    pitch, level = np.degrees(np.arcsin(np.clip(-q[1, 2], -1, 1))), np.hypot(q[1, 0], q[1, 1])
+    yaw, roll = (np.degrees(np.arctan2(q[0, 2], q[2, 2])), np.degrees(np.arctan2(q[1, 0], q[1, 1]))) if level > .02 else (np.degrees(np.arctan2(-q[2, 0], q[0, 0])), 0)
+    if abs(yaw) > 90:                        # 직각을 넘어 숙인 것이지 뒤로 돈 것이 아니다
+        yaw, pitch, roll = yaw - 180, 180 - pitch, roll - 180
+    return {k: round((float(v) + 180) % 360 - 180, 1) + 0. for k, v in (("yaw", yaw), ("pitch", pitch), ("roll", roll))}
+
+
+def check(where: str, limits: dict, seen: dict, how: str) -> None:
+    """한도를 넘은 이음매가 있으면 모두 적어 멈춘다. how = 고치는 법."""
     over = []
-    for k, (low, high) in limb.get("limits", {}).items():
+    for k, (low, high) in limits.items():
         if k in seen and not low - .5 <= seen[k] <= high + .5:
             over.append(f"{k} {seen[k]:g}도(한도 {low:g}~{high:g}도, {max(low - seen[k], seen[k] - high):.0f}도 넘음)")
     if over:
-        raise PoseError("이음매가 한도를 넘어 꺾였습니다: " + ", ".join(over) + ". at이나 pole, turn, end를 고치거나 touch로 풀게 하십시오.", f"limbs.{name}")
+        raise PoseError("이음매가 한도를 넘어 꺾였습니다: " + ", ".join(over) + f". {how}", where)
 
 
 def solve(limb: dict, want: dict, place) -> dict:
