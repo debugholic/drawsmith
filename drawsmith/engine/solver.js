@@ -105,10 +105,11 @@ function solve(pose) {
     if (js.includes(0)) rootPos = pl.points[js.indexOf(0)];
   }
   const ikRoots = {}; for (const [nm, ch] of Object.entries(CH)) if (pose.ik && pose.ik[nm]) ikRoots[ch[0]] = nm;
-  const ikAims = {}, reach = {};
+  const ikAims = {}, reach = {}, scap = {};
   for (let i = 0; i < n; i++) {
     const p = PAR[i], Wp = p < 0 ? I3() : W[p];
     P[i] = p < 0 ? rootPos : add(P[p], mv(Wp, OFF[i]));
+    if (D.scapula && N[i].startsWith('shoulder.')) scapPlace(pose, i, P, W, aims[i], ikRoots[i], scap);
     const g = (pose.rotations || {})[N[i]] || {}; let cons = aims[i];
     if (i in ikRoots) {
       const nm = ikRoots[i], [, m, e] = CH[nm], spec = pose.ik[nm];
@@ -118,7 +119,27 @@ function solve(pose) {
     } else if (i in ikAims) cons = [ikAims[i]];
     W[i] = cons ? aim(Wp, cons, g.twist || 0, FR[i]) : mm(Wp, localMatrix(FR[i], g));
   }
-  return {P, W, reach, arch: archBend(pose, P, W)};
+  return {P, W, reach, scap, arch: archBend(pose, P, W)};
+}
+// ---------- 어깨뼈 ----------
+// 쇄골과 위팔 사이의 뼈. 쇄골 끝(견봉)에 매달려 갈비뼈 위를 따로 미끄러지고, 위팔뼈의 머리는 그 얕은 오목면 위에서 구름. 쇄골 → 견봉 → 어깨 관절의 두 길이는 언제나 그대로.
+// 팔이 e도 들리면 위로 돌고(up) 뒤로 눕고(tilt), 앞으로 뻗으면 안으로 감김(wrap). 쇄골이 이미 올라간 만큼은 up에서 뺌. 팔을 내리면 0이라 선 몸은 그대로.
+// 꾸러미의 scapula: {ac: 어깨 관절에서 견봉까지 (왼쪽, 위팔 길이의 몫)}. 없으면 예전처럼 쇄골과 한 뼈
+const SCAP = {from: 30, up: [0.4, 50], tilt: [0.16, 20], wrap: 15, glide: 0.012, share: 0.2, back: 10};   // 도마다의 몫과 끝(도), 앞으로 곧게 뻗었을 때 감기는 각, 머리가 오목면 위로 미끄러지는 끝(위팔 길이의 몫, 3mm쯤), 팔을 들었을 때 자세에 적힌 쇄골의 올림 가운데 어깨뼈가 대신 맡는 몫 (사람의 쇄골은 10~15°만 오름)
+function scapTurn(u, rise, sg) {   // 가슴에서 본 위팔의 방향 u, 쇄골이 올라간 각 → 쇄골에 더해 어깨뼈가 도는 만큼 (가슴의 틀)
+  const e = Math.acos(Math.max(-1, Math.min(1, -u[1]))) * R2D, x = Math.max(0, e - SCAP.from), t = Math.min(1, x / 50), f = Math.max(0, u[2]) * t * t * (3 - 2 * t);
+  const up = Math.max(0, Math.min(SCAP.up[1], SCAP.up[0] * x) - Math.max(0, rise)), tilt = Math.min(SCAP.tilt[1], SCAP.tilt[0] * x), wrap = SCAP.wrap * f;
+  return {R: mm(axisAngle([0, 1, 0], -sg * wrap), mm(axisAngle([0, 0, 1], sg * up), axisAngle([1, 0, 0], -tilt))), up, tilt, wrap, e, roll: Math.min(1, x / 60)};
+}
+function scapPlace(pose, i, P, W, cons, ik, out) {   // 어깨 관절 i의 자리를 어깨뼈에 맞춰 놓음. 위팔의 방향이 자리에 달려 있으면(ik) 몇 번 되풀이
+  const c = PAR[i], ch = PAR[c], sg = N[i].endsWith('.right') ? -1 : 1, C = W[ch], Ct = tr(C), el = N.findIndex((n, k) => PAR[k] === i), L = norm(OFF[el]), a = D.scapula.ac;
+  const back = mul([sg * a[0], a[1], a[2]], L), bar = mv(W[c], add(OFF[i], back)), arm = mul(back, -1), lift = v => Math.asin(Math.max(-1, Math.min(1, unit(v)[1]))) * R2D, rise = lift(mv(Ct, mv(W[c], OFF[i]))) - lift(OFF[i]), front = mv(C, [0, 0, 1]);
+  let q, acr; for (let k = 0; k < (ik ? 5 : 1); k++) {
+    let d; if (ik) { const s = pose.ik[ik], [, m, e] = CH[ik]; d = sub(twoBone(P[i], s.target, norm(OFF[m]), norm(OFF[e]), s.pole, mv(W[c], OFF[m])).mid, P[i]); }
+    else d = cons ? cons[0][1] : mv(mm(W[c], localMatrix(FR[i], (pose.rotations || {})[N[i]] || {})), OFF[el]);
+    const u = mv(Ct, unit(d)), g = Math.max(0, Math.min(1, (Math.acos(Math.max(-1, Math.min(1, -u[1]))) * R2D - 40) / 80)), less = SCAP.share * g * g * (3 - 2 * g) * Math.max(0, rise);
+    q = scapTurn(u, rise, sg); acr = add(P[c], mv(mm(axisAngle(front, -sg * less), axisAngle(mv(C, [0, 1, 0]), sg * SCAP.back * g * g * (3 - 2 * g) * (1 - Math.max(0, u[2])))), bar)); q.less = less; const R = mm(mm(C, q.R), mm(Ct, W[c])); P[i] = add(acr, mv(R, add(arm, [0, SCAP.glide * L * q.roll, 0]))); q.W = R; }
+  out[sg > 0 ? 'left' : 'right'] = {ac: acr, W: q.W, up: q.up, tilt: q.tilt, wrap: q.wrap, e: q.e, rise: rise - q.less};
 }
 // 발등: 자세 values의 foot.<쪽>.arch (도, + 발끝 쪽으로 폄, − 발등 쪽). 발목뼈들이 나눠 움직이는 자리를 한 축으로 보고 발볼·발끝 관절을 그 둘레로 돌림. 살은 skin.js archSkin이 발을 따라 나눠 휨
 const ARCH_AT = 0.45, ARCH_LOW = 0.4;   // 축의 자리: 발목에서 발볼까지의 앞뒤 몫, 발목에서 발볼 높이까지의 위아래 몫

@@ -77,20 +77,26 @@ class Net:
 
     def loop(self, v: np.ndarray, at, along) -> np.ndarray:
         """평면으로 자른 선 가운데 at을 둘러싼(없으면 가장 가까운) 고리의 점들. 곁에 있는 다른 고리는 섞이지 않는다."""
+        e, s = self.ring(v, at, along)
+        return v[e[:, 0]] + (v[e[:, 1]] - v[e[:, 0]]) * s[:, None]
+
+    def ring(self, v: np.ndarray, at, along) -> tuple[np.ndarray, np.ndarray]:
+        """그 고리가 지나는 모서리와 모서리 위의 자리. 몸이 움직인 뒤에도 같은 살을 다시 잴 수 있다."""
+        none = np.empty((0, 2), int), np.empty(0)
         at, along = np.asarray(at, float), np.asarray(along, float)
         h = (v - at) @ (along / np.linalg.norm(along))
         side = h[self.t] > 0
         cut = self.t[side.any(1) & ~side.all(1)]
         if not len(cut):
-            return np.empty((0, 3))
+            return none
         pairs = np.concatenate([cut[:, [0, 1]], cut[:, [1, 2]], cut[:, [2, 0]]])
         tri = np.tile(np.arange(len(cut)), 3)
         on = (h[pairs[:, 0]] > 0) != (h[pairs[:, 1]] > 0)
         pairs, tri = np.sort(pairs[on], 1), tri[on]
         edge, which = np.unique(pairs, axis=0, return_inverse=True)
         which = which.reshape(-1)
-        s = h[edge[:, 0]] / (h[edge[:, 0]] - h[edge[:, 1]])
-        p = v[edge[:, 0]] + (v[edge[:, 1]] - v[edge[:, 0]]) * s[:, None]
+        s_at = h[edge[:, 0]] / (h[edge[:, 0]] - h[edge[:, 1]])
+        p = v[edge[:, 0]] + (v[edge[:, 1]] - v[edge[:, 0]]) * s_at[:, None]
         o = np.argsort(tri, kind="stable")
         link = which[o].reshape(-1, 2)                                   # 삼각형 하나는 두 점을 잇는다
         name = np.arange(len(p))
@@ -111,7 +117,7 @@ class Net:
             s = (not inside, r.min() if not inside else -np.ptp(q, 0).max())
             if len(q) > 5 and (score is None or s < score):
                 best, score = name == k, s
-        return p[best] if best is not None else np.empty((0, 3))
+        return (edge[best], s_at[best]) if best is not None else none
 
     def tape(self, v, at, along) -> float:
         """줄자를 두른 둘레. 움푹한 곳은 건너지른다."""

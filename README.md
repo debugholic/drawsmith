@@ -29,6 +29,9 @@ python3 -m drawsmith blend person.json -o head.json          # 생김새를 적�
 python3 -m drawsmith blend person.json -o head.json --beside other.json   # 함께 나올 다른 생김새와 얼마나 다른지도 견줌
 python3 -m drawsmith resize body.json --to build.json -o new.json   # 몸의 사본을 적어 둔 둘레에 맞춤. "ridges"는 길을 따라 힘줄과 뼈의 등을 세움 (D-37)
 python3 -m drawsmith gauge new.json --with gauge.json --sheet look.png   # 기준에 견주어 재고 앞·옆·뒤 회색 그림 (D-37)
+python3 -m drawsmith contour body.json --with lines.json -o new.json --sheet look.png   # 여러 방향 그림의 바깥선에 몸을 맞춤. -o가 없으면 재기만 함 (D-59)
+python3 -m drawsmith flaws new.json --pose sit.json --sheet flaws/   # 온몸에서 살결, 좌우, 뼈대, 움직임의 흠을 찾아 색칠한 그림으로 (D-59)
+python3 -m drawsmith iron new.json --with iron.json -o smooth.json   # 짧은 잔물결만 펴고 근육의 너른 굴곡은 둠. split은 갑자기 성겨지는 그물을 나눔 (D-59)
 python3 -m drawsmith hold pack/ pose.json --with grip.json -o held.json   # 손이 자루를 감아쥐는 자세를 풂 (D-55)
 python3 -m drawsmith nails new.json --with nails.json -o plates.json   # 손끝을 찾아 손톱을 얹음. 장면에 object로 놓는다 (D-39)
 python3 -m drawsmith reface scene.json --with face.json -o child.json   # 장면에 있는 얼굴의 기준점을 옮김. 비례는 장면의 "warp"에 파일을 건다 (D-40, D-41)

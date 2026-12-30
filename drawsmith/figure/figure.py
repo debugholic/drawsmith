@@ -35,13 +35,15 @@ def rot_about(W1, W0, d) -> float:
     return math.degrees(math.atan2((R[2, 1] - R[1, 2]) * d[0] + (R[0, 2] - R[2, 0]) * d[1] + (R[1, 0] - R[0, 1]) * d[2], np.trace(R) - 1))
 
 
-def bend_side(P, W, frames, r, m, e, straight: float = 0.02) -> np.ndarray:
-    """사슬 가운데 관절이 튀어나온 쪽. 곧게 펴져 자리만으로 알 수 없으면(어긋남의 sin < straight) 굽힘 축에서 구함 (반올림 찌꺼기를 따라가면 뿌리가 통째로 돌아감)."""
+def bend_side(P, W, frames, r, m, e, straight: float = 0.02, back: float = 0.1) -> np.ndarray:
+    """사슬 가운데 관절이 튀어나온 쪽. 곧게 펴져 자리만으로 알 수 없거나(어긋남의 sin < straight) 굽는 쪽과 반대로 살짝(< back, 무릎으로 12도쯤) 젖혀졌으면 굽힘 축에서 구한다
+    (그 자리를 그대로 따라가면 뿌리가 반 바퀴 돌아가 허벅지가 뒤집힌다)."""
     side, u = P[m] - P[r], P[e] - P[r]
     u = u / np.linalg.norm(u)
-    if np.linalg.norm(side - side @ u * u) >= straight * np.linalg.norm(side):
+    off, want = side - side @ u * u, np.cross(u, W[r] @ frames[m][:, 0])
+    if np.linalg.norm(off) >= straight * np.linalg.norm(side) and not (np.linalg.norm(off) < back * np.linalg.norm(side) and off @ want < 0):
         return side
-    return np.cross(u, W[r] @ frames[m][:, 0])
+    return want
 
 
 def editor_pose(src: dict, sk, label: str = "") -> dict:
@@ -85,7 +87,7 @@ def load_pack(folder):
     return folder, pack
 
 
-def figure(folder, pose: dict, sk, muscle=None, fat=None, face=None, hair: bool = True, unwring: bool = True) -> dict:
+def figure(folder, pose: dict, sk, muscle=None, fat=None, face=None, hair: bool = True, unwring: bool = True, turns: bool = False) -> dict:
     """→ {"parts": [{"name", "V", "C", "J", "T"}], "names", "joints", "checks", "unwrung", "muscle", "fat", "face"}."""
     folder, pack = load_pack(folder)
     node = shutil.which("node")
@@ -93,7 +95,7 @@ def figure(folder, pose: dict, sk, muscle=None, fat=None, face=None, hair: bool 
         raise FigureError("node를 찾지 못했습니다. 몸 셈 엔진은 node로 돌립니다.")
     if isinstance(face, str) and face.lstrip("-").isdigit():
         face = int(face)
-    job = {"pack": str(folder.resolve()), "pose": editor_pose(pose, sk), "muscle": muscle, "fat": fat, "face": face, "hair": hair, "unwring": unwring}
+    job = {"pack": str(folder.resolve()), "pose": editor_pose(pose, sk), "muscle": muscle, "fat": fat, "face": face, "hair": hair, "unwring": unwring, "turns": turns}
     with tempfile.TemporaryDirectory() as tmp:
         jf, of = Path(tmp) / "job.json", Path(tmp) / "out.bin"
         jf.write_text(json.dumps(job), encoding="utf-8")

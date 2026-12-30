@@ -168,6 +168,26 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--face", metavar="항목파일", help="몸을 따라 함께 옮길 얼굴의 장면 항목")
     s.add_argument("-o", "--out", required=True, metavar="새몸파일", help="얼굴은 곁의 .mesh.json과 .face.json에 남는다")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("contour", help="여러 방향에서 본 그림의 바깥선과 입체 몸을 견주고, -o면 그 선에 맞춘다 (D-59)")
+    s.add_argument("body", metavar="몸파일")
+    s.add_argument("--with", dest="spec", required=True, metavar="선파일", help="drawsmith.contour/1")
+    s.add_argument("-o", "--out", metavar="새몸파일", help="맞춘 몸. 없으면 재기만 한다")
+    s.add_argument("--sheet", metavar="그림파일", help="그림 위에 몸의 바깥선을 얹는다. 초록은 맞은 곳, 빨강은 몸이 큰 곳, 파랑은 작은 곳, 회색은 재지 못한 곳")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("flaws", help="온몸에서 살결, 좌우, 뼈대, 움직임의 흠을 찾는다 (D-59)")
+    s.add_argument("body", metavar="몸", help="몸 파일이나 꾸러미 폴더")
+    s.add_argument("--with", dest="spec", metavar="검사파일", help="drawsmith.flaws/1")
+    s.add_argument("--pose", nargs="+", default=[], metavar="파일", help="움직인 몸 파일. 꾸러미이면 자세 파일")
+    s.add_argument("--than", metavar="몸파일", help="본보기 몸. 여기에도 있는 굴곡은 흠으로 세지 않는다")
+    s.add_argument("--sheet", metavar="폴더", help="흠을 색칠한 온몸과 큰 흠의 가까운 그림을 남긴다")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("iron", help="살결의 잔물결만 펴고 너른 굴곡은 둔다 (D-59)")
+    s.add_argument("body", metavar="몸", help="몸 파일이나 꾸러미 폴더")
+    s.add_argument("--with", dest="spec", metavar="다림질파일", help="drawsmith.iron/1. 없으면 온몸")
+    s.add_argument("--pose", nargs="+", default=[], metavar="몸파일", help="함께 펼 움직인 몸. 새 몸의 곁에 쓴다")
+    s.add_argument("-o", "--out", required=True, metavar="새몸", help="몸 파일이나 꾸러미 폴더")
+    s.add_argument("--sheet", metavar="그림파일", help="펴기 전과 뒤를 위아래로 견준다")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("nails", help="입체 몸의 손끝을 찾아 손톱을 얹는다 (D-39)")
     s.add_argument("body", metavar="몸파일")
     s.add_argument("--with", dest="spec", required=True, metavar="손톱파일", help="drawsmith.nails/1")
@@ -581,6 +601,44 @@ def _run_resize(args) -> int:
         for r in info["tests"]:
             span = " ~ ".join(f"{r[k]:g}" if k in r else "" for k in ("min", "max"))
             print(f"{'통과' if r['ok'] else '벗어남'}  {r['name']}: {r['value']} (기준 {span})" + (f" → {r['fix']}" if not r["ok"] and "fix" in r else ""))
+    return RULE_FAILED if info.get("failed") else 0
+
+
+def _run_skin(args) -> int:
+    """바깥선 맞추기(contour), 흠 찾기(flaws), 잔물결 펴기(iron) (D-59). 벗어난 곳이나 흠이 있으면 4, 파일·값 오류면 1."""
+    from drawsmith.figure import contour, flaws, iron
+    from drawsmith.figure.figure import FigureError
+
+    try:
+        if args.command == "contour":
+            info = contour.run(args.body, args.spec, args.out, args.sheet)
+        elif args.command == "flaws":
+            info = flaws.run(args.body, args.spec, args.pose, args.than, args.sheet)
+        else:
+            info = iron.run(args.body, args.spec, args.out, args.pose, args.sheet)
+    except FigureError as exc:
+        return _fail(args, exc.message, exc.where)
+    if args.json:
+        print(json.dumps({"ok": not info.get("failed"), "command": args.command, **info}, ensure_ascii=False))
+        return RULE_FAILED if info.get("failed") else 0
+    if args.command == "contour":
+        for when, k in (("맞추기 전", "before"), ("맞춘 뒤", "after")):
+            for r in info.get(k, []):
+                print(f"{when} {r['view']}: " + ("재지 못함" if r["median"] is None else f"가운데 {r['median']:g}, 먼 곳 {r['far']:g} (바깥선의 {r['measured']:.0%}를 잼)"))
+        for p in [p for p in info["places"] if not p["ok"]][:20]:
+            print(f"벗어남  {p['view']} {p['joint']} {p['side']}, 높이 {p['height']:g}: {p['mean']:+g} (먼 곳 {p['far']:g}, 기준 {info['within']:g})")
+    elif args.command == "flaws":
+        for x in info["flaws"]:
+            where = f"{x['joint']} {x['side']}".strip() + (" (좌우 모두)" if x.get("both") else "") + (f" {x['places']}곳" if x.get("places") else "")
+            print(f"흠  {x['body']}  {x['say']}: {where}, 높이 {x['at'][1]:g}, 값 {x['value']:g} (기준 {x['limit']:g})" + (f", {x['more']}" if x.get("more") else ""))
+        for m in info["missed"]:
+            print(f"재지 못함  {m}")
+        if info["off"]:
+            print(f"끈 검사  {', '.join(info['off'])}")
+        print(f"flaws: 흠 {info['failed']}곳 ({', '.join(info['looked'])})")
+    else:
+        print(f"잔물결의 꺾임(도): {info['before']['turn']:g} → {info['after']['turn']:g}, 높이 {info['before']['high']:g} → {info['after']['high']:g}, 움직인 거리 {info['moved']['typical']:g} (가장 먼 곳 {info['moved']['most']:g})")
+        print(f"iron: → {', '.join([info['out'], *info['also']])}")
     return RULE_FAILED if info.get("failed") else 0
 
 
@@ -1447,6 +1505,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_reface(args)
     if args.command in ("resize", "gauge"):
         return _run_resize(args)
+    if args.command in ("contour", "flaws", "iron"):
+        return _run_skin(args)
     if args.command == "sketch":
         return _run_sketch(args)
     if args.command == "tidy":
