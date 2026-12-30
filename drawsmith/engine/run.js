@@ -12,8 +12,8 @@ const N = D.names, PAR = D.parents, OFF = D.offsets, FR = D.frames, CH = D.chain
 ${src('solver.js')}
 const clone = o => JSON.parse(JSON.stringify(o));
 let pose = clone(job.pose), S = solve(pose); const SIDES = ['left', 'right'], locks = new Set();
-${['checks.js', 'skin.js', 'form.js', 'feet.js', 'muscle.js', 'contact.js', 'shape.js', 'head.js', 'arms.js'].map(src).join('\n')}
-const m = rd(F.mesh); if (F.feet) m.feet = rd(F.feet); meshLoad(m); MUS = musLoad(m.muscle);
+${['checks.js', 'skin.js', 'form.js', 'feet.js', 'muscle.js', 'contact.js', 'flesh.js', 'shape.js', 'head.js', 'arms.js'].map(src).join('\n')}
+const m = rd(F.mesh); if (F.feet) m.feet = rd(F.feet); meshLoad(m); MUS = musLoad(m.muscle); if (F.flesh) fleshLoad(rd(F.flesh));
 const st = D.start || (MUS && MUS.start) || [1, 1]; MUSC = job.muscle ?? st[0]; FAT = job.fat ?? st[1];
 meshFine(); if (MESH.feet) S = solve(pose);
 const unwrung = []; if (job.unwring !== false) for (const s of SIDES) { const w = armWring(s); if (Math.abs(w) > WRING.bad && unwring(s)) unwrung.push({side: s, from: Math.round(Math.abs(w)), to: Math.round(Math.abs(armWring(s)))}); }   // 어깨에서 짜인 팔만 풂
@@ -28,9 +28,10 @@ if (HEAD) { const H = HEAD; headUpdate(X);
     J: Uint8Array.from({length: H.n}, (_, i) => MESH.PJ[H.I[3*i]]), T: Uint32Array.from(H.T)});
   if (HAIR) { const n = HAIR.X.length / 3, Y = new Float32Array(3 * n); for (let i = 0; i < n; i++) { const q = add(mv(HAIR.A, [HAIR.X[3*i], HAIR.X[3*i+1], HAIR.X[3*i+2]]), HAIR.t); Y[3*i] = q[0]; Y[3*i+1] = q[1]; Y[3*i+2] = q[2]; }
     parts.push({name: 'hair', V: Y, C: HAIR.C, groups: HAIR.groups, J: new Uint8Array(n).fill(IDX['head']), T: HAIR.T}); } }
-return {parts, joints: S.P, checks: checks().out, unwrung, muscle: MUSC, fat: FAT, face: HEAD && HEAD.FC[FACE] ? HEAD.FC[FACE].name : null};
+let turns = null; if (job.turns) { const TS = boneT().TS; turns = []; for (let i = 0; i < MESH.count; i++) turns.push(scRot(i, TS).flat()); }   // 정점마다 뼈가 돌린 만큼 (겉모양 한 겹을 쉬는 자세로 되돌려 적을 때: drawsmith iron)
+return {parts, joints: S.P, scap: S.scap, turns, checks: checks().out, unwrung, muscle: MUSC, fat: FAT, face: HEAD && HEAD.FC[FACE] ? HEAD.FC[FACE].name : null};
 `;
 const out = new Function('D', 'F', 'job', 'rd', main)(D, F, job, rd);
 const bytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
-const head = {muscle: out.muscle, fat: out.fat, face: out.face, joints: out.joints, checks: out.checks, unwrung: out.unwrung, parts: out.parts.map(p => ({name: p.name, verts: p.V.length / 3, tris: p.T.length / 3, ...(p.groups ? {groups: p.groups} : {})}))};
+const head = {muscle: out.muscle, fat: out.fat, face: out.face, joints: out.joints, scap: out.scap, checks: out.checks, unwrung: out.unwrung, ...(out.turns ? {turns: out.turns} : {}), parts: out.parts.map(p => ({name: p.name, verts: p.V.length / 3, tris: p.T.length / 3, ...(p.groups ? {groups: p.groups} : {})}))};
 fs.writeFileSync(process.argv[3], Buffer.concat([Buffer.from(JSON.stringify(head) + '\n', 'utf8'), ...out.parts.flatMap(p => [bytes(p.V), bytes(p.C), bytes(p.J), bytes(p.T)])]));

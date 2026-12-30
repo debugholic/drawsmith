@@ -71,6 +71,7 @@ function paint(bad) {
     for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = `몸 불러오는 중… ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
     const m = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
     if (D.feet) m.feet = await (await fetch(new URLSearchParams(location.search).get('feet') || D.feet)).json();   // 다시 지은 발 (engine/feet.js)
+    if (D.flesh) fleshLoad(await (await fetch(new URLSearchParams(location.search).get('flesh') || D.flesh)).json());   // 살의 부피 (engine/flesh.js)
     meshLoad(m); if (MESH.feet) S = solve(pose); if (D.forms) await formLoad(D.forms[0].key);
     MUS = musLoad(m.muscle); if (MUS) $('musbox').hidden = false;
     const st0 = D.start || (MUS && MUS.start); if (MUS && st0) { const em = $('mus_m'), ef = $('mus_f'); em.value = st0[0]; ef.value = st0[1]; MUSC = +em.value; FAT = +ef.value; $('mus_m_o').value = MUSC.toFixed(2); $('mus_f_o').value = FAT.toFixed(2); }   // 근육 자료가 준 처음 값
@@ -93,12 +94,22 @@ function paint(bad) {
   } catch (e) { $('load').textContent = '몸 메시를 못 불러왔습니다. 뼈대로 봅니다.'; bones.visible = true; $('t_bone').classList.add('on'); $('t_mesh').classList.remove('on'); }
 })();
 // ---------- 갱신 ----------
+// 정점 법선: 세모마다 외적을 그 정점의 두 변 길이의 제곱으로 나누어 더함 (figure/sketch.py vertex_normals와 같은 셈). three.js처럼 넓이로 더하면 성긴 세모와 촘촘한 세모가 맞닿은 줄에 초승달 같은 그늘이 섬
+function bodyNormals(g) {
+  const X = g.attributes.position.array, T = g.index.array; if (!g.attributes.normal) g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(X.length), 3)); const N = g.attributes.normal.array; N.fill(0);
+  for (let t = 0; t < T.length; t += 3) { const a = 3*T[t], b = 3*T[t+1], c = 3*T[t+2];
+    const ux = X[b]-X[a], uy = X[b+1]-X[a+1], uz = X[b+2]-X[a+2], vx = X[c]-X[b], vy = X[c+1]-X[b+1], vz = X[c+2]-X[b+2], wx = X[a]-X[c], wy = X[a+1]-X[c+1], wz = X[a+2]-X[c+2];
+    const p = uy*vz-uz*vy, q = uz*vx-ux*vz, r = ux*vy-uy*vx, U = Math.max(ux*ux+uy*uy+uz*uz, 1e-18), V = Math.max(vx*vx+vy*vy+vz*vz, 1e-18), W = Math.max(wx*wx+wy*wy+wz*wz, 1e-18), A = 1 / (U*W), B = 1 / (U*V), C = 1 / (V*W);
+    N[a] += A*p; N[a+1] += A*q; N[a+2] += A*r; N[b] += B*p; N[b+1] += B*q; N[b+2] += B*r; N[c] += C*p; N[c+1] += C*q; N[c+2] += C*r; }
+  for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i+1], N[i+2]) || 1; N[i] /= l; N[i+1] /= l; N[i+2] /= l; }
+  g.attributes.normal.needsUpdate = true;
+}
 let C = null, need = true, SHOWN = null;   // SHOWN: 살찐 몸에서 팔을 벌려 그린 뼈대 (없으면 null). 끄는 공을 보이는 손에 맞춤
 function update() {
   C = checks();
   $('checks').innerHTML = C.out.map(([t, k]) => `<li class="${k}">${t}</li>`).join(''); showCom();
   // B: 뼈로만 옮긴 살 (근육·살을 얹기 전). 맞닿은 살이 물러날 자리
-  if (MESH) { const X = geo.attributes.position.array; SHOWN = shapeSoon(X); headUpdate(X); geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); headView(); geo.computeBoundingSphere(); paint(C.bad); }
+  if (MESH) { const X = geo.attributes.position.array; SHOWN = shapeSoon(X); headUpdate(X); geo.attributes.position.needsUpdate = true; bodyNormals(geo); headView(); geo.computeBoundingSphere(); paint(C.bad); }
   const bp = boneGeo.attributes.position.array; let k = 0;
   for (let i = 1; i < N.length; i++) { const a = S.P[PAR[i]], b = S.P[i]; bp.set(a, k); bp.set(b, k + 3); k += 6; }
   boneGeo.attributes.position.needsUpdate = true;
@@ -470,7 +481,7 @@ function clavFollow(side) {
 }
 // 견봉 공: 끌면 앞뒤 = 내밈·모음, 위아래 = 올림·내림 (팔 따라 붙는 자동 몫 위에 더함). 손이 안 잠겼으면 손도 어깨와 같이 옮김.
 const CLAV_L = 0.68;
-const acroPos = side => add(S.P[IDX['shoulder.' + side]], mul(torsoF().up, 0.18));
+const acroPos = side => S.scap && S.scap[side] ? S.scap[side].ac.slice() : add(S.P[IDX['shoulder.' + side]], mul(torsoF().up, 0.18));
 function dragAcro(side, dw) {
   const {fwd, up} = torsoF(), sh0 = S.P[IDX['shoulder.' + side]].slice(), r = rot('clavicle.' + side);
   r.flex = +((r.flex || 0) + dot(dw, up) / CLAV_L * R2D).toFixed(2);

@@ -78,7 +78,7 @@ stage.addEventListener('pointermove', e => {
     SC[3*i] += d[0]; SC[3*i+1] += d[1]; SC[3*i+2] += d[2]; mv(R, i, d);
     if (mir && Rj) { const dm = [-d[0], d[1], d[2]]; SC[3*j] += dm[0]; SC[3*j+1] += dm[1]; SC[3*j+2] += dm[2]; mv(Rj, j, dm); }
   }
-  geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); need = true;
+  geo.attributes.position.needsUpdate = true; bodyNormals(geo); need = true;
 }, true);
 const scUp = e => { if (!scDrag) return; e.stopPropagation(); scDrag = null; orbit.enabled = true; scApply(); scStore(); };
 stage.addEventListener('pointerup', scUp, true); stage.addEventListener('pointercancel', scUp, true);

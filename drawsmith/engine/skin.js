@@ -367,5 +367,5 @@ function meshFine() {   // 잘게 나눈 자리의 새 정점은 원래 정점 �
 function bodyShape(X) {
   let V = skin(X.subarray(0, 3 * MESH.count)); const B = MESH.base || (MESH.base = new Float32Array(3 * MESH.count)), S0 = S; B.set(V); V = muscleLayer(V);   // B: 뼈로만 옮긴 살 (근육·살을 얹기 전). 맞닿은 살이 물러날 자리
   const So = armsOut(V); if (So) { S = So; V = skin(X.subarray(0, 3 * MESH.count)); B.set(V); V = muscleLayer(V); }   // 살찐 몸에서 팔이 살에 묻히면, 팔을 그만큼 벌린 뼈대로 살만 다시 (자세 값은 그대로)
-  contact(V, B); musFine(X); scPost(X); musPolish(X); toeFloor(X, MESH.V); feetShape(X); S = S0; return So;
+  contact(V, B); musFine(X); scPost(X); musPolish(X); scPost(X, true); fleshShape(X); fillHoles(X); toeFloor(X, MESH.V); feetShape(X); S = S0; return So;
 }

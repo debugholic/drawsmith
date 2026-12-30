@@ -52,8 +52,11 @@ def settings(spec: dict | None) -> dict:
 # ---------- 버퍼 ----------
 
 def vertex_normals(V, T):
-    f = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
-    n = np.stack([sum(np.bincount(T[:, k], f[:, c], len(V)) for k in range(3)) for c in range(3)], 1)
+    """꼭짓점마다의 법선. 세모마다 외적을 그 꼭짓점의 두 변 길이의 제곱으로 나누어 더한다 (Max 1999. 구 위에서는 꼭 맞는다).
+    넓이로 더하면 성긴 큰 세모와 촘촘한 세모가 맞닿은 줄에서 법선이 큰 세모로 쏠려, 매끈한 살에도 초승달 같은 그늘이 선다."""
+    e = [V[T[:, (k + 1) % 3]] - V[T[:, k]] for k in range(3)]
+    f, q = np.cross(e[0], -e[2]), [np.maximum((x * x).sum(1), 1e-18) for x in e]
+    n = np.stack([sum(np.bincount(T[:, k], f[:, c] / (q[k] * q[k - 1]), len(V)) for k in range(3)) for c in range(3)], 1)
     return n / np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
 
 

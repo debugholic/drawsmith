@@ -21,6 +21,7 @@ function support() {
   for (const s of SIDES) if (onPoint(s)) { const t = toeTip(s), f = unit(cross(t.ax, [0, 1, 0])); for (const [a, c] of [[0.09, 0.05], [0.09, -0.05], [-0.09, 0.05], [-0.09, -0.05]]) tips.push(add(t.p, add(mul(t.ax, a), mul(f, c)))); }   // 발가락 끝들이 바닥을 딛는 자리
   const g = Math.min(...pts.filter((_, i) => i % 4 !== 3).concat(tips).map(p => p[1])); pts.push(...tips);   // 바닥 높이는 뒤꿈치·발볼로 (발끝 관절은 발가락이 젖혀져도 곧게 뻗은 자리라 바닥 밑으로 감)
   for (const s of SIDES) { const w = S.P[IDX['wrist.'+s]], t = S.P[IDX['hand_tip.'+s]]; if (w && t && w[1] < g + 0.3 && t[1] < g + 0.3) pts.push([w[0], g, w[2]], [t[0], g, t[2]]); }   // 바닥을 짚은 손도 받침
+  for (const s of SIDES) { const k = S.P[IDX['knee.'+s]]; if (k && k[1] < g + 0.3) pts.push([k[0], g, k[2]]); }   // 바닥에 꿇은 무릎도 받침
   const c = pts.filter(p => p[1] < g + 0.12).map(p => [p[0], p[2]]);
   c.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const cr = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]), lo = [], up = [];
@@ -109,7 +110,7 @@ const namesOf = b => SPINE.includes(b) ? [b] : SIDES.map(s => b + '.' + s);
 const KO = {head: '머리', waist: '허리', chest: '가슴', neck: '목', clavicle: '견갑', elbow: '팔꿈치', knee: '무릎', ankle: '발목', wrist: '손목', hip: '엉덩이', shoulder: '어깨', left: '왼', right: '오른'};
 function checks() {
   const out = [], bad = new Set(), c = com(), sp = support(), ok = inside(sp.hull, [c[0], c[2]]);
-  out.push([ok ? '무게중심이 받침(발) 위에 있습니다' : '무게중심이 받침 밖입니다. 이대로면 넘어집니다', ok ? 'good' : 'bad']);
+  out.push([ok ? '무게중심이 받침 위에 있습니다' : '무게중심이 받침 밖입니다. 이대로면 넘어집니다', ok ? 'good' : 'bad']);
   for (const [nm, r] of Object.entries(S.reach)) if (!r) { const ch = CH[nm], gap = norm(sub(pose.ik[nm].target, S.P[ch[0]])) - norm(OFF[ch[1]]) - norm(OFF[ch[2]]), arm = nm.startsWith('arm');   // 공이 팔·다리 길이 밖
     out.push([`${KO[nm.split('.')[1]]}${arm ? '손' : '발'}이 공까지 못 갑니다: ${arm ? '팔' : '다리'} 길이 초과 (${Math.max(0, gap).toFixed(2)}H 모자람${locks.has(N[ch[2]]) ? ', 잠금' : ''})`, 'bad']); }
   for (const [b, L] of Object.entries(LIM)) for (const n of namesOf(b)) {
