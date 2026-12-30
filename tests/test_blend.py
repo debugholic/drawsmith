@@ -52,6 +52,13 @@ class BlendTest(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertNotEqual(a, c)
 
+    def test_points_are_measured_but_are_not_marks(self):
+        """points는 자만 댄다. 내놓는 기준점에는 끼지 않는다."""
+        self.write({**self.mould, "points": [72, 80], "rulers": {**self.mould["rulers"], "top": {"x": {"6": 1, "5": -1}}}}, "mould.json")
+        _, thing, info = blend.blend(self.person(want={"top": 1.0}))
+        self.assertEqual(thing["marks"], self.mould["marks"])
+        self.assertAlmostEqual(info["got"]["top"], 1.0, delta=0.1)
+
     def test_far_want_is_told(self):
         _, _, info = blend.blend(self.person(want={"wide": 9}))
         self.assertIn("wide", info["missed"])

@@ -7,6 +7,7 @@
     {"format": "drawsmith.mould/1", "shapes": "base.npz",            V(점, 3) · Q(면, 4) · ID(결, 점, 3)
      "faces": [[0, 14034]], "marks": [1225, ...],                    쓸 면의 구간, 자를 댈 점의 번호
      "rulers": {"폭": {"x": {"1": 1, "15": -1}}, ...},                marks의 차례마다 더하고 뺄 몫. 모두 1차식이다
+     "points": [310, ...],                                           기준점은 아니지만 자를 댈 점. 차례는 marks 뒤로 이어진다
      "spread": [[40, 0.95], [60, 0.6]],                              결이 저마다 흩어지는 폭 (앞에서부터 몇 개씩)
      "balls": [[21451, 22221], ...], "place": {"scale": 1, "move": [0, 0, 0]},
      "inner": {"name": "...", "faces": [[13226, 14034]], "own": [[0, 13226]]}}   따로 이름 붙일 속 면. own의 점은 뺀다
@@ -98,7 +99,7 @@ class Mould:
         try:
             z = np.load(path.parent / d["shapes"])
             self.rest, self.quads, self.ways = z["V"].astype(float), z["Q"].astype(int), z["ID"]
-            self.marks = np.array(d["marks"], int)
+            self.marks = np.array([*d["marks"], *d.get("points", [])], int)
             self.names = list(d["rulers"])
         except (OSError, KeyError, ValueError) as exc:
             raise BlendError(f"바탕을 읽을 수 없습니다: {exc}", str(path)) from None
@@ -223,7 +224,7 @@ def blend(path) -> tuple[dict, dict, dict]:
         raise BlendError(f"남긴 면에 없는 점입니다: {lost[:5]}. faces나 cut을 고치세요.", "marks")
     mesh = {"format": "drawsmith.mesh/1", "camera": {"yaw": 0, "pitch": 0, "target": [0, 0, 0], "scale": 20, "origin": [200, 250], "size": [400, 500]},
             "vertices": v[used].round(4).tolist(), "faces": [r[:3] if r[2] == r[3] else r for r in q.tolist()], "bones": names, "vertex_bone": bone[used].tolist()}
-    thing = {"use": "mesh", "marks": [at[int(x)] for x in m.marks],
+    thing = {"use": "mesh", "marks": [at[int(x)] for x in m.d["marks"]],
              **({"eyes": [{"center": (c * scale + move).round(4).tolist(), "radius": round(r * scale, 4)} for c, r in eyes]} if eyes else {}),
              **({"flesh": names[1:]} if inner else {}), **m.d.get("thing", {}), **d.get("thing", {})}
     if "reface" in d:
