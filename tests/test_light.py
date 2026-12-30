@@ -426,6 +426,20 @@ class Light(unittest.TestCase):
         names = {t[0] for t in self.grow(solid=1.5)[1].tresses()}
         self.assertEqual(names, {f"tress{k}" for k in range(4)})
 
+    def test_blunt_tresses_keep_their_width(self):
+        """blunt는 끝을 뭉툭하게 할 뿐 길과 가장 넓은 폭은 바꾸지 않는다."""
+        def wide(**more):
+            p = np.concatenate([t[1] for t in self.grow(solid=1.5, broad=.4, **more)[1].tresses()]).reshape(-1, locks.TRESS[0], sum(locks.TRESS[1:]), 3)
+            return p.mean(2), np.linalg.norm(p[:, :, 0] - p[:, :, locks.TRESS[1]], axis=2)
+        (a, thin), (b, full) = wide(), wide(blunt=1)
+        np.testing.assert_allclose(a.mean(), b.mean(), atol=.05)
+        late = locks.TRESS[0] * 3 // 4
+        self.assertLess(np.median(thin[:, late] / thin.max(1)), .5)
+        self.assertGreater(np.median(full[:, late] / full.max(1)), .95)
+        self.assertLess(full[:, -1].max(), .05)
+        with self.assertRaises(LightError):
+            self.grow(blunt=2)
+
     def test_a_lone_stroke_keeps_its_way(self):
         """둘레와 맞서는 획은 alone이면 제 길로 간다."""
         up = [{"path": [[a, 40, 0], [a, 55, 2], [a, 75, 3]]} for a in (-20, 20)]

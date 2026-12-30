@@ -26,12 +26,13 @@ from .skin import noise, ramp
 FORMAT = "drawsmith.locks/1"
 LOOK = {"seed": 3, "density": 200, "thick": 0.0048, "ragged": 0.55, "sparse": 0.7, "uneven": 0.1, "thin": 0.18, "loose": 0.12, "frizz": 0.03, "fly": 0.014,
         "bundles": [[1.5, 0.5, 0.07], [0.55, 0.7, 0.07], [0.18, 0.55, 0.04]], "ring": [0.8, 2.7], "swell": 13, "wind": [0, 0, 0], "wet": 0,
-        "solid": 0, "broad": 0.16, "full": 0.4}
+        "solid": 0, "broad": 0.16, "full": 0.4, "blunt": 0}
 """기본값. density = 1㎠에 난 올, thick = 올의 반지름(cm), ragged = 털이 나는 선의 들쭉날쭉함(cm), sparse = 그 선에서 안으로 들어오며 숱이 다 차는 데까지의 거리(cm). 작으면 가발처럼 끊긴다, uneven = 길이의 고르지 않음, thin = 솎아 짧은 올의 비율,
 loose = 다발을 따르지 않는 올의 비율, frizz = 잔 흔들림, fly = 튀는 올의 비율, bundles = 다발의 크기마다 [크기 cm, 모이는 세기, 끝이 비끼는 정도],
 ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], swell = 굵은 물결 하나의 길이(cm), wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1).
 solid = 1㎠에 난 납작하고 끝이 뾰족한 가닥(D-51). 올처럼 같은 길을 따라 나고 같은 다발로 모이되 부피가 있다. 올(density)은 이와 따로 나므로 잔털만 남기려면 낮게 적는다,
-broad = 가닥의 반폭(cm). 가닥마다 절반에서 두 배 남짓까지 다르다, full = 반폭에 대한 두께."""
+broad = 가닥의 반폭(cm). 가닥마다 절반에서 두 배 남짓까지 다르다, full = 반폭에 대한 두께,
+blunt = 가닥이 끝까지 제 폭을 지키는 정도(0~1). 0이면 길이의 1/4부터 가늘어지고, 1에 가까우면 단발처럼 끝을 한 번에 자른 모양이 된다."""
 STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0, "wave": 0.0, "fore": 0.0, "tie": 0, "alone": 0}
 """획의 기본값. wide = 맡는 자리의 넓이, tight = 다발이 모인 정도, curl = 감기는 반지름(cm),
 fill = 그 자리에 나는 올의 비율(0~1, 바싹 친 옆은 1보다 작게 적으면 살이 비친다),
@@ -92,7 +93,7 @@ def check(d, where: str) -> dict:
         raise LightError("획은 목록으로 적습니다.", f"{where}.strokes")
     for k, v in LOOK.items():
         if k != "bundles":
-            number(out[k], np.shape(v), k, *((-np.inf,) if k == "wind" else (0.01,) if k in ("ring", "swell") else (0, 1) if k in ("wet", "thin", "loose", "fly") else (1e-4,) if k in ("density", "thick") else (0,)))
+            number(out[k], np.shape(v), k, *((-np.inf,) if k == "wind" else (0.01,) if k in ("ring", "swell") else (0, 1) if k in ("wet", "thin", "loose", "fly", "blunt") else (1e-4,) if k in ("density", "thick") else (0,)))
     if out["bundles"]:
         number([b[:1] if isinstance(b, list) else b for b in out["bundles"]], (len(out["bundles"]), 1), "bundles", 0.02)
         number(out["bundles"], (len(out["bundles"]), 3), "bundles", 0)
@@ -458,7 +459,7 @@ class Locks:
         side = np.cross(ahead, up)
         side, up = side * np.cos(lean) + up * np.sin(lean), up * np.cos(lean) - side * np.sin(lean)
         wide = d["broad"] * np.exp(np.clip(r.normal(0, .42, m), -.8, .55)) * (1 - .5 * rim) * np.clip(self.long[:, 0, 0] / 7, .35, 1.15)
-        wide = wide[:, None] * ((.12 + .88 * ramp(u, 0, .3)) * np.clip(1 - ramp(u, .25, 1.) ** .9, 0, 1) + .003)       # 끝까지 도톰하다 급히 뾰족해지지 않게 길게 줄인다
+        wide = wide[:, None] * ((.12 + .88 * ramp(u, 0, .3)) * np.clip(1 - ramp(u, .25 + .7 * d["blunt"], 1.) ** .9, 0, 1) + .003)       # 끝까지 도톰하다 급히 뾰족해지지 않게 길게 줄인다
         a = np.r_[np.linspace(0, np.pi, over, endpoint=False), np.linspace(np.pi, 2 * np.pi, under, endpoint=False)]
         x, y = np.cos(a), np.where(np.sin(a) > 0, np.sin(a), .4 * np.sin(a)) * d["full"]
         v = p[:, :, None] + wide[..., None, None] * (side[:, :, None] * x[:, None] + up[:, :, None] * y[:, None])

@@ -15,6 +15,8 @@
               "spare": [{"marks": [[48, 68]], "far": [0.13, 0.27]}], "lids": [0.04, 0.14]},   기준점과 눈꺼풀에서 이만큼은 그대로 둔다. 여러 개면 목록으로 적는다
      "sides": [0.6, 1.1, 0.12],                                        먼저 옆을 좁힌다. 가운데에서 0.6보다 바깥이 차츰 밀려 1.1부터는 0.12만큼 (음수면 넓힌다)
      "soft": 0.1,                                                      많이 옮길 때 기준점마다 주름이 서면 적는다. 살이 이 폭으로 무디게 따라온다
+     "form": {"to": "head.mesh.json", "wave": 0.35, "times": 3,       같은 자리에 놓인 다른 머리의 큰 형태를 가져온다. wave보다 짧은 굴곡(눈꺼풀, 콧구멍, 입술)은 제 것을 지킨다.
+              "spare": [{"marks": [[31, 36], [48, 68]], "far": [0.08, 0.2]}]},   이 둘레는 재지 않고 옆의 살이 옮겨 가는 만큼만 따라간다
      "ridges": [{"path": [[0.86, -0.8], [0.6, -1.2]], "move": [0, 0, 0.07], "wide": 0.07}],   옮기고 고른 뒤의 겉에 길을 따라 등(앞으로)이나 골(뒤로)을 낸다. 양쪽을 함께.
      "skin": {...}, "hair": {...}}                                     장면 항목의 살갗과 털에서 바꿀 값
 """
@@ -28,7 +30,7 @@ import numpy as np
 from .figure import FigureError
 
 FORMAT = "drawsmith.reface/1"
-KEYS = {"format", "note", "eyes", "moves", "push", "calm", "skin", "hair", "far", "sides", "ridges", "soft", "meet"}
+KEYS = {"format", "note", "eyes", "moves", "push", "calm", "skin", "hair", "far", "sides", "ridges", "soft", "meet", "form"}
 FAR = 0.63                    # 기준점에서 이보다 먼 살은 제자리에 묶는다
 BACK = -1.05                  # 이보다 뒤에 있는 살도 묶는다
 HOLD = 500                    # 묶을 점의 수
@@ -51,6 +53,11 @@ def check(d, where: str) -> dict:
         raise FigureError(f"format은 {FORMAT!r}이어야 합니다.", where)
     if lost := sorted(set(d) - KEYS):
         raise FigureError(f"모르는 항목: {', '.join(lost)}", where)
+    if "form" in d:
+        m = d["form"]
+        if not isinstance(m, dict) or "to" not in m or set(m) - {"to", "wave", "times", "spare"} or not m.get("wave", 1) > 0:
+            raise FigureError("form에는 to가 있어야 하고, 더 적을 수 있는 항목: wave(0보다 큰 수), times, spare", where)
+        d = {**d, "form": {**m, "to": str((Path(where).parent / Path(m["to"]).expanduser()).resolve())}}
     return d
 
 
@@ -212,6 +219,53 @@ def calm(face: Face, q: np.ndarray, d: dict) -> np.ndarray:
     return q
 
 
+def normals(v: np.ndarray, faces) -> np.ndarray:
+    """꼭짓점의 방향. 길이는 그 꼭짓점이 맡은 넓이에 비례한다."""
+    f = np.array([[*r, r[2]][:4] for r in faces])
+    c, n = np.cross(v[f[:, 2]] - v[f[:, 0]], v[f[:, 3]] - v[f[:, 1]]), np.zeros_like(v)
+    flat = f[:, 2] == f[:, 3]
+    c[flat] = np.cross(v[f[flat, 1]] - v[f[flat, 0]], v[f[flat, 2]] - v[f[flat, 0]])
+    for k in range(4):
+        n += np.stack([np.bincount(f[:, k], c[:, j] * ~(flat & (k == 3)), len(v)) for j in range(3)], 1)
+    return n
+
+
+def form(face: Face, q: np.ndarray, d: dict) -> np.ndarray:
+    """다른 머리의 큰 형태로 옮긴다. 겉까지의 거리를 wave만 한 폭으로 뭉개어 옮기므로 그보다 짧은 굴곡은 남는다."""
+    from drawsmith.light.engine import Points
+
+    other = read(d["to"])
+    p = face.enter(np.array(other["vertices"], float))
+    along = normals(p, other["faces"])
+    along /= np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-12)
+    wide, near = d.get("wave", .35) / 2, Points(p)
+    lm = q[face.marks]
+    for _ in range(d.get("times", 3)):
+        n = normals(q, face.faces)
+        size = np.linalg.norm(n, axis=1)
+        n = n / np.maximum(size, 1e-12)[:, None]
+        far, i = near.near(q)
+        gap = ((p[i] - q) * along[i]).sum(1)                                  # 옆으로 미끄러지지 않게 곧은 쪽만 잰다
+        w = size * ramp((n * along[i]).sum(1), .4, .8) * np.exp(-(far / (2 * wide)) ** 2) * ~face.inner
+        for s in d.get("spare", []):
+            w = w * ramp(nearest(q, np.concatenate([lm[a:b] for a, b in s["marks"]])), *s["far"])
+        move = along[i] * gap[:, None]
+        if len(face.rim):                                                     # 눈꺼풀은 눈알에 붙어 있어야 한다
+            w[face.rim], move[face.rim] = size[face.rim] + np.percentile(size, 75), 0
+        k = np.flatnonzero(w > 1e-9)
+        if len(k) > 6000:
+            k = k[np.random.default_rng(0).permutation(len(k))[:6000]]
+        step = []
+        for a in np.array_split(q, 1 + len(q) // 2000):
+            g = np.exp(-((a[:, None] - q[k][None]) ** 2).sum(2) / (2 * wide ** 2)) * w[k]
+            much = g.sum(1, keepdims=True)
+            step.append(g @ move[k] / np.maximum(much, 1e-12) * ramp(much, 0, np.median(w[k]) * .5))
+        step = np.concatenate(step)
+        step[face.inner] = 0
+        q = q + step
+    return q
+
+
 def reface(mesh: dict, thing: dict, d: dict) -> tuple[dict, dict]:
     """(새 메시, 새 장면 항목). 받은 것은 고치지 않는다."""
     if "marks" not in thing or len(thing["marks"]) != 68:
@@ -220,6 +274,8 @@ def reface(mesh: dict, thing: dict, d: dict) -> tuple[dict, dict]:
     face.v = narrow(face.v, d.get("sides", (0, 1, 0)))
     p, move, eyes = targets(face, d)
     q = follow(face.v, p, move, d.get("soft", 0))
+    if "form" in d:
+        q = form(face, q, d["form"])
     for c in d["calm"] if isinstance(d.get("calm"), list) else [d["calm"]] if "calm" in d else []:
         q = calm(face, q, c)
     back = face.v[face.marks[[0, 16]], 2].mean() - .3                        # 이 뒤의 머리와 목은 등과 골이 닿지 않는다

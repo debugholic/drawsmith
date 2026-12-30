@@ -54,6 +54,30 @@ class Reface(unittest.TestCase):
         self.assertLess(far[eyes > 4].max(), 1e-3)                                  # 눈꺼풀은 눈알 밖으로 밀릴 수 있다
         self.assertEqual(thing["eyes"], self.thing["eyes"])
 
+    def test_form_takes_the_big_shape_and_keeps_the_small(self):
+        """form은 다른 머리의 큰 형태로 가면서 제 잔 굴곡과 눈매는 지킨다."""
+        size = 6.6                                                                   # 두 눈알 사이
+        old = points(self.mesh)
+        out = old - [0, -3, -4]
+        out /= np.linalg.norm(out, axis=1, keepdims=True)
+        fine = .15 * np.sin(old[:, 1:2] * 2 * np.pi / 1.2) * (old[:, 1:2] < -3)       # 물결의 길이 1.2는 wave보다 짧다
+        bumpy, wide = {**self.mesh, "vertices": (old + out * fine).tolist()}, {**self.mesh, "vertices": (old * [1.1, 1, 1]).tolist()}
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "wide.json").write_text(json.dumps(wide), encoding="utf-8")
+            d = reface.check({**SPEC, "form": {"to": "wide.json", "wave": 3 / size}}, str(Path(t) / "spec.json"))
+            new = points(reface.reface(bumpy, self.thing, d)[0])
+            for bad in ({}, {"to": "wide.json", "wave": 0}, {"to": "wide.json", "much": 1}):
+                with self.assertRaises(FigureError):
+                    reface.check({**SPEC, "form": bad}, "spec.json")
+        eyes = np.min([np.linalg.norm(old - e["center"], axis=1) for e in self.thing["eyes"]], 0)
+        side = (np.abs(old[:, 0]) > 6.5) & (old[:, 1] < -3) & (old[:, 1] > -8) & (eyes > 4)
+        self.assertAlmostEqual(np.median(new[side, 0] / (old + out * fine)[side, 0]), 1.1, delta=.02)      # 큰 형태는 옮겨 갔다
+        low = side & (np.abs(fine[:, 0]) > .1)
+        kept = ((new - old * [1.1, 1, 1]) * out).sum(1)[low]
+        self.assertGreater(np.polyfit(fine[low, 0], kept, 1)[0], .6)                 # 잔 굴곡은 남았다
+        hole = np.array(self.mesh["vertex_bone"]) == 1
+        np.testing.assert_allclose(new[hole], points(reface.reface(bumpy, self.thing, SPEC)[0])[hole], atol=1e-3)
+
     def test_marks_go_and_back_stays(self):
         d = {**SPEC, "moves": [{"marks": [48, 68], "scale": [0.5, 1, 1], "move": [0, 0.1, 0]}]}
         old, new, ids = points(self.mesh), points(reface.reface(self.mesh, self.thing, d)[0]), self.thing["marks"][48:68]
