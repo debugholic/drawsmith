@@ -36,6 +36,7 @@ BACK = -1.05                  # 이보다 뒤에 있는 살도 묶는다
 HOLD = 500                    # 묶을 점의 수
 LOOSE = 0.003                 # 기준점을 꼭 맞추지 않고 풀어 주는 몫. 0이면 가까운 점끼리 다투어 주름이 진다
 LID = 1.036                   # 눈꺼풀이 눈알 겉에서 뜨는 만큼(반지름의 배수)
+MANY = 3500                   # 큰 형태를 옮길 때 재는 점의 수
 AROUND = 2.4                  # 눈알의 반지름의 이 배수 안을 눈 둘레로 본다
 
 
@@ -253,11 +254,12 @@ def form(face: Face, q: np.ndarray, d: dict) -> np.ndarray:
         if len(face.rim):                                                     # 눈꺼풀은 눈알에 붙어 있어야 한다
             w[face.rim], move[face.rim] = size[face.rim] + np.percentile(size, 75), 0
         k = np.flatnonzero(w > 1e-9)
-        if len(k) > 6000:
-            k = k[np.random.default_rng(0).permutation(len(k))[:6000]]
+        if len(k) > MANY:                                                     # 꼭짓점마다 차례를 정해 둔다. 얼굴이 조금 달라져도 같은 점으로 잰다
+            k = k[np.argsort(np.random.default_rng(0).random(len(q))[k])[:MANY]]
         step = []
-        for a in np.array_split(q, 1 + len(q) // 2000):
-            g = np.exp(-((a[:, None] - q[k][None]) ** 2).sum(2) / (2 * wide ** 2)) * w[k]
+        at, by = np.float32(q[k]), np.float32(w[k])
+        for a in np.array_split(np.float32(q), 1 + len(q) // 2000):
+            g = np.exp(((a ** 2).sum(1)[:, None] + (at ** 2).sum(1) - 2 * a @ at.T) / np.float32(-2 * wide ** 2)) * by
             much = g.sum(1, keepdims=True)
             step.append(g @ move[k] / np.maximum(much, 1e-12) * ramp(much, 0, np.median(w[k]) * .5))
         step = np.concatenate(step)

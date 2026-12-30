@@ -440,6 +440,16 @@ class Light(unittest.TestCase):
         with self.assertRaises(LightError):
             self.grow(blunt=2)
 
+    def test_blunt_edge_tresses_keep_their_length(self):
+        """한 번에 자른 끝에서는 털이 나는 선의 가장자리에 난 가닥도 짧아지지 않는다."""
+        def long(**more):
+            p, _, rim, _ = self.grow(line=[[0, 17], [180, 17]], sparse=0, ragged=0, thin=0, uneven=0, frizz=0, bundles=[], **more)[1].lines(3000)
+            return np.linalg.norm(np.diff(p, axis=1), axis=2).sum(1), rim > .7
+        (even, edge), (plain, _) = long(blunt=1), long()                                  # 같은 씨앗이라 가닥이 하나씩 맞는다
+        self.assertGreater(edge.sum(), 10)
+        self.assertGreater(np.median(even[edge] / plain[edge]), 1.3)
+        self.assertLess(np.median(even[~edge] / plain[~edge]), 1.1)
+
     def test_a_lone_stroke_keeps_its_way(self):
         """둘레와 맞서는 획은 alone이면 제 길로 간다."""
         up = [{"path": [[a, 40, 0], [a, 55, 2], [a, 75, 3]]} for a in (-20, 20)]

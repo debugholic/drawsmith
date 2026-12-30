@@ -32,7 +32,7 @@ loose = 다발을 따르지 않는 올의 비율, frizz = 잔 흔들림, fly = �
 ring = 감기는 다발의 [크기 cm, 한 바퀴의 길이 cm], swell = 굵은 물결 하나의 길이(cm), wind = 바람이 부는 쪽과 세기(장면 좌표), wet = 젖은 정도(0~1).
 solid = 1㎠에 난 납작하고 끝이 뾰족한 가닥(D-51). 올처럼 같은 길을 따라 나고 같은 다발로 모이되 부피가 있다. 올(density)은 이와 따로 나므로 잔털만 남기려면 낮게 적는다,
 broad = 가닥의 반폭(cm). 가닥마다 절반에서 두 배 남짓까지 다르다, full = 반폭에 대한 두께,
-blunt = 가닥이 끝까지 제 폭을 지키는 정도(0~1). 0이면 길이의 1/4부터 가늘어지고, 1에 가까우면 단발처럼 끝을 한 번에 자른 모양이 된다."""
+blunt = 가닥이 끝까지 제 폭을 지키는 정도(0~1). 0이면 길이의 1/4부터 가늘어지고, 1에 가까우면 단발처럼 끝을 한 번에 자른 모양이 된다. 가장자리에 난 가닥도 그만큼 덜 짧아진다."""
 STROKE = {"wide": 1.0, "tight": 0.6, "curl": 0.0, "fill": 1.0, "hang": 0.0, "wave": 0.0, "fore": 0.0, "tie": 0, "alone": 0}
 """획의 기본값. wide = 맡는 자리의 넓이, tight = 다발이 모인 정도, curl = 감기는 반지름(cm),
 fill = 그 자리에 나는 올의 비율(0~1, 바싹 친 옆은 1보다 작게 적으면 살이 비친다),
@@ -404,7 +404,8 @@ class Locks:
         w *= np.where(main[j] == main[j[:, :1]], 1, 1 - np.maximum(apart, apart[:, :1]))
         w /= w.sum(1, keepdims=True)
         rim = 1 - ramp(depth, -.1, .55)                                                  # 가장자리일수록 짧고 가늘다
-        own = r.uniform(.86, 1.04, many) * (1 - .6 * rim * r.uniform(.4, 1, many)) * np.where(r.random(many) < d["thin"], r.uniform(.5, .88, many), 1)
+        even = 1 - d["blunt"]                                                            # 한 번에 자른 끝에서는 가장자리의 가닥도 제 길이를 지킨다. 짧으면 앞머리가 눈앞에서 끊긴다
+        own = (1 + even * (r.uniform(.86, 1.04, many) - 1)) * (1 - .6 * even * rim * r.uniform(.4, 1, many)) * np.where(r.random(many) < d["thin"], r.uniform(.5, .88, many), 1)
         k = steps or (40 if self.lengthy else 26 if curl.max() > 0 or max(s.get("hang", 0) for s in d["strokes"]) > 5 else 12)
         u = np.linspace(0, 1, k) ** (1.4 if self.lengthy else 1)                           # 긴 올은 정수리의 둥근 데서 촘촘히 꺾는다
         p = sum(w[:, a, None, None] * along(way[j[:, a]], own[:, None] * u) for a in range(6)) + root[:, None] - nrm[:, None] * .03
